@@ -55,7 +55,7 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None) -> list[di
         age = now - _aware(order.ordered_at or order.created_at)
         if (order.status in ("new", "ready_to_print", "printed")
                 and timedelta(hours=SHIP_AFTER_HOURS) <= age <= timedelta(days=SHIP_WINDOW_DAYS)
-                and order.ebay_payment_status != "FULLY_REFUNDED"):
+                and not order_money.fully_refunded(order)):
             waiting.append((age, order.external_order_ref or "ohne Referenz"))
     if waiting:
         waiting.sort(reverse=True)

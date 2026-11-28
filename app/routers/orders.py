@@ -84,6 +84,7 @@ def _serialize_order(order: Order) -> OrderOut:
         shipping_label_cost=order.shipping_label_cost,
         ordered_at=order.ordered_at or order.created_at,
         refund_amount=order.refund_amount,
+        fully_refunded=order_money.fully_refunded(order),
         item_returned_to_stock=bool(order.item_returned_to_stock),
         return_shipping_cost=order.return_shipping_cost,
         ebay_account_name=order.ebay_account.ebay_user_id if order.ebay_account else None,

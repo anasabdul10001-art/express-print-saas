@@ -2,8 +2,11 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
+import pytest
+
 from app.database import SessionLocal
 from app.models.order import Order
+from app.services import order_money
 from app.services.ebay_order_service import _refund_total
 
 
@@ -66,3 +69,15 @@ def test_orders_listed_newest_sale_first(client, register):
         db.commit()
     ids = [o["id"] for o in client.get("/orders", headers=headers).json()]
     assert ids == [first, second]
+
+
+@pytest.mark.parametrize("fields, expected", [
+    ({}, False),
+    ({"ebay_payment_status": "FULLY_REFUNDED"}, True),
+    ({"ebay_buyer_total": Decimal("7.44"), "refund_amount": Decimal("7.44")}, True),
+    ({"ebay_buyer_total": Decimal("7.44"), "refund_amount": Decimal("2.00"),
+      "ebay_payment_status": "PARTIALLY_REFUNDED"}, False),
+    ({"ebay_buyer_total": Decimal("0"), "refund_amount": None}, False),
+])
+def test_fully_refunded(fields, expected):
+    assert order_money.fully_refunded(Order(**fields)) is expected

@@ -36,6 +36,13 @@ def refund(order) -> Decimal:
     return order.refund_amount or ZERO
 
 
+def fully_refunded(order) -> bool:
+    """The buyer got everything back, so there is nothing left to ship."""
+    if order.ebay_payment_status == "FULLY_REFUNDED":
+        return True
+    return revenue(order) > 0 and refund(order) >= revenue(order)
+
+
 def goods(order) -> Decimal:
     if order.item_returned_to_stock and refund(order) > 0:
         return ZERO
