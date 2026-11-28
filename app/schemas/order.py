@@ -66,6 +66,7 @@ class OrderOut(BaseModel):
     refund_amount: Decimal | None = None
     item_returned_to_stock: bool = False
     return_shipping_cost: Decimal | None = None
+    fully_refunded: bool = False
     ebay_quantity_results: list[dict] | None = None
 
     class Config:

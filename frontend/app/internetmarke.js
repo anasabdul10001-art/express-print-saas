@@ -88,7 +88,7 @@ const Internetmarke = (() => {
             return `<span class="ml-2 text-xs font-semibold text-red-700">Kauf unklar – Portokasse prüfen (Nr. ${esc(bought.shop_order_id)})</span>`
                 + make("release", bought.id, "Nicht abgebucht");
         }
-        return order.status === "shipped" || order.status === "canceled" ? "" : make("buy", order.id, "Briefmarke kaufen");
+        return order.status === "shipped" || order.status === "canceled" || order.fully_refunded ? "" : make("buy", order.id, "Briefmarke kaufen");
     }
 
     function openBuyDialog(orderId, country, done) {
