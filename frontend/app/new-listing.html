@@ -29,9 +29,19 @@
         <label class="block">PLZ <input id="postal_code" inputmode="numeric" maxlength="5" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block sm:col-span-2">Bild-Adressen (https, eine pro Zeile, max. 12) <textarea id="picture_urls" rows="3" required class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
         <label class="block sm:col-span-2">Artikelmerkmale (eine pro Zeile, „Name: Wert“) <textarea id="specifics" rows="3" placeholder="Marke: Markenlos" class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
+        <div id="policy-fields" class="contents">
         <label class="block">Versand <select id="shipping_policy_id" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
         <label class="block">Rückgabe <select id="return_policy_id" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
         <label class="block">Zahlung <select id="payment_policy_id" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
+        </div>
+        <div id="direct-fields" class="hidden sm:col-span-2 grid gap-3 sm:grid-cols-2">
+        <p class="sm:col-span-2 text-slate-600">Für dieses Konto gibt es keine eBay-Rahmenbedingungen. Versand und Rückgabe werden direkt mit dem Angebot gesendet, die Zahlung wickelt eBay ab. Bitte prüfen:</p>
+        <label class="block">Versandart <select id="shipping_service" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="DE_DeutschePostBrief">Deutsche Post Brief</option><option value="DE_DeutschePostWarensendung">Deutsche Post Warensendung</option><option value="DE_DHLPaket">DHL Paket</option><option value="DE_HermesPaket">Hermes Paket</option></select></label>
+        <label class="block">Versandkosten für Käufer (€, 0 = kostenlos) <input id="shipping_cost" type="number" step="0.01" min="0" value="0" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <label class="block">Versand innerhalb von (Werktage) <select id="dispatch_days" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="0">Am selben Tag</option></select></label>
+        <label class="block">Rückgabefrist <select id="return_days" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="30">30 Tage</option><option value="60">60 Tage</option></select></label>
+        <label class="block">Rückversandkosten trägt <select id="return_paid_by" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="Seller">Verkäufer</option><option value="Buyer">Käufer</option></select></label>
+        </div>
         <label class="block">Eigene Artikelnummer (SKU, optional) <input id="sku" maxlength="50" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block sm:col-span-2">Geplanter Start (optional, deine Ortszeit) <input id="schedule_at" type="datetime-local" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <div class="sm:col-span-2 flex flex-wrap gap-2">
@@ -62,11 +72,42 @@ async function call(path, options) {
     if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Bitte die Eingaben prüfen: " + (data.detail || []).map(d => `${d.loc.at(-1)}: ${d.msg}`).join("; "));
     return data;
 }
+// The seller's usual choices are remembered in this browser and filled in next time.
+const REMEMBERED = ["location", "postal_code", "shipping_service", "shipping_cost", "dispatch_days", "return_days", "return_paid_by"];
+const STORE = "new_listing_defaults";
+let directTerms = false;
+function restoreDefaults() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
+        REMEMBERED.forEach(k => { if (saved[k] !== undefined && saved[k] !== "") $(k).value = saved[k]; });
+    } catch (e) { /* nothing saved or storage blocked */ }
+}
+function rememberDefaults() {
+    try { localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(REMEMBERED.map(k => [k, $(k).value])))); }
+    catch (e) { /* storage blocked */ }
+}
+function useDirectTerms(on) {
+    directTerms = on;
+    $("policy-fields").classList.toggle("hidden", on);
+    $("policy-fields").classList.toggle("contents", !on);
+    $("direct-fields").classList.toggle("hidden", !on);
+}
+restoreDefaults();
 async function loadPolicies() {
     ["shipping", "return", "payment"].forEach(k => $(k + "_policy_id").innerHTML = "");
-    const p = await call(`/ebay/new-listing/policies?account_id=${encodeURIComponent($("account_id").value)}`);
+    useDirectTerms(false);
+    let p;
+    try {
+        p = await call(`/ebay/new-listing/policies?account_id=${encodeURIComponent($("account_id").value)}`);
+    } catch (e) {
+        // eBay error 20403: the account may not use business policies. Any other error is shown.
+        if (!/not eligible for Business Policy|"errorId":\s*20403/i.test(e.message)) throw e;
+        useDirectTerms(true);
+        return;
+    }
     ["shipping", "return", "payment"].forEach(k => $(k + "_policy_id").innerHTML = p[k].map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join(""));
-    if (["shipping", "return", "payment"].some(k => !p[k].length)) show("Für dieses Konto fehlen Rahmenbedingungen (Versand, Rückgabe, Zahlung) bei eBay.", "warning");
+    if (["shipping", "return", "payment"].every(k => !p[k].length)) useDirectTerms(true);
+    else if (["shipping", "return", "payment"].some(k => !p[k].length)) show("Für dieses Konto fehlen Rahmenbedingungen (Versand, Rückgabe, Zahlung) bei eBay.", "warning");
 }
 // Opened from a product's "Anbieten" button: fill in what NettoDesk already knows.
 async function prefill() {
@@ -95,6 +136,15 @@ function draft() {
     const body = {};
     ["account_id", "title", "description", "category_id", "price", "location", "postal_code", "shipping_policy_id", "return_policy_id", "payment_policy_id", "sku"].forEach(k => body[k] = $(k).value.trim());
     body.draft_id = draftId;
+    if (directTerms) {
+        ["shipping_policy_id", "return_policy_id", "payment_policy_id"].forEach(k => body[k] = "");
+        body.shipping_service = $("shipping_service").value;
+        body.shipping_cost = $("shipping_cost").value || "0";
+        body.dispatch_days = Number($("dispatch_days").value);
+        body.return_days = Number($("return_days").value);
+        body.return_paid_by = $("return_paid_by").value;
+    }
+    rememberDefaults();
     body.quantity = Number($("quantity").value);
     body.condition_id = Number($("condition_id").value);
     body.picture_urls = $("picture_urls").value.split("\n").map(s => s.trim()).filter(Boolean);

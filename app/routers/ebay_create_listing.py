@@ -3,10 +3,11 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
@@ -32,13 +33,29 @@ class DraftIn(BaseModel):
     location: str = Field(..., min_length=2, max_length=45)
     postal_code: str = Field(..., pattern=r"^\d{5}$")
     picture_urls: list[str] = Field(..., min_length=1, max_length=12)
-    shipping_policy_id: str = Field(..., pattern=r"^\d+$")
-    return_policy_id: str = Field(..., pattern=r"^\d+$")
-    payment_policy_id: str = Field(..., pattern=r"^\d+$")
+    # Either all three business policies, or none of them and the direct terms below.
+    shipping_policy_id: str = Field("", pattern=r"^\d*$")
+    return_policy_id: str = Field("", pattern=r"^\d*$")
+    payment_policy_id: str = Field("", pattern=r"^\d*$")
+    shipping_service: Literal["", "DE_DeutschePostBrief", "DE_DeutschePostWarensendung",
+                              "DE_DHLPaket", "DE_HermesPaket"] = ""
+    shipping_cost: Decimal = Field(Decimal("0"), ge=0, le=100, decimal_places=2)
+    dispatch_days: int = Field(1, ge=0, le=3)
+    return_days: Literal[30, 60] = 30
+    return_paid_by: Literal["Seller", "Buyer"] = "Seller"
     sku: str = Field("", max_length=50)
     specifics: dict[str, str] = Field(default_factory=dict, max_length=30)
     schedule_at: AwareDatetime | None = None
     confirm: bool = False
+
+    @model_validator(mode="after")
+    def one_kind_of_terms(self):
+        policies = [self.shipping_policy_id, self.return_policy_id, self.payment_policy_id]
+        if any(policies) and not all(policies):
+            raise ValueError("Bitte Versand, Rückgabe und Zahlung auswählen.")
+        if not any(policies) and not self.shipping_service:
+            raise ValueError("Bitte eine Versandart auswählen.")
+        return self
 
     @field_validator("picture_urls")
     @classmethod
