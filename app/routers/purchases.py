@@ -4,6 +4,7 @@ import json
 import uuid
 from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -18,7 +19,8 @@ from app.models.purchase import Purchase, PurchaseLine
 from app.models.stock_movement import StockMovement
 from app.models.supplier_item import SupplierItem
 from app.models.user import User
-from app.services import document_files, ebay_quantity_push, invoice_ai_service, purchase_service, supplier_item_service
+from app.services import (document_files, ebay_quantity_push, fx_service, invoice_ai_service, purchase_service,
+                          supplier_item_service)
 
 router = APIRouter(prefix="/purchases", tags=["purchases"])
 
@@ -29,7 +31,7 @@ ZERO = Decimal("0")
 class LineIn(BaseModel):
     product_id: uuid.UUID
     quantity: int = Field(..., ge=1, le=100000)
-    # Goods price of the whole line in EUR (without shipping), as really paid.
+    # Goods price of the whole line (without shipping), in the invoice currency.
     line_total: Decimal = Field(..., ge=0, le=1000000, decimal_places=2)
 
 
@@ -58,6 +60,11 @@ class PurchaseIn(BaseModel):
     paid_date: date | None = None
     extra_costs: Decimal = Field(ZERO, ge=0, le=1000000, decimal_places=2)
     add_to_stock: bool = True
+    # With "USD", lines, extra costs and expected_total are in dollars, and exactly one of the
+    # two says what that is in euros: the euros really paid, or the day of the ECB rate.
+    currency: Literal["EUR", "USD"] = "EUR"
+    eur_total: Decimal | None = Field(None, gt=0, le=1000000, decimal_places=2)
+    rate_date: date | None = None
     # The grand total on the invoice, if the seller types it in: it must match the lines.
     expected_total: Decimal | None = Field(None, ge=0, decimal_places=2)
     lines: list[LineIn] = Field(..., min_length=1, max_length=100)
@@ -71,8 +78,51 @@ class PurchaseIn(BaseModel):
             raise ValueError("Eine Zuordnung gehört zu keinem Produkt dieser Rechnung.")
         total = sum((line.line_total for line in self.lines), ZERO) + self.extra_costs
         if self.expected_total is not None and self.expected_total != total:
-            raise ValueError(f"Die Zeilen und Nebenkosten ergeben {total} €, auf der Rechnung steht {self.expected_total} €.")
+            sign = "$" if self.currency == "USD" else "€"
+            raise ValueError(f"Die Zeilen und Nebenkosten ergeben {total} {sign}, "
+                             f"auf der Rechnung steht {self.expected_total} {sign}.")
+        if self.currency == "USD":
+            if (self.eur_total is None) == (self.rate_date is None):
+                raise ValueError("Bitte entweder den Euro-Betrag aus der Rechnung oder das Datum für den EZB-Kurs angeben.")
+            if total <= 0:
+                raise ValueError("Der Dollar-Betrag der Rechnung muss größer als 0 sein.")
+            if self.eur_total is not None and not (
+                    fx_service.PLAUSIBLE[0] <= total / self.eur_total <= fx_service.PLAUSIBLE[1]):
+                raise ValueError(f"{total} $ und {self.eur_total} € passen nicht zusammen. Bitte beide Beträge prüfen "
+                                 "(der Euro-Betrag ist das, was für die ganze Rechnung bezahlt wurde).")
         return self
+
+
+def _in_euro(data: PurchaseIn) -> tuple[PurchaseIn, dict]:
+    """The invoice with all amounts in euros, and how they were converted (empty for euro invoices)."""
+    if data.currency == "EUR":
+        return data, {}
+    amounts = [line.line_total for line in data.lines] + [data.extra_costs]
+    original = sum(amounts, ZERO)
+    if data.eur_total is not None:
+        target, rate, source, published = data.eur_total, original / data.eur_total, "invoice", None
+    else:
+        try:
+            rate, published = fx_service.ecb_rate(data.rate_date)
+        except fx_service.RateError as exc:
+            raise HTTPException(status_code=502, detail=str(exc))
+        target, source = (original / rate).quantize(fx_service.CENT, rounding=ROUND_HALF_UP), "ecb"
+    parts = fx_service.split(amounts, target)
+    lines = [line.model_copy(update={"line_total": part}) for line, part in zip(data.lines, parts)]
+    converted = data.model_copy(update={"lines": lines, "extra_costs": parts[-1]})
+    return converted, {
+        "original_currency": data.currency, "original_total": original,
+        "exchange_rate": rate.quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP),
+        "rate_source": source, "rate_date": published,
+    }
+
+
+def _fx_out(fx: dict) -> dict | None:
+    if not fx.get("original_currency"):
+        return None
+    return {"currency": fx["original_currency"], "original_total": str(fx["original_total"]),
+            "exchange_rate": str(fx["exchange_rate"]), "rate_source": fx["rate_source"],
+            "rate_date": fx["rate_date"].isoformat() if fx["rate_date"] else None}
 
 
 def _plan(db: Session, tenant_id, data: PurchaseIn, lock: bool) -> list[tuple]:
@@ -123,6 +173,8 @@ def _out(purchase: Purchase) -> dict:
         "extra_costs": str(purchase.extra_costs), "total": str(purchase.total),
         "added_to_stock": purchase.added_to_stock, "file_name": purchase.file_name,
         "cancelled": purchase.cancelled_at is not None,
+        "fx": _fx_out({key: getattr(purchase, key) for key in
+                       ("original_currency", "original_total", "exchange_rate", "rate_source", "rate_date")}),
         "lines": [{
             "title": l.title, "quantity": l.quantity, "line_total": str(l.line_total),
             "old_purchase_price": _text(l.old_purchase_price), "new_purchase_price": str(l.new_purchase_price),
@@ -141,6 +193,16 @@ def _own(db: Session, tenant_id, purchase_id) -> Purchase:
 @router.get("/ai-status")
 def ai_status(current_user: User = Depends(get_current_user)):
     return {"providers": [p["name"] for p in invoice_ai_service.providers()]}
+
+
+@router.get("/exchange-rate")
+@limiter.limit("30/minute")
+def exchange_rate(request: Request, day: date, current_user: User = Depends(get_current_user)):
+    try:
+        rate, published = fx_service.ecb_rate(day)
+    except fx_service.RateError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"usd_per_eur": str(rate), "rate_date": published.isoformat()}
 
 
 @router.post("/read")
@@ -199,9 +261,10 @@ def delete_supplier_item(item_id: uuid.UUID, current_user: User = Depends(get_cu
 
 @router.post("/preview")
 def preview(payload: PurchaseIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    payload, fx = _in_euro(payload)
     plan = _plan(db, current_user.tenant_id, payload, lock=False)
     total = sum((l.line_total for l in payload.lines), ZERO) + payload.extra_costs
-    return {"total": str(total), "lines": [_line_preview(*entry) for entry in plan]}
+    return {"total": str(total), "fx": _fx_out(fx), "lines": [_line_preview(*entry) for entry in plan]}
 
 
 @router.post("", status_code=201)
@@ -221,6 +284,7 @@ async def book(
     content_type = document_files.file_type(content)
 
     tenant_id = current_user.tenant_id
+    payload, fx = await run_in_threadpool(_in_euro, payload)  # before any row is locked
     number = payload.invoice_number.strip()
     plan = _plan(db, tenant_id, payload, lock=True)
     if number and db.query(Purchase.id).filter(
@@ -233,7 +297,7 @@ async def book(
         tenant_id=tenant_id, supplier=payload.supplier.strip(), invoice_number=number,
         invoice_date=payload.invoice_date, paid_date=payload.paid_date, extra_costs=payload.extra_costs,
         total=sum((l.line_total for l in payload.lines), ZERO) + payload.extra_costs,
-        added_to_stock=payload.add_to_stock,
+        added_to_stock=payload.add_to_stock, **fx,
         file_name=(file.filename or "rechnung")[-255:], content_type=content_type, file_data=content,
     )
     for position, (product, line, v) in enumerate(plan):

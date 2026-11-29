@@ -17,6 +17,7 @@
     <script src="../i18n.js"></script>
     <script src="../list-numbers.js"></script>
     <script src="../file-input.js" defer></script>
+    <script src="usd-converter.js"></script>
     <style>
         .tool-group { background: #fff; border: 1px solid #e2e8f0; border-radius: 1rem; padding: .75rem; box-shadow: 0 1px 2px rgba(15, 23, 42, .05); display: flex; flex-direction: column; gap: .25rem; }
         .tool-group h3 { font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #94a3b8; padding: .25rem .5rem .35rem; }
@@ -229,6 +230,7 @@
                 <label class="block">Anzahl <input id="st-quantity" type="number" min="1" step="1" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
                 <label class="block">Einkaufspreis je Stück in € (leer = unbekannt) <input id="st-price" type="number" min="0" step="0.01" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
                 <label class="block">Gekauft am <input id="st-date" type="date" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+                <div id="usd-stock" class="sm:col-span-2"></div>
                 <label class="block">Bild (optional) <input id="st-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="mt-1 w-full"></label>
             </div>
             <div class="flex gap-2"><button class="bg-brand text-ink font-bold px-4 py-2 rounded">Speichern</button><button type="button" onclick="document.getElementById('stock-form').classList.add('hidden')" class="border border-slate-300 rounded px-4 py-2">Abbrechen</button></div>
@@ -345,6 +347,7 @@
                     <input type="number" step="0.01" id="field-purchase"
                            class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
+                <div id="usd-product" class="sm:col-span-2"></div>
                 <div>
                     <label class="block text-sm mb-1">Versandkosten vom Lieferanten pro Stück (€)</label>
                     <input type="number" step="0.01" min="0" id="field-supplier-ship"
@@ -678,6 +681,11 @@
             return d.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
         }
 
+        const usdOptions = { apiUrl: API_URL, headers: () => authHeaders() };
+        const productUsd = UsdConverter.attach(document.getElementById("usd-product"),
+            { ...usdOptions, price: "field-purchase", shipping: "field-supplier-ship" });
+        let stockUsd = null;
+
         function openForm(product = null) {
             document.getElementById("form-panel").classList.remove("hidden");
             document.getElementById("history-panel").classList.add("hidden");
@@ -701,6 +709,7 @@
             document.getElementById("field-width").value = product ? (product.width_cm ?? "") : "";
             document.getElementById("field-height").value = product ? (product.height_cm ?? "") : "";
             document.getElementById("field-image-file").value = "";
+            productUsd.reset();
             const preview = document.getElementById("image-preview");
             if (product && product.image_url) {
                 preview.src = product.image_url;
@@ -1037,6 +1046,8 @@
         function openStockForm() {
             const form = document.getElementById("stock-form");
             form.reset();
+            stockUsd = stockUsd || UsdConverter.attach(document.getElementById("usd-stock"), { ...usdOptions, price: "st-price" });
+            stockUsd.reset();
             form.classList.remove("hidden");
             form.scrollIntoView({ block: "nearest" });
         }
