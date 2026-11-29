@@ -7,6 +7,8 @@ and fees, but nothing is listed. publish() uses AddFixedPriceItem and really lis
 never retried. Item.UUID makes eBay reject a second submission of the same draft.
 
 Shipping, return and payment terms come from the seller's eBay business policies.
+Sellers eBay does not allow to use those send shipping and returns with the listing
+itself (payment is handled by eBay, so nothing is sent for it).
 Not handled here: variations, GPSR / WEEE fields, auctions, picture upload (the
 pictures must already be reachable by https).
 """
@@ -51,6 +53,29 @@ def _tag(name: str, value) -> str:
     return f"<{name}>{escape(str(value))}</{name}>"
 
 
+def _terms_xml(draft: dict) -> str:
+    if draft.get("shipping_policy_id"):
+        return ("<SellerProfiles>"
+                f"<SellerShippingProfile>{_tag('ShippingProfileID', draft['shipping_policy_id'])}</SellerShippingProfile>"
+                f"<SellerReturnProfile>{_tag('ReturnProfileID', draft['return_policy_id'])}</SellerReturnProfile>"
+                f"<SellerPaymentProfile>{_tag('PaymentProfileID', draft['payment_policy_id'])}</SellerPaymentProfile>"
+                "</SellerProfiles>")
+    cost = f"{draft['shipping_cost']:.2f}"
+    option = _tag("ShippingServicePriority", 1) + _tag("ShippingService", draft["shipping_service"])
+    option += _tag("ShippingServiceCost", cost)
+    if draft["quantity"] > 1:
+        option += _tag("ShippingServiceAdditionalCost", "0.00")
+    if not draft["shipping_cost"]:
+        option += _tag("FreeShipping", "true")
+    return (_tag("DispatchTimeMax", draft["dispatch_days"])
+            + "<ShippingDetails><ShippingType>Flat</ShippingType>"
+            + f"<ShippingServiceOptions>{option}</ShippingServiceOptions></ShippingDetails>"
+            + "<ReturnPolicy><ReturnsAcceptedOption>ReturnsAccepted</ReturnsAcceptedOption>"
+            + _tag("ReturnsWithinOption", f"Days_{draft['return_days']}")
+            + _tag("ShippingCostPaidByOption", draft["return_paid_by"])
+            + "</ReturnPolicy>")
+
+
 def build_item_xml(call: str, draft: dict) -> str:
     """draft: already validated by the router."""
     item = [
@@ -67,11 +92,7 @@ def build_item_xml(call: str, draft: dict) -> str:
         _tag("PostalCode", draft["postal_code"]),
         "<ListingType>FixedPriceItem</ListingType><ListingDuration>GTC</ListingDuration>",
         "<PictureDetails>" + "".join(_tag("PictureURL", u) for u in draft["picture_urls"]) + "</PictureDetails>",
-        "<SellerProfiles>"
-        f"<SellerShippingProfile>{_tag('ShippingProfileID', draft['shipping_policy_id'])}</SellerShippingProfile>"
-        f"<SellerReturnProfile>{_tag('ReturnProfileID', draft['return_policy_id'])}</SellerReturnProfile>"
-        f"<SellerPaymentProfile>{_tag('PaymentProfileID', draft['payment_policy_id'])}</SellerPaymentProfile>"
-        "</SellerProfiles>",
+        _terms_xml(draft),
     ]
     if draft.get("sku"):
         item.append(_tag("SKU", draft["sku"]))

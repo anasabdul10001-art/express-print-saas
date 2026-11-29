@@ -120,3 +120,41 @@ def test_other_sellers_cannot_use_the_account(client, register, ebay):
     other, _ = register()
     r = client.post("/ebay/new-listing/publish", headers=other, json=_body(account_id, confirm=True))
     assert r.status_code == 404 and ebay.calls == []
+
+
+def _direct(account_id, **extra):
+    return _body(account_id, shipping_policy_id="", return_policy_id="", payment_policy_id="",
+                 shipping_service="DE_DeutschePostBrief", **extra)
+
+
+def test_without_business_policies_shipping_and_returns_travel_with_the_item(client, register, ebay):
+    headers, account_id = _seller(client, register)
+    assert client.post("/ebay/new-listing/verify", headers=headers, json=_direct(account_id)).status_code == 200
+    item = ET.fromstring(ebay.calls[0][1].encode()).find("e:Item", NS)
+    assert item.find("e:SellerProfiles", NS) is None
+    assert item.findtext("e:DispatchTimeMax", namespaces=NS) == "1"
+    option = item.find("e:ShippingDetails/e:ShippingServiceOptions", NS)
+    assert [option.findtext(f"e:{n}", namespaces=NS) for n in
+            ("ShippingService", "ShippingServiceCost", "ShippingServiceAdditionalCost", "FreeShipping")] == [
+        "DE_DeutschePostBrief", "0.00", "0.00", "true"]
+    assert [item.findtext(f"e:ReturnPolicy/e:{n}", namespaces=NS) for n in
+            ("ReturnsAcceptedOption", "ReturnsWithinOption", "ShippingCostPaidByOption")] == [
+        "ReturnsAccepted", "Days_30", "Seller"]
+
+
+def test_paid_shipping_is_not_marked_free(client, register, ebay):
+    headers, account_id = _seller(client, register)
+    client.post("/ebay/new-listing/verify", headers=headers, json=_direct(account_id, shipping_cost="1.10", quantity=1))
+    option = ET.fromstring(ebay.calls[0][1].encode()).find("e:Item/e:ShippingDetails/e:ShippingServiceOptions", NS)
+    assert option.findtext("e:ShippingServiceCost", namespaces=NS) == "1.10"
+    assert option.find("e:FreeShipping", NS) is None and option.find("e:ShippingServiceAdditionalCost", NS) is None
+
+
+@pytest.mark.parametrize("extra", [
+    {"shipping_policy_id": "", "return_policy_id": "", "payment_policy_id": ""},
+    {"payment_policy_id": ""},
+])
+def test_incomplete_terms_never_reach_ebay(client, register, ebay, extra):
+    headers, account_id = _seller(client, register)
+    r = client.post("/ebay/new-listing/publish", headers=headers, json=_body(account_id, confirm=True, **extra))
+    assert r.status_code == 422 and ebay.calls == []
