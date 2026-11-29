@@ -1,10 +1,11 @@
 """Dollar invoices: converted once to euros, by the euros paid or by the ECB rate."""
+import json
 from datetime import date
 from decimal import Decimal
 
 import pytest
 
-from app.services import fx_service
+from app.services import fx_service, invoice_ai_service
 from tests.test_purchases import _book, _cost, _data, _product
 
 
@@ -93,3 +94,11 @@ def test_reading_the_ecb_answer_takes_the_last_day_up_to_the_chosen_one(monkeypa
     assert fx_service.ecb_rate(date(2026, 11, 22)) == (Decimal("1.0990"), date(2026, 11, 20))
     with pytest.raises(fx_service.RateError):
         fx_service.ecb_rate(date(2999, 1, 1))
+
+
+@pytest.mark.parametrize("currency,paid,expected", [("USD", 450, Decimal("450.00")), ("USD", None, None),
+                                                    ("EUR", 450, None)])
+def test_euros_printed_on_a_dollar_invoice_are_read(currency, paid, expected):
+    answer = json.dumps({"lines": [{"description": "Kabel", "quantity": 1, "line_total": 500}],
+                         "currency": currency, "total": 500, "paid_eur": paid})
+    assert invoice_ai_service.parse(answer, 0)["paid_eur"] == expected

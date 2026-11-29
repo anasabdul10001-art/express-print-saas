@@ -38,7 +38,8 @@ Return exactly this object:
 {"supplier": string, "invoice_number": string, "invoice_date": "YYYY-MM-DD" or null,
  "currency": ISO code such as "EUR" or "USD",
  "lines": [{"description": string, "quantity": integer, "line_total": number, "product_number": integer or null}],
- "extra_costs": number, "discount": number, "tax_amount": number, "total": number or null}
+ "extra_costs": number, "discount": number, "tax_amount": number, "total": number or null,
+ "paid_eur": number or null}
 
 Rules:
 - "lines" are the goods only, one entry per invoice line. Shipping, freight, customs, payment and
@@ -47,6 +48,8 @@ Rules:
 - "discount" is a discount on the whole invoice as a positive number (0 if none).
 - "tax_amount" is the VAT / sales tax shown on the invoice (0 if none).
 - "total" is the final amount to pay as printed. Never calculate or guess it; null if it is not printed.
+- "paid_eur": only if the invoice itself is in another currency AND also prints the final amount charged
+  in euros: that euro amount. Never convert or calculate it; otherwise null.
 - Numbers use a dot as decimal separator and no thousands separator.
 - Do not invent anything. Unknown text is "", unknown date is null.
 - "product_number": the number of the entry in the shop's product list below that is clearly the same
@@ -215,11 +218,12 @@ def parse(answer: str, product_count: int) -> dict:
     except ValueError:
         invoice_date = None
     currency = str(data.get("currency") or "").strip().upper()[:3]
+    paid_eur = _money(data.get("paid_eur")) if currency != "EUR" else None
 
     return {"supplier": str(data.get("supplier") or "")[:255],
             "invoice_number": str(data.get("invoice_number") or "")[:100],
             "invoice_date": invoice_date, "currency": currency, "lines": lines,
-            "extra_costs": extra, "tax_amount": tax, "total": total,
+            "extra_costs": extra, "tax_amount": tax, "total": total, "paid_eur": paid_eur or None,
             "matches": matches, "net": net, "warnings": warnings}
 
 
