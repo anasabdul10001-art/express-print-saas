@@ -8,13 +8,25 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from app.core.deps import get_current_user, get_db
+from app.models.internetmarke import InternetmarkePurchase
 from app.models.order import Order, OrderItem
+from app.models.sales_invoice import SalesInvoice
 from app.models.product import Product
 from app.models.stock_movement import StockMovement
 from app.models.user import User
 from app.services import ebay_quantity_push, order_money
 from app.schemas.order import OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate
 router = APIRouter(prefix="/orders", tags=["orders"])
+def _is_manual(order: Order) -> bool:
+    """Typed in by the seller, not imported. The account links alone are not enough: they are
+    emptied when an account row is removed, so anything a sales channel sends counts as imported too."""
+    from_channel = (
+        order.ebay_account_id, order.shopify_account_id, order.amazon_account_id, order.buyer_username,
+        order.ordered_at, order.ebay_buyer_total, order.ebay_payment_status, order.recipient_name,
+    )
+    return all(value is None for value in from_channel)
+
+
 def _serialize_order(order: Order) -> OrderOut:
     """
     Builds OrderItemOut manually rather than relying on automatic ORM->schema
@@ -85,6 +97,7 @@ def _serialize_order(order: Order) -> OrderOut:
         ordered_at=order.ordered_at or order.created_at,
         refund_amount=order.refund_amount,
         fully_refunded=order_money.fully_refunded(order),
+        can_delete=_is_manual(order),
         item_returned_to_stock=bool(order.item_returned_to_stock),
         return_shipping_cost=order.return_shipping_cost,
         ebay_account_name=order.ebay_account.ebay_user_id if order.ebay_account else None,
@@ -317,3 +330,45 @@ def update_refund(
     out = _serialize_order(order)
     out.ebay_quantity_results = sent
     return out
+
+
+@router.delete("/{order_id}")
+def delete_order(
+    order_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Deletes an order the seller typed in (e.g. a test) and puts its pieces back into stock.
+    Imported orders are real sales and stay."""
+    order = (
+        db.query(Order)
+        .filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id)
+        .with_for_update()  # two clicks must not give the stock back twice
+        .first()
+    )
+    if not order:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    if not _is_manual(order):
+        raise HTTPException(status_code=400, detail="Nur selbst angelegte Bestellungen können gelöscht werden.")
+    invoices = db.query(SalesInvoice).filter(SalesInvoice.order_id == order.id).all()
+    cancelled = {invoice.cancels_id for invoice in invoices}
+    if any(invoice.kind == "invoice" and invoice.id not in cancelled for invoice in invoices):
+        raise HTTPException(status_code=409, detail="Zu dieser Bestellung gibt es eine Rechnung. Bitte zuerst stornieren.")
+    if db.query(InternetmarkePurchase).filter(
+            InternetmarkePurchase.order_id == order.id, InternetmarkePurchase.status != "FAILED").first():
+        raise HTTPException(status_code=409, detail="Für diese Bestellung wurde Porto gekauft, sie bleibt erhalten.")
+
+    stock_changes = []
+    if not order.item_returned_to_stock:  # otherwise the pieces are back already
+        for item in order.items:
+            if item.product is None:
+                continue
+            item.product.stock_quantity += item.quantity
+            stock_changes.append(ebay_quantity_push.add(item.product.id, item.quantity))
+            db.add(StockMovement(
+                tenant_id=order.tenant_id, product_id=item.product.id, quantity_change=item.quantity,
+                reason="order_deleted", reference=order.external_order_ref,
+            ))
+    db.delete(order)
+    db.commit()
+    return {"deleted": True, "ebay_quantity_results": ebay_quantity_push.send(db, current_user.tenant_id, stock_changes)}

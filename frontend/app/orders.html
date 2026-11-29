@@ -532,6 +532,20 @@
             } catch (err) { showBanner("Serverfehler, bitte erneut versuchen.", true); }
         }
 
+        async function deleteOrder(orderId, button) {
+            if (!confirm(t("orders.deleteConfirm"))) return;
+            button.disabled = true;
+            try {
+                const response = await fetch(`${API_URL}/orders/${orderId}`, { method: "DELETE", headers: authHeaders() });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { showBanner(apiError(data, t("orders.deleteFailed")), true); button.disabled = false; return; }
+                const note = ebayQuantityNote(data.ebay_quantity_results);
+                showBanner(t("orders.deleted") + (note ? " " + note.text : ""), note ? note.isError : false);
+                loadOrders();
+            } catch (err) { showBanner(t("orders.serverErrorReload"), true); button.disabled = false; }
+        }
+
         async function uploadLabel(orderId, input) {
             const file = input.files[0];
             if (!file) return;
@@ -900,6 +914,7 @@
                                 ${order.shipping_label_cost ? `<div class="text-xs text-slate-500">Etikett −${euro(order.shipping_label_cost)}</div>` : ""}
                                 <div class="text-xs ${order.total_profit >= 0 ? "text-emerald-600" : "text-red-600"}">${t("orders.profit")} ${euro(order.total_profit)}</div>
                                 ${order.refund_amount ? `<div class="text-xs font-semibold text-amber-700">Erstattet −${euro(order.refund_amount)}${order.item_returned_to_stock ? " (Ware zurück)" : " (Ware verloren)"}</div>` : ""}
+                                ${order.can_delete ? `<button type="button" onclick='deleteOrder(${JSON.stringify(order.id)}, this)' class="block ml-auto mt-1 text-xs text-red-600 hover:underline">${t("orders.delete")}</button>` : ""}
                                 <details class="text-xs text-slate-500 mt-1">
                                     <summary class="cursor-pointer hover:text-slate-800">Rückgabe / Erstattung</summary>
                                     <div class="mt-1 space-y-1 text-left">
