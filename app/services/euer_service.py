@@ -137,6 +137,14 @@ def entries(db: Session, tenant_id, start: date, end: date) -> tuple[list[dict],
         add(purchase.paid_date or purchase.invoice_date, "goods", purchase.total,
             f"{purchase.supplier} {purchase.invoice_number or ''}".strip(), source=("purchase", purchase.id))
 
+    # paid on arrival (customs ...), so booked on that day and not with the invoice
+    for purchase in db.query(Purchase).filter(
+            Purchase.tenant_id == tenant_id, Purchase.cancelled_at.is_(None), Purchase.arrival_costs > 0,
+            Purchase.arrived_on >= start, Purchase.arrived_on <= end):
+        add(purchase.arrived_on, "goods", purchase.arrival_costs,
+            f"{purchase.supplier} {purchase.invoice_number or ''} (Kosten bei Ankunft)".replace("  ", " "),
+            source=("purchase", purchase.id))
+
     large, turn_of_year, without_receipt = [], 0, 0
     for expense in db.query(Expense).filter(
             Expense.tenant_id == tenant_id, Expense.expense_date >= start, Expense.expense_date <= end):

@@ -45,6 +45,11 @@ class Purchase(Base):
     tax_treatment = Column(String(20))  # for the VAT advance return; empty = not decided
     vat_amount = Column(DECIMAL(10, 2))  # VAT as shown on a German invoice
 
+    # Paid for but not here yet: stock and average costs stay as they are until it arrives.
+    in_transit = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    arrived_on = Column(Date)             # only for goods that were booked as in transit
+    arrival_costs = Column(DECIMAL(10, 2))  # EUR paid on arrival (customs ...), not part of `total`
+
     cancelled_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -60,7 +65,8 @@ class PurchaseLine(Base):
     product_id = Column(UUID(as_uuid=True), ForeignKey("products.id", ondelete="SET NULL"))
     position = Column(Integer, nullable=False)
     title = Column(String(500), nullable=False)
-    quantity = Column(Integer, nullable=False)
+    quantity = Column(Integer, nullable=False)       # after arrival: the pieces that really came
+    ordered_quantity = Column(Integer)                # as invoiced, kept for goods booked as in transit
     line_total = Column(DECIMAL(10, 2), nullable=False)       # goods only, as on the invoice (in EUR)
     unit_extra = Column(DECIMAL(10, 4), nullable=False)       # share of the extra costs per piece
 

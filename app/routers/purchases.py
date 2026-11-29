@@ -60,6 +60,8 @@ class PurchaseIn(BaseModel):
     paid_date: date | None = None
     extra_costs: Decimal = Field(ZERO, ge=0, le=1000000, decimal_places=2)
     add_to_stock: bool = True
+    # Not arrived yet: only the invoice is saved; /arrive books the goods later.
+    in_transit: bool = False
     # With "USD", lines, extra costs and expected_total are in dollars, and exactly one of the
     # two says what that is in euros: the euros really paid, or the day of the ECB rate.
     currency: Literal["EUR", "USD"] = "EUR"
@@ -91,6 +93,18 @@ class PurchaseIn(BaseModel):
                 raise ValueError(f"{total} $ und {self.eur_total} € passen nicht zusammen. Bitte beide Beträge prüfen "
                                  "(der Euro-Betrag ist das, was für die ganze Rechnung bezahlt wurde).")
         return self
+
+
+class ArrivalLineIn(BaseModel):
+    line_id: uuid.UUID
+    quantity: int = Field(..., ge=1, le=100000)  # the pieces that really came
+
+
+class ArrivalIn(BaseModel):
+    arrived_on: date
+    costs: Decimal = Field(ZERO, ge=0, le=1000000, decimal_places=2)  # EUR, paid on that day
+    add_to_stock: bool = True
+    lines: list[ArrivalLineIn] = Field(..., min_length=1, max_length=100)
 
 
 def _in_euro(data: PurchaseIn) -> tuple[PurchaseIn, dict]:
@@ -127,28 +141,89 @@ def _fx_out(fx: dict) -> dict | None:
 
 def _plan(db: Session, tenant_id, data: PurchaseIn, lock: bool) -> list[tuple]:
     """(product, line, computed values) per line. Changes nothing."""
-    pieces = sum(line.quantity for line in data.lines)
-    unit_extra = data.extra_costs / pieces
+    unit_extra = data.extra_costs / sum(line.quantity for line in data.lines)
     plan = []
     for line in data.lines:
-        query = db.query(Product).filter(Product.id == line.product_id, Product.tenant_id == tenant_id)
-        product = (query.with_for_update() if lock else query).first()
-        if not product:
-            raise HTTPException(status_code=404, detail="Produkt nicht gefunden.")
-        before = purchase_service.old_pieces(product.stock_quantity, line.quantity, data.add_to_stock)
-        # Shipping counts as 0 once the purchase price is known; with no known price there is nothing to average.
-        old_shipping = None if product.purchase_price is None else (product.supplier_shipping_cost or ZERO)
-        values = {
-            "stock_before": before,
-            "old_purchase_price": product.purchase_price,
-            "old_shipping_cost": product.supplier_shipping_cost,
-            "new_purchase_price": purchase_service.average(
-                before, product.purchase_price, line.quantity, line.line_total / line.quantity),
-            "new_shipping_cost": purchase_service.average(before, old_shipping, line.quantity, unit_extra),
-            "unit_extra": unit_extra.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP),
-        }
-        plan.append((product, line, values))
+        product = _product(db, tenant_id, line.product_id, lock)
+        plan.append((product, line, _values(product, line.quantity, line.line_total, unit_extra, data.add_to_stock)))
     return plan
+
+
+def _product(db: Session, tenant_id, product_id, lock: bool) -> Product:
+    query = db.query(Product).filter(Product.id == product_id, Product.tenant_id == tenant_id)
+    product = (query.with_for_update() if lock else query).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Produkt nicht gefunden.")
+    return product
+
+
+def _values(product: Product, quantity: int, line_total: Decimal, unit_extra: Decimal, add_to_stock: bool) -> dict:
+    """What booking these pieces changes on the product."""
+    before = purchase_service.old_pieces(product.stock_quantity, quantity, add_to_stock)
+    # Shipping counts as 0 once the purchase price is known; with no known price there is nothing to average.
+    old_shipping = None if product.purchase_price is None else (product.supplier_shipping_cost or ZERO)
+    return {
+        "stock_before": before,
+        "old_purchase_price": product.purchase_price,
+        "old_shipping_cost": product.supplier_shipping_cost,
+        "new_purchase_price": purchase_service.average(before, product.purchase_price, quantity, line_total / quantity),
+        "new_shipping_cost": purchase_service.average(before, old_shipping, quantity, unit_extra),
+        "unit_extra": unit_extra.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP),
+    }
+
+
+def _apply(db: Session, purchase: Purchase, product: Product, quantity: int, values: dict, add_to_stock: bool):
+    product.purchase_price = values["new_purchase_price"]
+    product.supplier_shipping_cost = values["new_shipping_cost"]
+    if add_to_stock:
+        product.stock_quantity += quantity
+        db.add(StockMovement(tenant_id=purchase.tenant_id, product_id=product.id, quantity_change=quantity,
+                             reason="restock", reference=(purchase.invoice_number or purchase.supplier)[:255]))
+
+
+def _arrive(db: Session, tenant_id, purchase_id, data: ArrivalIn) -> tuple:
+    """Books goods that were in transit, without committing: (purchase, previews, eBay changes)."""
+    purchase = _own(db, tenant_id, purchase_id)
+    db.refresh(purchase, with_for_update=True)  # two clicks must not add the goods twice
+    if purchase.cancelled_at is not None or not purchase.in_transit:
+        raise HTTPException(status_code=409, detail="Dieser Einkauf ist nicht (mehr) unterwegs.")
+    if data.arrived_on > date.today():
+        raise HTTPException(status_code=400, detail="Das Ankunftsdatum liegt in der Zukunft.")
+    if data.arrived_on < purchase.invoice_date:
+        raise HTTPException(status_code=400, detail="Das Ankunftsdatum liegt vor dem Rechnungsdatum.")
+    came = {line.line_id: line.quantity for line in data.lines}
+    if len(came) != len(data.lines) or set(came) != {line.id for line in purchase.lines}:
+        raise HTTPException(status_code=400, detail="Bitte für jede Position die angekommene Menge angeben.")
+    # the whole invoice and what arriving cost, split over the pieces that really came
+    unit_extra = (purchase.extra_costs + data.costs) / sum(came.values())
+    previews, changes = [], []
+    for line in purchase.lines:
+        if line.product_id is None:
+            raise HTTPException(status_code=409, detail=f"Das Produkt zu „{line.title}“ wurde gelöscht. "
+                                "Bitte diesen Einkauf zurücknehmen und neu erfassen.")
+        product = _product(db, tenant_id, line.product_id, lock=True)
+        quantity = came[line.id]
+        values = _values(product, quantity, line.line_total, unit_extra, data.add_to_stock)
+        line.quantity = quantity
+        for key, value in values.items():
+            setattr(line, key, value)
+        # applied line by line: after joining two products, two lines can name the same one
+        _apply(db, purchase, product, quantity, values, data.add_to_stock)
+        previews.append({
+            "title": product.title, "ordered_quantity": line.ordered_quantity, "quantity": quantity,
+            "stock_before": values["stock_before"],
+            "old_purchase_price": _text(values["old_purchase_price"]),
+            "old_shipping_cost": _text(values["old_shipping_cost"]),
+            "new_purchase_price": str(values["new_purchase_price"]),
+            "new_shipping_cost": str(values["new_shipping_cost"]),
+        })
+        if data.add_to_stock:
+            changes.append(ebay_quantity_push.add(product.id, quantity))
+    purchase.in_transit = False
+    purchase.arrived_on = data.arrived_on
+    purchase.arrival_costs = data.costs
+    purchase.added_to_stock = data.add_to_stock
+    return purchase, previews, changes
 
 
 def _text(value):
@@ -172,11 +247,15 @@ def _out(purchase: Purchase) -> dict:
         "paid_date": purchase.paid_date.isoformat() if purchase.paid_date else None,
         "extra_costs": str(purchase.extra_costs), "total": str(purchase.total),
         "added_to_stock": purchase.added_to_stock, "file_name": purchase.file_name,
+        "in_transit": purchase.in_transit,
+        "arrived_on": purchase.arrived_on.isoformat() if purchase.arrived_on else None,
+        "arrival_costs": _text(purchase.arrival_costs),
         "cancelled": purchase.cancelled_at is not None,
         "fx": _fx_out({key: getattr(purchase, key) for key in
                        ("original_currency", "original_total", "exchange_rate", "rate_source", "rate_date")}),
         "lines": [{
-            "title": l.title, "quantity": l.quantity, "line_total": str(l.line_total),
+            "id": str(l.id), "title": l.title, "quantity": l.quantity, "ordered_quantity": l.ordered_quantity,
+            "line_total": str(l.line_total),
             "old_purchase_price": _text(l.old_purchase_price), "new_purchase_price": str(l.new_purchase_price),
             "new_shipping_cost": str(l.new_shipping_cost),
         } for l in purchase.lines],
@@ -227,7 +306,7 @@ def read_with_ai(
         number = line.pop("product_number")
         line["product_id"] = str(products[number - 1].id) if number else None
         line["line_total"] = str(line["line_total"])
-    for key in ("extra_costs", "tax_amount", "total"):
+    for key in ("extra_costs", "tax_amount", "total", "paid_eur"):
         result[key] = _text(result[key])
     return result
 
@@ -264,7 +343,11 @@ def preview(payload: PurchaseIn, current_user: User = Depends(get_current_user),
     payload, fx = _in_euro(payload)
     plan = _plan(db, current_user.tenant_id, payload, lock=False)
     total = sum((l.line_total for l in payload.lines), ZERO) + payload.extra_costs
-    return {"total": str(total), "fx": _fx_out(fx), "lines": [_line_preview(*entry) for entry in plan]}
+    # for goods in transit the costs shown would be today's guess, so only the invoice itself is shown
+    lines = [{"title": product.title, "quantity": line.quantity,
+              "unit_price": str((line.line_total / line.quantity).quantize(Decimal("0.0001")))}
+             if payload.in_transit else _line_preview(product, line, v) for product, line, v in plan]
+    return {"total": str(total), "fx": _fx_out(fx), "in_transit": payload.in_transit, "lines": lines}
 
 
 @router.post("", status_code=201)
@@ -297,24 +380,23 @@ async def book(
         tenant_id=tenant_id, supplier=payload.supplier.strip(), invoice_number=number,
         invoice_date=payload.invoice_date, paid_date=payload.paid_date, extra_costs=payload.extra_costs,
         total=sum((l.line_total for l in payload.lines), ZERO) + payload.extra_costs,
-        added_to_stock=payload.add_to_stock, **fx,
+        added_to_stock=payload.add_to_stock and not payload.in_transit, in_transit=payload.in_transit, **fx,
         file_name=(file.filename or "rechnung")[-255:], content_type=content_type, file_data=content,
     )
     for position, (product, line, v) in enumerate(plan):
+        if payload.in_transit:  # nothing is booked on the product until the goods are here
+            v = {"stock_before": 0, "old_purchase_price": None, "old_shipping_cost": None,
+                 "new_purchase_price": ZERO, "new_shipping_cost": ZERO, "unit_extra": v["unit_extra"]}
+        else:
+            _apply(db, purchase, product, line.quantity, v, payload.add_to_stock)
         purchase.lines.append(PurchaseLine(
             product_id=product.id, position=position, title=product.title, quantity=line.quantity,
-            line_total=line.line_total, **v))
-        product.purchase_price = v["new_purchase_price"]
-        product.supplier_shipping_cost = v["new_shipping_cost"]
-        if payload.add_to_stock:
-            product.stock_quantity += line.quantity
-            db.add(StockMovement(tenant_id=tenant_id, product_id=product.id, quantity_change=line.quantity,
-                                 reason="restock", reference=(number or purchase.supplier)[:255]))
+            ordered_quantity=line.quantity if payload.in_transit else None, line_total=line.line_total, **v))
     db.add(purchase)
     # only a booked invoice teaches a link: every product was checked against the account above
     supplier_item_service.remember(db, tenant_id, payload.supplier, payload.supplier_items)
     came_in = [ebay_quantity_push.add(product.id, line.quantity)
-               for product, line, _ in plan] if payload.add_to_stock else []
+               for product, line, _ in plan] if payload.add_to_stock and not payload.in_transit else []
     db.commit()
     sent = await run_in_threadpool(ebay_quantity_push.send, db, tenant_id, came_in)
     db.refresh(purchase)
@@ -334,6 +416,27 @@ def download(purchase_id: uuid.UUID, current_user: User = Depends(get_current_us
     return document_files.download(purchase.file_name, purchase.content_type, purchase.file_data)
 
 
+@router.post("/{purchase_id}/arrive/preview")
+def arrive_preview(purchase_id: uuid.UUID, payload: ArrivalIn, current_user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    try:
+        _, lines, _ = _arrive(db, current_user.tenant_id, purchase_id, payload)
+    finally:
+        db.rollback()  # a preview changes nothing
+    return {"lines": lines}
+
+
+@router.post("/{purchase_id}/arrive")
+def arrive(purchase_id: uuid.UUID, payload: ArrivalIn, current_user: User = Depends(get_current_user),
+           db: Session = Depends(get_db)):
+    tenant_id = current_user.tenant_id
+    purchase, _, changes = _arrive(db, tenant_id, purchase_id, payload)
+    db.commit()
+    sent = ebay_quantity_push.send(db, tenant_id, changes)
+    db.refresh(purchase)
+    return {**_out(purchase), "ebay_quantity_results": sent}
+
+
 @router.post("/{purchase_id}/cancel")
 def cancel(purchase_id: uuid.UUID, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Takes a wrong booking back. Only possible while the products' costs are still the ones
@@ -343,7 +446,8 @@ def cancel(purchase_id: uuid.UUID, current_user: User = Depends(get_current_user
     if purchase.cancelled_at is not None:
         raise HTTPException(status_code=409, detail="Dieser Einkauf ist bereits zurückgenommen.")
     changes = []
-    for line in purchase.lines:
+    # goods still in transit never touched a product
+    for line in [] if purchase.in_transit else purchase.lines:
         product = (db.query(Product).filter(Product.id == line.product_id).with_for_update().first()
                    if line.product_id else None)
         if product is None:
