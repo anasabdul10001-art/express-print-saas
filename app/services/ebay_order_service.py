@@ -140,6 +140,26 @@ def _apply_amounts(order: Order, ebay_order: dict) -> None:
         order.refund_amount = refunded
 
 
+def _fill_missing_buyer_totals(sales: list[dict], order_for) -> int:
+    """eBay's order list can leave a sale out, so its buyer total is never stored and the item prices
+    (without discount or shipping) would stand in for it. The sale transaction's fee basis is the
+    amount the buyer paid. Only fills a gap, and only when the order has exactly one sale transaction."""
+    per_order: dict[str, list[dict]] = {}
+    for tx in sales:
+        if tx.get("orderId"):
+            per_order.setdefault(tx["orderId"], []).append(tx)
+    filled = 0
+    for ref, transactions in per_order.items():
+        if len(transactions) != 1:
+            continue
+        basis = _dec((transactions[0].get("totalFeeBasisAmount") or {}).get("value"))
+        order = order_for(ref)
+        if order and order.ebay_buyer_total is None and basis is not None and basis > 0:
+            order.ebay_buyer_total = basis
+            filled += 1
+    return filled
+
+
 def _apply_fulfillment(order: Order, ebay_order: dict) -> None:
     """An order shipped outside this app (e.g. directly at eBay) is shipped here too."""
     if ebay_order.get("orderFulfillmentStatus") == "FULFILLED" and order.status != "canceled":
@@ -452,6 +472,7 @@ def sync_fees(
             if order and fee is not None and order.ebay_fees != fee:
                 order.ebay_fees = fee
                 updated += 1
+        updated += _fill_missing_buyer_totals(sales, order_for)
 
     refunds = _fetch_transactions(account, db, access_token, "REFUND", notes)
     if refunds is not None:

@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from app.models.order import Order, OrderItem
 from app.services import order_money
-from app.services.ebay_order_service import _apply_amounts, _unit_price
+from app.services.ebay_order_service import _apply_amounts, _fill_missing_buyer_totals, _unit_price
 
 
 def _fully_refunded_with_discount():
@@ -47,3 +47,24 @@ def test_manual_order_falls_back_to_item_prices():
     order = Order()
     order.items = [OrderItem(quantity=2, unit_price=Decimal("3.00"))]
     assert order_money.revenue(order) == 6
+
+
+def _sale(ref, basis):
+    return {"orderId": ref, "totalFeeBasisAmount": {"value": basis}}
+
+
+def test_missing_buyer_total_comes_from_the_sale_transaction():
+    # eBay's order list no longer returned this order, so only 4 x 2.49 was known, not the 7.44 paid
+    order = Order(refund_amount=Decimal("7.44"))
+    order.items = [OrderItem(quantity=4, unit_price=Decimal("2.49"))]
+    assert not order_money.fully_refunded(order)
+    assert _fill_missing_buyer_totals([_sale("A", "7.44")], {"A": order}.get) == 1
+    assert order_money.revenue(order) == Decimal("7.44") and order_money.fully_refunded(order)
+
+
+def test_sale_transaction_never_overrides_or_guesses_a_buyer_total():
+    known, split, empty = Order(ebay_buyer_total=Decimal("4.09")), Order(), Order()
+    orders = {"K": known, "S": split, "E": empty}
+    sales = [_sale("K", "9.00"), _sale("S", "2.00"), _sale("S", "3.00"), {"orderId": "E"}, _sale("unknown", "1.00")]
+    assert _fill_missing_buyer_totals(sales, orders.get) == 0
+    assert known.ebay_buyer_total == Decimal("4.09") and split.ebay_buyer_total is None and empty.ebay_buyer_total is None

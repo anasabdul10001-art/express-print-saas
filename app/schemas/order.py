@@ -67,6 +67,7 @@ class OrderOut(BaseModel):
     item_returned_to_stock: bool = False
     return_shipping_cost: Decimal | None = None
     fully_refunded: bool = False
+    can_delete: bool = False  # typed in by the seller, so it may be removed again
     ebay_quantity_results: list[dict] | None = None
 
     class Config:
