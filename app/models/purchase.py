@@ -31,6 +31,12 @@ class Purchase(Base):
     extra_costs = Column(DECIMAL(10, 2), nullable=False, default=0)  # shipping, customs, ... for the whole invoice
     total = Column(DECIMAL(10, 2), nullable=False)                   # goods + extra costs
     added_to_stock = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    # Only for invoices in another currency: how the euros above were arrived at.
+    original_currency = Column(String(3))
+    original_total = Column(DECIMAL(12, 2))
+    exchange_rate = Column(DECIMAL(12, 6))  # original currency per 1 EUR
+    rate_source = Column(String(10))        # "invoice" or "ecb"
+    rate_date = Column(Date)                # the day of the ECB rate
 
     file_name = Column(String(255), nullable=False)
     content_type = Column(String(50), nullable=False)
