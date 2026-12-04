@@ -429,6 +429,7 @@
                     body: JSON.stringify({ vat_mode: mode }),
                 });
                 if (!response.ok) { showBanner("Einstellung konnte nicht gespeichert werden.", true); return; }
+                showToast("Gespeichert.", false);
                 loadAccounting();
             } catch (err) { showBanner("Serverfehler, bitte erneut versuchen.", true); }
         }
@@ -559,5 +560,6 @@
         applyPreset("month");
         syncSales(false);
     </script>
+    <script src="toast.js"></script>
 </body>
 </html>
