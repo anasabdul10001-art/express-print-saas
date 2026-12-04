@@ -1013,6 +1013,7 @@
 
                 successBox.innerText = t("admin.confirmPaymentSuccess").replace("{number}", data.invoice_number);
                 successBox.classList.remove("hidden");
+                showToast(successBox.innerText, false);
                 document.getElementById("payment-amount").value = "";
                 document.getElementById("payment-description").value = "";
                 loadInvoices();
@@ -1424,5 +1425,6 @@
             if (lastAffiliates) renderAffiliates(lastAffiliates);
         });
     </script>
+    <script src="toast.js"></script>
 </body>
 </html>
