@@ -10,7 +10,7 @@
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
     <script src="../site-logo.js"></script>
-    <script src="../translations.js?v=129"></script>
+    <script src="../translations.js?v=130"></script>
     <script src="../i18n.js"></script>
     <script src="../list-numbers.js"></script>
 </head>
@@ -155,14 +155,16 @@
 
         <form onsubmit="handleSearch(event)" class="space-y-3">
             <div class="flex flex-wrap gap-3">
-                <select id="mode-select" onchange="onModeChange()" class="px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-sm font-semibold">
-                    <option value="product" data-i18n="market.modeProduct">Produkt suchen</option>
-                    <option value="seller" data-i18n="market.modeSeller">Verkäufer suchen</option>
-                </select>
-                <select id="site-select" onchange="onModeChange()" class="px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-sm font-semibold">
-                    <option value="ebay">eBay</option>
-                    <option value="amazon">Amazon</option>
-                </select>
+                <input type="hidden" id="mode-select" value="product">
+                <input type="hidden" id="site-select" value="ebay">
+                <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden" role="group">
+                    <button type="button" data-toggle="mode" data-value="product" onclick="setToggle('mode', 'product')" class="px-4 py-2.5 text-sm font-semibold" data-i18n="market.modeProduct">Produkt suchen</button>
+                    <button type="button" data-toggle="mode" data-value="seller" onclick="setToggle('mode', 'seller')" class="px-4 py-2.5 text-sm font-semibold border-s border-slate-300" data-i18n="market.modeSeller">Verkäufer suchen</button>
+                </div>
+                <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden" role="group">
+                    <button type="button" data-toggle="site" data-value="ebay" onclick="setToggle('site', 'ebay')" class="px-4 py-2.5 text-sm font-semibold">eBay</button>
+                    <button type="button" data-toggle="site" data-value="amazon" onclick="setToggle('site', 'amazon')" class="px-4 py-2.5 text-sm font-semibold border-s border-slate-300">Amazon</button>
+                </div>
             </div>
             <div class="flex gap-3">
                 <input type="text" id="query-input" required data-i18n-placeholder="market.searchPlaceholder" placeholder="z.B. USB-C Kabel, Handyhülle iPhone 15..."
@@ -192,7 +194,7 @@
             <input type="date" id="date-custom" onchange="onDateChange()" class="hidden px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm">
             <label class="text-xs text-slate-500">
                 <span data-i18n="market.filterMinSold">Min. verkauft</span>
-                <input type="number" id="min-sold" min="0" value="0" oninput="applyClientFilters()" class="block mt-1 w-24 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900">
+                <input type="number" id="min-sold" min="0" value="" placeholder="0" oninput="applyClientFilters()" class="block mt-1 w-24 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900">
             </label>
             <label class="text-xs text-slate-500">
                 <span data-i18n="market.sortBy">Sortieren</span>
@@ -200,6 +202,8 @@
                     <option value="" data-i18n="market.sortDefault">Standard</option>
                     <option value="sold" data-i18n="market.sortSold">Meiste Verkäufe</option>
                     <option value="newest" data-i18n="market.sortNewest">Neueste zuerst</option>
+                    <option value="price_asc" data-i18n="market.sortPriceAsc">Preis aufsteigend</option>
+                    <option value="price_desc" data-i18n="market.sortPriceDesc">Preis absteigend</option>
                 </select>
             </label>
         </div>
@@ -226,7 +230,23 @@
         <div id="more-row" class="hidden text-center">
             <button onclick="loadMore()" id="more-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold py-2 px-6 rounded-lg transition" data-i18n="market.loadMore">Mehr laden</button>
         </div>
-        <div id="results-grid" data-numbered="cards" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        <p id="results-title" class="hidden text-sm font-semibold text-slate-700"></p>
+        <div id="results-grid" class="hidden bg-white border border-slate-200 rounded-xl overflow-x-auto">
+            <table data-numbered="table" class="w-full text-sm">
+                <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+                    <tr>
+                        <th class="px-2 py-2"></th>
+                        <th class="px-2 py-2 text-start" data-i18n="market.colTitle">Artikel</th>
+                        <th class="px-2 py-2 text-end cursor-pointer hover:text-brand-deep" onclick="sortBy('price')"><span data-i18n="market.colPrice">Preis</span> ⇅</th>
+                        <th class="px-2 py-2 text-end cursor-pointer hover:text-brand-deep" onclick="sortBy('sold')"><span data-i18n="market.colSold">Verkauft</span> ⇅</th>
+                        <th class="px-2 py-2 text-end" data-i18n="market.colAvailable">Verfügbar</th>
+                        <th class="px-2 py-2 text-end cursor-pointer hover:text-brand-deep" onclick="sortBy('newest')"><span data-i18n="market.colListed">Eingestellt</span> ⇅</th>
+                        <th class="px-2 py-2 text-start" data-i18n="market.colSeller">Verkäufer</th>
+                    </tr>
+                </thead>
+                <tbody id="results-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+        </div>
 
         <!-- Tracked searches -->
         <div class="pt-4 border-t border-slate-200">
@@ -341,28 +361,45 @@
             emptyState.classList.add("hidden");
             grid.classList.remove("hidden");
 
-            grid.innerHTML = items.map(item => `
-                <a href="${item.item_web_url || '#'}" target="_blank" rel="noopener"
-                   class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden hover:border-brand transition flex flex-col">
-                    <div class="aspect-square bg-slate-100 flex items-center justify-center overflow-hidden">
+            document.getElementById("results-body").innerHTML = items.map(item => `
+                <tr class="hover:bg-slate-50">
+                    <td class="px-2 py-2 w-14">
                         ${item.image_url
-                            ? `<img src="${item.image_url}" class="w-full h-full object-cover" onerror="this.style.display='none'">`
-                            : `<span class="text-slate-300 text-xs">${t("market.noImage")}</span>`}
-                    </div>
-                    <div class="p-4 flex-1 flex flex-col gap-2">
-                        <p class="text-sm font-medium leading-snug line-clamp-2">${item.title || t("market.noTitle")}</p>
-                        <p class="text-lg font-bold text-brand-deep">${money(item.price, item.currency)}</p>
-                        <div class="text-xs text-slate-500 space-y-1 mt-auto pt-2 border-t border-slate-100">
-                            <p>${t("market.seller")} <span class="font-medium text-slate-700">${item.seller_username || "—"}</span>
-                               ${item.seller_feedback_percentage ? `<span class="text-emerald-600">(${item.seller_feedback_percentage}% / ${item.seller_feedback_score ?? "—"})</span>` : ""}
-                            </p>
-                            <p>${t("market.estimatedSold")} <span class="font-semibold ${item.estimated_sold_quantity ? "text-emerald-600" : "text-slate-400"}">${item.estimated_sold_quantity ?? "—"}</span></p>
-                            ${item.item_creation_date ? `<p>${tx("market.listedOn", "Eingestellt am")} <bdi dir="ltr" class="font-medium text-slate-700">${fmtDate(item.item_creation_date)}</bdi></p>` : ""}
-                            ${item.estimated_available_quantity != null ? `<p>${t("market.estimatedAvailable")} <span class="font-medium text-slate-700">${item.estimated_available_quantity}</span></p>` : ""}
-                        </div>
-                    </div>
-                </a>
+                            ? `<img src="${item.image_url}" class="w-12 h-12 object-cover rounded" loading="lazy" onerror="this.style.display='none'">`
+                            : ""}
+                    </td>
+                    <td class="px-2 py-2 min-w-[16rem]">
+                        <a href="${item.item_web_url || '#'}" target="_blank" rel="noopener" class="font-medium text-slate-900 hover:text-brand-deep line-clamp-2">${item.title || t("market.noTitle")}</a>
+                    </td>
+                    <td class="px-2 py-2 text-end whitespace-nowrap font-bold text-brand-deep"><bdi dir="ltr">${money(item.price, item.currency)}</bdi></td>
+                    <td class="px-2 py-2 text-end whitespace-nowrap font-semibold ${item.estimated_sold_quantity ? "text-emerald-600" : "text-slate-400"}"><bdi dir="ltr">${item.estimated_sold_quantity ?? "—"}</bdi></td>
+                    <td class="px-2 py-2 text-end whitespace-nowrap text-slate-700"><bdi dir="ltr">${item.estimated_available_quantity ?? ""}</bdi></td>
+                    <td class="px-2 py-2 text-end whitespace-nowrap text-slate-700"><bdi dir="ltr">${item.item_creation_date ? fmtDate(item.item_creation_date) : ""}</bdi></td>
+                    <td class="px-2 py-2 whitespace-nowrap text-slate-700">
+                        ${item.seller_username || "—"}
+                        ${item.seller_feedback_percentage ? `<span class="block text-xs text-emerald-600"><bdi dir="ltr">${item.seller_feedback_percentage}% / ${item.seller_feedback_score ?? "—"}</bdi></span>` : ""}
+                    </td>
+                </tr>
             `).join("");
+        }
+
+        function setToggle(kind, value) {
+            document.getElementById(kind + "-select").value = value;
+            document.querySelectorAll(`[data-toggle="${kind}"]`).forEach(b => {
+                const on = b.dataset.value === value;
+                b.classList.toggle("bg-brand", on);
+                b.classList.toggle("text-ink", on);
+                b.classList.toggle("bg-white", !on);
+                b.classList.toggle("text-slate-600", !on);
+            });
+            onModeChange();
+        }
+
+        function sortBy(kind) {
+            const sel = document.getElementById("sort-select");
+            if (kind === "price") sel.value = sel.value === "price_asc" ? "price_desc" : "price_asc";
+            else sel.value = kind;
+            applyClientFilters();
         }
 
         let currentQuery = "";
@@ -407,6 +444,8 @@
             }
             let items = lastResults.filter(i => (i.estimated_sold_quantity || 0) >= minSold);
             if (sort === "sold") items = [...items].sort((a, b) => (b.estimated_sold_quantity || 0) - (a.estimated_sold_quantity || 0));
+            if (sort === "price_asc") items = [...items].sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
+            if (sort === "price_desc") items = [...items].sort((a, b) => Number(b.price || 0) - Number(a.price || 0));
             if (sort === "newest") items = [...items].sort((a, b) => (b.item_creation_date || "").localeCompare(a.item_creation_date || ""));
             renderResults(items);
         }
@@ -473,6 +512,7 @@
             emptyState.classList.add("hidden");
             grid.classList.add("hidden");
             trackRow.classList.add("hidden");
+            document.getElementById("results-title").classList.add("hidden");
 
             try {
                 const url = buildSearchUrl(0);
@@ -488,6 +528,11 @@
                 }
 
                 lastResults = data;
+                const title = document.getElementById("results-title");
+                title.textContent = (mode === "seller"
+                    ? tx("market.resultsSeller", "Angebote des Verkäufers:")
+                    : tx("market.resultsProduct", "Angebote mit dem Suchbegriff:")) + " " + query;
+                title.classList.remove("hidden");
                 document.getElementById("more-row").classList.toggle("hidden", data.length < 50);
                 document.getElementById("filter-bar").classList.remove("hidden");
                 applyClientFilters();
@@ -637,6 +682,8 @@
 
         loadTrackedSearches();
         document.addEventListener("langchange", () => { if (lastTracked) renderTrackedList(lastTracked); });
+        setToggle("mode", "product");
+        setToggle("site", "ebay");
     </script>
 </body>
 </html>
