@@ -119,6 +119,7 @@ def search_active_listings(
     seller: str | None = None,
     created_after: datetime | None = None,
     offset: int = 0,
+    enrich_all: bool = False,
 ) -> list[dict]:
     """
     Returns a list of plain dicts (already picked down to the fields the
@@ -170,9 +171,9 @@ def search_active_listings(
     # items in parallel, so total latency stays close to one round-trip
     # instead of one-per-item.
     availabilities: dict[str, dict] = {}
-    to_enrich = [item["itemId"] for item in items[:ENRICH_LIMIT] if item.get("itemId")]
+    to_enrich = [item["itemId"] for item in items[: (50 if enrich_all else ENRICH_LIMIT)] if item.get("itemId")]
     if to_enrich:
-        with ThreadPoolExecutor(max_workers=len(to_enrich)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(to_enrich), 10)) as pool:
             futures = {
                 pool.submit(_fetch_availability, item_id, token, marketplace, base_url): item_id
                 for item_id in to_enrich
