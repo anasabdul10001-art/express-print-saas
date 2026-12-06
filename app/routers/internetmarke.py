@@ -79,7 +79,9 @@ def connect(request: Request, payload: InternetmarkeConnect,
     try:
         session = internetmarke_service.login(payload.username, payload.password)
     except InternetmarkeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        # 409: the approval inside the Portokasse is missing (or the password is wrong), so the
+        # page shows the approval step. Not 401, which the frontend treats as "logged out".
+        raise HTTPException(status_code=409 if exc.status_code == 401 else 502, detail=str(exc))
     account = _account(db, current_user.tenant_id)
     if not account:
         account = InternetmarkeAccount(tenant_id=current_user.tenant_id)
