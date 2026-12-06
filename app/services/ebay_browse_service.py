@@ -101,7 +101,22 @@ def _fetch_availability(item_id: str, token: str, marketplace: str, base_url: st
         return {}
 
 
-def search_active_listings(query: str, limit: int = 30, marketplace: str = "EBAY_DE") -> list[dict]:
+def _parse_created(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def search_active_listings(
+    query: str,
+    limit: int = 30,
+    marketplace: str = "EBAY_DE",
+    seller: str | None = None,
+    created_after: datetime | None = None,
+) -> list[dict]:
     """
     Returns a list of plain dicts (already picked down to the fields the
     frontend needs) for active listings matching `query`. Raises ValueError
@@ -110,19 +125,39 @@ def search_active_listings(query: str, limit: int = 30, marketplace: str = "EBAY
     token = _get_app_token()
     base_url = EBAY_BROWSE_BASE[settings.ebay_environment]
 
+    params = {"q": query or "*", "limit": min(limit, 50)}
+    filters = []
+    if seller:
+        # Browse API: only active listings of exactly this seller username.
+        filters.append(f"sellers:{{{seller}}}")
+    if created_after:
+        start = created_after.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        filters.append(f"itemStartDate:[{start}..]")
+    if filters:
+        params["filter"] = ",".join(filters)
+    if seller or created_after:
+        params["sort"] = "newlyListed"
+
     resp = httpx.get(
         f"{base_url}/buy/browse/v1/item_summary/search",
         headers={
             "Authorization": f"Bearer {token}",
             "X-EBAY-C-MARKETPLACE-ID": marketplace,
         },
-        params={"q": query, "limit": min(limit, 50)},
+        params=params,
         timeout=20.0,
     )
     if resp.status_code != 200:
         raise ValueError(f"ebay_browse_search_failed: {resp.text}")
 
     items = resp.json().get("itemSummaries", [])
+    if created_after:
+        # Safety net in case the API ignores the date filter.
+        cutoff = created_after.astimezone(timezone.utc)
+        items = [
+            i for i in items
+            if (_parse_created(i.get("itemCreationDate")) or cutoff) >= cutoff
+        ]
 
     # Fetch estimated availability/sold quantity for the first ENRICH_LIMIT
     # items in parallel, so total latency stays close to one round-trip
@@ -142,7 +177,7 @@ def search_active_listings(query: str, limit: int = 30, marketplace: str = "EBAY
     for item in items:
         availability = availabilities.get(item.get("itemId"), {})
         price = item.get("price", {})
-        seller = item.get("seller", {})
+        seller_info = item.get("seller", {})
         image = item.get("image", {})
 
         results.append({
@@ -152,9 +187,10 @@ def search_active_listings(query: str, limit: int = 30, marketplace: str = "EBAY
             "condition": item.get("condition"),
             "image_url": image.get("imageUrl"),
             "item_web_url": item.get("itemWebUrl"),
-            "seller_username": seller.get("username"),
-            "seller_feedback_percentage": seller.get("feedbackPercentage"),
-            "seller_feedback_score": seller.get("feedbackScore"),
+            "item_creation_date": item.get("itemCreationDate"),
+            "seller_username": seller_info.get("username"),
+            "seller_feedback_percentage": seller_info.get("feedbackPercentage"),
+            "seller_feedback_score": seller_info.get("feedbackScore"),
             "estimated_available_quantity": availability.get("estimatedAvailableQuantity"),
             "estimated_sold_quantity": availability.get("estimatedSoldQuantity"),
         })
