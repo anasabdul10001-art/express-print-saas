@@ -542,6 +542,10 @@
                 lastResults = data;
                 rawOffset = 0;
                 updatePaging(response);
+                // Unknown seller: eBay ignored the filter, so more pages would also be empty.
+                if (mode === "seller" && data.length === 0 && !createdAfterValue()) {
+                    document.getElementById("more-row").classList.add("hidden");
+                }
                 const title = document.getElementById("results-title");
                 title.textContent = (mode === "seller"
                     ? tx("market.resultsSeller", "Angebote des Verkäufers:")
