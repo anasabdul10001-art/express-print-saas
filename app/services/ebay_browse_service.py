@@ -147,8 +147,8 @@ def search_active_listings(
         filters.append(f"sellers:{{{seller}}}")
     if filters:
         params["filter"] = ",".join(filters)
-    if seller or created_after:
-        params["sort"] = "newlyListed"
+    # No eBay-side sort: "newlyListed" changes which listings match (tested live
+    # 06.12.2026: "Gentronix" 8 results without it, 0 with it). The page sorts.
 
     resp = httpx.get(
         f"{base_url}/buy/browse/v1/item_summary/search",
