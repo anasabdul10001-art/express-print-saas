@@ -30,6 +30,7 @@ def search(
     seller: str | None = Query(None, min_length=1, max_length=64, description="eBay-Verkäufername"),
     created_after: datetime | None = Query(None, description="Nur Angebote, die ab diesem Zeitpunkt eingestellt wurden"),
     limit: int = Query(30, ge=1, le=50),
+    offset: int = Query(0, ge=0, le=9950),
     current_user: User = Depends(get_current_user),
 ):
     """
@@ -44,7 +45,7 @@ def search(
     if created_after is not None and created_after.tzinfo is None:
         created_after = created_after.replace(tzinfo=timezone.utc)
     try:
-        return search_active_listings(q, limit, seller=seller, created_after=created_after)
+        return search_active_listings(q, limit, seller=seller, created_after=created_after, offset=offset)
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=f"eBay-Suche fehlgeschlagen: {exc}")
 
