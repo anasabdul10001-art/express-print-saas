@@ -1,0 +1,36 @@
+from datetime import datetime, timezone
+from unittest.mock import patch
+
+from app.services import ebay_browse_service as svc
+
+
+class _Resp:
+    status_code = 200
+
+    def __init__(self, data):
+        self._d = data
+
+    def json(self):
+        return self._d
+
+
+def test_seller_and_date_filters_are_sent_and_old_items_dropped():
+    seen = {}
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        if "item_summary/search" in url:
+            seen.update(params)
+            return _Resp({"itemSummaries": [
+                {"itemId": "1", "title": "new", "itemCreationDate": "2026-12-05T10:00:00.000Z", "seller": {"username": "abc"}},
+                {"itemId": "2", "title": "old", "itemCreationDate": "2026-01-01T10:00:00.000Z", "seller": {"username": "abc"}},
+            ]})
+        return _Resp({"estimatedAvailabilities": [{"estimatedSoldQuantity": 7}]})
+
+    after = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    with patch.object(svc, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake_get):
+        out = svc.search_active_listings("", 10, seller="abc", created_after=after)
+
+    assert "sellers:{abc}" in seen["filter"] and "itemStartDate:[2026-12-01" in seen["filter"]
+    assert [i["title"] for i in out] == ["new"]
+    assert out[0]["estimated_sold_quantity"] == 7
+    assert out[0]["item_creation_date"].startswith("2026-12-05")

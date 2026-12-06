@@ -153,14 +153,56 @@
             </p>
         </div>
 
-        <form onsubmit="handleSearch(event)" class="flex gap-3">
-            <input type="text" id="query-input" required data-i18n-placeholder="market.searchPlaceholder" placeholder="z.B. USB-C Kabel, Handyhülle iPhone 15..."
-                   class="flex-1 px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
-            <button type="submit" id="search-btn"
-                    class="bg-brand hover:bg-brand-hover text-ink font-semibold px-6 rounded-lg transition">
-                <span data-i18n="market.searchButton">Suchen</span>
-            </button>
+        <form onsubmit="handleSearch(event)" class="space-y-3">
+            <div class="flex flex-wrap gap-3">
+                <select id="mode-select" onchange="onModeChange()" class="px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-sm font-semibold">
+                    <option value="product" data-i18n="market.modeProduct">Produkt suchen</option>
+                    <option value="seller" data-i18n="market.modeSeller">Verkäufer suchen</option>
+                </select>
+                <select id="site-select" onchange="onModeChange()" class="px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-sm font-semibold">
+                    <option value="ebay">eBay</option>
+                    <option value="amazon">Amazon</option>
+                </select>
+            </div>
+            <div class="flex gap-3">
+                <input type="text" id="query-input" required data-i18n-placeholder="market.searchPlaceholder" placeholder="z.B. USB-C Kabel, Handyhülle iPhone 15..."
+                       class="flex-1 px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                <button type="submit" id="search-btn"
+                        class="bg-brand hover:bg-brand-hover text-ink font-semibold px-6 rounded-lg transition">
+                    <span data-i18n="market.searchButton">Suchen</span>
+                </button>
+            </div>
+            <p id="amazon-note" class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2" data-i18n="market.amazonNote">
+                Amazon bietet keine offizielle Suche nach Verkäufern und keine Verkaufszahlen. Die Suche öffnet Amazon.de in einem neuen Tab.
+            </p>
         </form>
+
+        <div id="filter-bar" class="hidden flex flex-wrap items-end gap-3 bg-white border border-slate-200 rounded-xl p-3">
+            <label class="text-xs text-slate-500">
+                <span data-i18n="market.filterDate">Eingestellt</span>
+                <select id="date-select" onchange="onDateChange()" class="block mt-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900">
+                    <option value="" data-i18n="market.dateAny">Beliebig</option>
+                    <option value="1" data-i18n="market.date1">Vor 1 Tag</option>
+                    <option value="2" data-i18n="market.date2">Vor 2 Tagen</option>
+                    <option value="30" data-i18n="market.date30">Vor 1 Monat</option>
+                    <option value="365" data-i18n="market.date365">Vor 1 Jahr</option>
+                    <option value="custom" data-i18n="market.dateCustom">Ab Datum…</option>
+                </select>
+            </label>
+            <input type="date" id="date-custom" onchange="onDateChange()" class="hidden px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm">
+            <label class="text-xs text-slate-500">
+                <span data-i18n="market.filterMinSold">Min. verkauft</span>
+                <input type="number" id="min-sold" min="0" value="0" oninput="applyClientFilters()" class="block mt-1 w-24 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900">
+            </label>
+            <label class="text-xs text-slate-500">
+                <span data-i18n="market.sortBy">Sortieren</span>
+                <select id="sort-select" onchange="applyClientFilters()" class="block mt-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900">
+                    <option value="" data-i18n="market.sortDefault">Standard</option>
+                    <option value="sold" data-i18n="market.sortSold">Meiste Verkäufe</option>
+                    <option value="newest" data-i18n="market.sortNewest">Neueste zuerst</option>
+                </select>
+            </label>
+        </div>
 
         <p class="text-slate-400 text-xs" data-i18n="market.hint">
             Hinweis: "Verkauft (geschätzt)" ist eine von eBay berechnete Schätzung, keine exakte Zahl,
@@ -297,6 +339,7 @@
                                ${item.seller_feedback_percentage ? `<span class="text-emerald-600">(${item.seller_feedback_percentage}% / ${item.seller_feedback_score ?? "—"})</span>` : ""}
                             </p>
                             <p>${t("market.estimatedSold")} <span class="font-semibold ${item.estimated_sold_quantity ? "text-emerald-600" : "text-slate-400"}">${item.estimated_sold_quantity ?? "—"}</span></p>
+                            ${item.item_creation_date ? `<p>${t("market.listedOn")} <span class="font-medium text-slate-700">${new Date(item.item_creation_date).toLocaleDateString()}</span></p>` : ""}
                             <p>${t("market.estimatedAvailable")} <span class="font-medium text-slate-700">${item.estimated_available_quantity ?? "—"}</span></p>
                         </div>
                     </div>
@@ -307,11 +350,56 @@
         let currentQuery = "";
         let lastResults = null;
 
-        async function handleSearch(event) {
+        function onModeChange() {
+            const mode = document.getElementById("mode-select").value;
+            const site = document.getElementById("site-select").value;
+            document.getElementById("query-input").placeholder =
+                mode === "seller" ? "z.B. Verkäufername (eBay-Nutzername)" : t("market.searchPlaceholder");
+            document.getElementById("amazon-note").classList.toggle("hidden", site !== "amazon");
+        }
+
+        function createdAfterValue() {
+            const sel = document.getElementById("date-select").value;
+            if (!sel) return null;
+            if (sel === "custom") {
+                const d = document.getElementById("date-custom").value;
+                return d ? new Date(d + "T00:00:00").toISOString() : null;
+            }
+            return new Date(Date.now() - Number(sel) * 86400000).toISOString();
+        }
+
+        function onDateChange() {
+            const custom = document.getElementById("date-select").value === "custom";
+            document.getElementById("date-custom").classList.toggle("hidden", !custom);
+            if (custom && !document.getElementById("date-custom").value) return;
+            runSearch();
+        }
+
+        function applyClientFilters() {
+            if (!lastResults) return;
+            const minSold = Number(document.getElementById("min-sold").value) || 0;
+            const sort = document.getElementById("sort-select").value;
+            let items = lastResults.filter(i => (i.estimated_sold_quantity || 0) >= minSold);
+            if (sort === "sold") items = [...items].sort((a, b) => (b.estimated_sold_quantity || 0) - (a.estimated_sold_quantity || 0));
+            if (sort === "newest") items = [...items].sort((a, b) => (b.item_creation_date || "").localeCompare(a.item_creation_date || ""));
+            renderResults(items);
+        }
+
+        function handleSearch(event) {
             event.preventDefault();
             const query = document.getElementById("query-input").value.trim();
             if (!query) return;
+            if (document.getElementById("site-select").value === "amazon") {
+                window.open("https://www.amazon.de/s?k=" + encodeURIComponent(query), "_blank", "noopener");
+                return;
+            }
             currentQuery = query;
+            runSearch();
+        }
+
+        async function runSearch() {
+            const query = currentQuery;
+            const mode = document.getElementById("mode-select").value;
 
             const btn = document.getElementById("search-btn");
             const btnLabel = btn.querySelector("span");
@@ -330,8 +418,10 @@
 
             try {
                 const url = new URL(`${API_URL}/market-research/search`);
-                url.searchParams.set("q", query);
-                url.searchParams.set("limit", "30");
+                url.searchParams.set(mode === "seller" ? "seller" : "q", query);
+                url.searchParams.set("limit", "50");
+                const after = createdAfterValue();
+                if (after) url.searchParams.set("created_after", after);
 
                 const response = await fetch(url, { headers: authHeaders() });
                 if (response.status === 401) { logout(); return; }
@@ -344,8 +434,9 @@
                 }
 
                 lastResults = data;
-                renderResults(data);
-                trackRow.classList.remove("hidden");
+                document.getElementById("filter-bar").classList.remove("hidden");
+                applyClientFilters();
+                if (mode === "product") trackRow.classList.remove("hidden");
             } catch (err) {
                 showBanner(t("market.serverErrorRetry"), true);
             } finally {
@@ -355,7 +446,7 @@
                 loading.classList.add("hidden");
             }
         }
-        document.addEventListener("langchange", () => { if (lastResults) renderResults(lastResults); });
+        document.addEventListener("langchange", () => { if (lastResults) applyClientFilters(); });
 
         async function trackCurrentQuery() {
             if (!currentQuery) return;

@@ -26,7 +26,9 @@ SNAPSHOT_SEARCH_LIMIT = 15
 
 @router.get("/search", response_model=list[MarketResearchItem])
 def search(
-    q: str = Query(..., min_length=1, description="Suchbegriff, z.B. Produktname"),
+    q: str | None = Query(None, description="Suchbegriff, z.B. Produktname"),
+    seller: str | None = Query(None, min_length=1, max_length=64, description="eBay-Verkäufername"),
+    created_after: datetime | None = Query(None, description="Nur Angebote, die ab diesem Zeitpunkt eingestellt wurden"),
     limit: int = Query(30, ge=1, le=50),
     current_user: User = Depends(get_current_user),
 ):
@@ -35,8 +37,14 @@ def search(
     tenant), but does NOT require that tenant to have connected their own
     eBay account - this uses an app-level token, not a seller's.
     """
+    q = (q or "").strip()
+    seller = (seller or "").strip() or None
+    if not q and not seller:
+        raise HTTPException(status_code=422, detail="Suchbegriff oder Verkäufername angeben")
+    if created_after is not None and created_after.tzinfo is None:
+        created_after = created_after.replace(tzinfo=timezone.utc)
     try:
-        return search_active_listings(q, limit)
+        return search_active_listings(q, limit, seller=seller, created_after=created_after)
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=f"eBay-Suche fehlgeschlagen: {exc}")
 
