@@ -122,5 +122,10 @@ class OrderItem(Base):
     # sending someone to an empty shelf.
     shelf_location = Column(String(50))
 
+    # Photo of the exact VARIATION that was ordered (e.g. the black cable of
+    # a black/white listing). The product only keeps the listing's main
+    # photo, which can show a different colour; when this is set it wins.
+    image_url = Column(String(1000))
+
     order = relationship("Order", back_populates="items")
     product = relationship("Product")

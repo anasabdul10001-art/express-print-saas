@@ -30,11 +30,6 @@ from app.config import settings
 # daily Browse API call quota on a single search.
 ENRICH_LIMIT = 15
 
-# Listings read per call when filtering by listing date (Browse API maximum).
-DATE_WINDOW = 200
-
-SELLER_ONLY_QUERY = "(für,mit,und,set,usb,kabel,the,for,with,and,neu,new,pro,stück,x,1,2,3)"
-
 EBAY_TOKEN_URLS = {
     "SANDBOX": "https://api.sandbox.ebay.com/identity/v1/oauth2/token",
     "PRODUCTION": "https://api.ebay.com/identity/v1/oauth2/token",
@@ -106,25 +101,29 @@ def _fetch_availability(item_id: str, token: str, marketplace: str, base_url: st
         return {}
 
 
-def _parse_created(value: str | None) -> datetime | None:
-    if not value:
-        return None
+def fetch_variation_image(legacy_item_id: str, legacy_variation_id: str, marketplace: str = "EBAY_DE") -> str | None:
+    """
+    Photo of one specific variation (e.g. the colour that was ordered) via
+    getItemByLegacyId. Returns None (never raises) on any failure - a missing
+    photo must never block an order import.
+    """
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
+        token = _get_app_token()
+        base_url = EBAY_BROWSE_BASE[settings.ebay_environment]
+        resp = httpx.get(
+            f"{base_url}/buy/browse/v1/item/get_item_by_legacy_id",
+            headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": marketplace},
+            params={"legacy_item_id": legacy_item_id, "legacy_variation_id": legacy_variation_id},
+            timeout=10.0,
+        )
+        if resp.status_code != 200:
+            return None
+        return (resp.json().get("image") or {}).get("imageUrl")
+    except (httpx.HTTPError, ValueError, KeyError):
         return None
 
 
-def search_active_listings(
-    query: str,
-    limit: int = 30,
-    marketplace: str = "EBAY_DE",
-    seller: str | None = None,
-    created_after: datetime | None = None,
-    offset: int = 0,
-    enrich_all: bool = False,
-    stats: dict | None = None,
-) -> list[dict]:
+def search_active_listings(query: str, limit: int = 30, marketplace: str = "EBAY_DE") -> list[dict]:
     """
     Returns a list of plain dicts (already picked down to the fields the
     frontend needs) for active listings matching `query`. Raises ValueError
@@ -133,62 +132,27 @@ def search_active_listings(
     token = _get_app_token()
     base_url = EBAY_BROWSE_BASE[settings.ebay_environment]
 
-    # Browse API needs a keyword. "*" is rejected for big sellers ("response too
-    # large"), so a seller-only search uses an OR list of very common words.
-    # With a date filter we read a wider window (200, the API maximum) and keep
-    # only listings whose creation date is new enough. eBay's own itemStartDate
-    # filter does not match itemCreationDate (tested live 06.12.2026: a listing
-    # created 24.02.2026 was missing from "last 365 days"), so it is not used.
-    params = {"q": query or SELLER_ONLY_QUERY, "limit": DATE_WINDOW if created_after else min(limit, 50)}
-    if offset:
-        params["offset"] = offset
-    filters = []
-    if seller:
-        # Browse API: only active listings of exactly this seller username.
-        filters.append(f"sellers:{{{seller}}}")
-    if filters:
-        params["filter"] = ",".join(filters)
-    # No eBay-side sort: "newlyListed" changes which listings match (tested live
-    # 06.12.2026: "Gentronix" 8 results without it, 0 with it). The page sorts.
-
     resp = httpx.get(
         f"{base_url}/buy/browse/v1/item_summary/search",
         headers={
             "Authorization": f"Bearer {token}",
             "X-EBAY-C-MARKETPLACE-ID": marketplace,
         },
-        params=params,
+        params={"q": query, "limit": min(limit, 50)},
         timeout=20.0,
     )
     if resp.status_code != 200:
         raise ValueError(f"ebay_browse_search_failed: {resp.text}")
 
     items = resp.json().get("itemSummaries", [])
-    if stats is not None:
-        # How many listings eBay returned before our own filters, and how many
-        # were asked for: the page uses this to page on ("Mehr laden").
-        stats["raw_count"] = len(items)
-        stats["window"] = params["limit"]
-    if seller:
-        # eBay silently ignores the sellers filter when the name is not an
-        # exact username (tested live 06.12.2026: "rebuy" returned 46 other
-        # sellers). Keep only listings of exactly this seller.
-        wanted = seller.strip().lower()
-        items = [i for i in items if (i.get("seller") or {}).get("username", "").lower() == wanted]
-    if created_after:
-        cutoff = created_after.astimezone(timezone.utc)
-        items = [
-            i for i in items
-            if (_parse_created(i.get("itemCreationDate")) or cutoff) >= cutoff
-        ]
 
     # Fetch estimated availability/sold quantity for the first ENRICH_LIMIT
     # items in parallel, so total latency stays close to one round-trip
     # instead of one-per-item.
     availabilities: dict[str, dict] = {}
-    to_enrich = [item["itemId"] for item in items[: (50 if enrich_all else ENRICH_LIMIT)] if item.get("itemId")]
+    to_enrich = [item["itemId"] for item in items[:ENRICH_LIMIT] if item.get("itemId")]
     if to_enrich:
-        with ThreadPoolExecutor(max_workers=min(len(to_enrich), 10)) as pool:
+        with ThreadPoolExecutor(max_workers=len(to_enrich)) as pool:
             futures = {
                 pool.submit(_fetch_availability, item_id, token, marketplace, base_url): item_id
                 for item_id in to_enrich
@@ -200,7 +164,7 @@ def search_active_listings(
     for item in items:
         availability = availabilities.get(item.get("itemId"), {})
         price = item.get("price", {})
-        seller_info = item.get("seller", {})
+        seller = item.get("seller", {})
         image = item.get("image", {})
 
         results.append({
@@ -210,10 +174,9 @@ def search_active_listings(
             "condition": item.get("condition"),
             "image_url": image.get("imageUrl"),
             "item_web_url": item.get("itemWebUrl"),
-            "item_creation_date": item.get("itemCreationDate"),
-            "seller_username": seller_info.get("username"),
-            "seller_feedback_percentage": seller_info.get("feedbackPercentage"),
-            "seller_feedback_score": seller_info.get("feedbackScore"),
+            "seller_username": seller.get("username"),
+            "seller_feedback_percentage": seller.get("feedbackPercentage"),
+            "seller_feedback_score": seller.get("feedbackScore"),
             "estimated_available_quantity": availability.get("estimatedAvailableQuantity"),
             "estimated_sold_quantity": availability.get("estimatedSoldQuantity"),
         })
