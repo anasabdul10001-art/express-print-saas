@@ -234,3 +234,15 @@ def test_the_buyer_is_removed_from_bought_stamps_but_the_cost_stays(client, regi
     assert _buy(client, headers, order_id).status_code in (400, 409)  # never paid twice
     assert client.post(f"/internetmarke/purchases/{purchase['id']}/fetch-label", headers=headers).status_code == 400
 
+
+def test_a_refused_login_asks_for_the_approval_without_logging_the_user_out(client, register, monkeypatch):
+    Post(monkeypatch)
+
+    def refuse(username, password):
+        raise internetmarke_service.InternetmarkeError("Anmeldung abgelehnt.", 401)
+
+    monkeypatch.setattr(internetmarke_service, "login", refuse)
+    headers, _ = register()
+
+    assert client.post("/internetmarke/connect", headers=headers, json=CONNECT).status_code == 409
+    assert client.get("/internetmarke/status", headers=headers).json()["connected"] is False

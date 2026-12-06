@@ -45,7 +45,11 @@ const Internetmarke = (() => {
         });
         if (response.status === 401) { logout(); throw new Error("Bitte neu anmelden."); }
         const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Fehler ${response.status}`);
+        if (!response.ok) {
+            const error = new Error(typeof data.detail === "string" ? data.detail : `Fehler ${response.status}`);
+            error.status = response.status;
+            throw error;
+        }
         return data;
     }
 
@@ -189,7 +193,26 @@ const Internetmarke = (() => {
         });
     }
 
-    // ---- settings page ----
+    // ---- settings page: three steps ----
+
+    const APPROVAL_URL = "https://portokasse.deutschepost.de/portokasse/#!/data/business-apps";
+    // Matched by the name in Deutsche Post's list. None of them is 100 x 150 mm.
+    const FORMAT_CHOICES = [
+        { match: /Endlos-Etikett 102\s?mm/i, title: "Etikettendrucker, ca. 10 cm breit", hint: "Für 4×6-Drucker (Empfehlung)" },
+        { match: /DK-11202/i, title: "Kleine Etiketten 62 × 100 mm", hint: "Zum Beispiel Brother" },
+        { match: /^DIN A4 Normalpapier$/i, title: "Normaler Drucker", hint: "A4-Papier" },
+    ];
+
+    const primary = "bg-slate-900 text-white font-semibold rounded px-4 py-2 disabled:opacity-50";
+    const secondary = "border border-slate-300 rounded px-4 py-2 disabled:opacity-50";
+
+    function stepHeader(number, title, state) {
+        const badge = state === "done" ? "bg-green-600 text-white"
+            : state === "active" ? "bg-slate-900 text-white" : "bg-slate-200 text-slate-500";
+        return `<div class="flex items-center gap-3">
+            <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-bold ${badge}">${state === "done" ? "✓" : number}</span>
+            <h4 class="font-semibold ${state === "todo" ? "text-slate-400" : ""}">${title}</h4></div>`;
+    }
 
     async function mountSettings(box) {
         try { status = await api("/status"); } catch (e) { return; }
@@ -197,69 +220,137 @@ const Internetmarke = (() => {
         box.classList.remove("hidden");
         const input = (name, label, value = "", type = "text", max = 50) => `
             <label class="block">${label}
-                <input name="${name}" type="${type}" maxlength="${max}" value="${esc(value)}" autocomplete="${type === "password" ? "new-password" : "off"}"
+                <input name="${name}" type="${type}" maxlength="${max}" value="${esc(value)}" required autocomplete="${type === "password" ? "new-password" : "off"}"
                        class="mt-1 w-full p-2 border border-slate-300 rounded"></label>`;
         const sender = status.sender || {};
+        const connected = status.connected;
+        const saved = connected && status.page_format_id !== null;
         box.innerHTML = `
             <h3 class="text-lg font-bold">Deutsche Post – Briefmarken (INTERNETMARKE)</h3>
-            <p class="text-slate-500">${status.connected ? "Deine Portokasse ist verbunden."
-                : "Verbinde deine eigene Portokasse. Gib NettoDesk dort unter „Meine Daten > Geschäftsanwendungen“ frei."}</p>
-            <form class="space-y-3" data-connect>
-                <div class="grid sm:grid-cols-2 gap-3">
-                    ${input("username", "E-Mail der Portokasse", "", "text", 100)}
-                    ${input("password", "Passwort der Portokasse", "", "password", 22)}
-                    ${input("sender_name", "Absender: Name / Firma", sender.name)}
-                    ${input("sender_street", "Straße und Hausnummer", sender.street)}
-                    ${input("sender_zip", "PLZ", sender.zip, "text", 10)}
-                    ${input("sender_city", "Ort", sender.city, "text", 35)}
-                </div>
-                <label class="flex gap-2"><input type="checkbox" name="accept_terms">
-                    <span>Ich akzeptiere die <a class="underline" href="${TERMS_URL}" target="_blank" rel="noopener">AGB INTERNETMARKE</a> der Deutschen Post.</span></label>
-                <button class="bg-slate-900 text-white font-semibold rounded px-4 py-2 disabled:opacity-50">Portokasse verbinden</button>
-            </form>
-            <div data-formats class="${status.connected ? "" : "hidden"} space-y-2">
-                <button type="button" data-load-formats class="border border-slate-300 rounded px-4 py-2">Druckformat wählen${status.page_format_id !== null ? " (gespeichert)" : ""}</button>
-                <select data-format class="hidden w-full p-2 border border-slate-300 rounded"></select>
-                <button type="button" data-disconnect class="block text-red-700 underline">Portokasse trennen</button>
+            <p class="text-slate-500">${saved ? "Fertig: Du kannst bei deinen Bestellungen Briefmarken kaufen."
+                : "In drei Schritten kaufst du Briefmarken direkt bei deinen Bestellungen. Das Porto zahlst du aus deiner eigenen Portokasse."}</p>
+
+            <div class="space-y-3">
+                ${stepHeader(1, "Portokasse anmelden", connected ? "done" : "active")}
+                ${connected ? '<button type="button" data-edit class="underline text-slate-600">Zugangsdaten oder Absender ändern</button>'
+                    : '<p class="text-slate-500">Noch keine Portokasse? <a class="underline" href="https://portokasse.deutschepost.de/portokasse/#!/register" target="_blank" rel="noopener">Hier kostenlos anlegen</a>.</p>'}
+                <form class="space-y-3 ${connected ? "hidden" : ""}" data-connect>
+                    <div class="grid sm:grid-cols-2 gap-3">
+                        ${input("username", "E-Mail der Portokasse", "", "email", 100)}
+                        ${input("password", "Passwort der Portokasse", "", "password", 22)}
+                        ${input("sender_name", "Absender: Name / Firma", sender.name)}
+                        ${input("sender_street", "Straße und Hausnummer", sender.street)}
+                        ${input("sender_zip", "PLZ", sender.zip, "text", 10)}
+                        ${input("sender_city", "Ort", sender.city, "text", 35)}
+                    </div>
+                    <label class="flex gap-2"><input type="checkbox" name="accept_terms" required>
+                        <span>Ich akzeptiere die <a class="underline" href="${TERMS_URL}" target="_blank" rel="noopener">AGB INTERNETMARKE</a> der Deutschen Post.</span></label>
+                    <button class="${primary}">Weiter</button>
+                </form>
             </div>
-            <p data-result aria-live="polite"></p>`;
+
+            <div class="space-y-3">
+                <div data-step2>${stepHeader(2, "NettoDesk in der Portokasse erlauben", connected ? "done" : "todo")}</div>
+                <div data-approval class="hidden rounded-lg border border-amber-300 bg-amber-50 p-4 space-y-3">
+                    <p class="font-semibold">Fast geschafft: Deine Erlaubnis fehlt noch.</p>
+                    <ol class="list-decimal pl-5 space-y-1">
+                        <li>Öffne die Portokasse mit dem Knopf unten und melde dich an. Kommt ein Code per E-Mail, nimm den aus der <b>neuesten</b> Nachricht.</li>
+                        <li>Gehe zu <b>Meine Daten → Geschäftsanwendungen</b> und klicke auf <b>Bearbeiten</b>.</li>
+                        <li>Wähle bei <b>nettodesk</b> den Status <b>Freigegeben</b> und klicke auf <b>Änderungen übernehmen</b>.</li>
+                        <li>Komm hierher zurück und klicke auf <b>Erneut prüfen</b>.</li>
+                    </ol>
+                    <div class="flex flex-wrap gap-2">
+                        <a class="${primary} inline-block" href="${APPROVAL_URL}" target="_blank" rel="noopener">Portokasse öffnen</a>
+                        <button type="button" data-retry class="${secondary} bg-white">Erneut prüfen</button>
+                    </div>
+                    <p class="text-slate-600">Schon freigegeben und es klappt trotzdem nicht? Dann prüfe E-Mail und Passwort oben. Probiere nicht oft hintereinander.</p>
+                </div>
+            </div>
+
+            <div class="space-y-3">
+                ${stepHeader(3, "Drucker wählen", saved ? "done" : connected ? "active" : "todo")}
+                ${saved ? '<button type="button" data-load-formats class="underline text-slate-600">Druckformat ändern</button>' : ""}
+                <div data-choices class="space-y-2"></div>
+            </div>
+
+            <p data-result aria-live="polite" class="font-semibold"></p>
+            ${connected ? '<button type="button" data-disconnect class="block text-red-700 underline">Portokasse trennen</button>' : ""}`;
+
         const result = box.querySelector("[data-result]");
         const form = box.querySelector("[data-connect]");
+        const approval = box.querySelector("[data-approval]");
+        const retry = box.querySelector("[data-retry]");
+        const choices = box.querySelector("[data-choices]");
+
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
             const body = Object.fromEntries(new FormData(form));
             body.accept_terms = form.accept_terms.checked;
             const submit = form.querySelector("button");
-            submit.disabled = true;
+            submit.disabled = retry.disabled = true;
+            result.textContent = "Wird geprüft …";
             try {
                 await api("/connect", { method: "POST", body: JSON.stringify(body) });
                 form.password.value = "";
                 await mountSettings(box);
-                box.querySelector("[data-result]").textContent = "Portokasse verbunden. Bitte jetzt ein Druckformat wählen.";
-            } catch (e) { result.textContent = e.message; submit.disabled = false; }
+            } catch (e) {
+                submit.disabled = retry.disabled = false;
+                // 409: Deutsche Post refused the login, usually because the approval is still missing.
+                if (e.status === 409) {
+                    box.querySelector("[data-step2]").innerHTML = stepHeader(2, "NettoDesk in der Portokasse erlauben", "active");
+                    approval.classList.remove("hidden");
+                    result.textContent = "Noch nicht verbunden.";
+                }
+                else result.textContent = e.message;
+            }
         });
-        const select = box.querySelector("[data-format]");
-        box.querySelector("[data-load-formats]").addEventListener("click", async () => {
+        // requestSubmit runs the required-field checks first.
+        retry.addEventListener("click", () => form.requestSubmit());
+        box.querySelector("[data-edit]")?.addEventListener("click", () => form.classList.toggle("hidden"));
+
+        async function save(id) {
             try {
-                const data = await api("/page-formats");
-                select.innerHTML = '<option value="">Bitte wählen …</option>' + data.formats.map((f) =>
-                    `<option value="${f.id}" ${f.id === status.page_format_id ? "selected" : ""}>${esc(f.name)}</option>`).join("");
-                select.classList.remove("hidden");
+                await api("/page-format", { method: "PUT", body: JSON.stringify({ page_format_id: id }) });
+                await mountSettings(box);
+                box.querySelector("[data-result]").textContent = "Gespeichert. Prüfe den ersten Ausdruck, ob alles vollständig ist.";
             } catch (e) { result.textContent = e.message; }
-        });
-        select.addEventListener("change", async () => {
-            if (!select.value) return;
+        }
+
+        async function showFormats() {
+            choices.textContent = "Formate werden geladen …";
             try {
-                await api("/page-format", { method: "PUT", body: JSON.stringify({ page_format_id: Number(select.value) }) });
-                status.page_format_id = Number(select.value);
-                result.textContent = "Druckformat gespeichert.";
-            } catch (e) { result.textContent = e.message; }
-        });
-        box.querySelector("[data-disconnect]").addEventListener("click", async () => {
+                const { formats } = await api("/page-formats");
+                const cards = FORMAT_CHOICES.map((choice, index) => {
+                    const format = formats.find((f) => choice.match.test(f.name));
+                    if (!format) return "";
+                    const mark = format.id === status.page_format_id ? "border-green-600 bg-green-50"
+                        : index === 0 ? "border-slate-900" : "border-slate-300";
+                    return `<button type="button" data-format-id="${format.id}" class="block w-full text-left border-2 rounded-lg p-3 ${mark}">
+                        <span class="block font-semibold">${choice.title}</span>
+                        <span class="block text-slate-500">${choice.hint} · ${esc(format.name)}</span></button>`;
+                }).join("");
+                choices.innerHTML = `${cards}
+                    <details><summary class="cursor-pointer underline text-slate-600">Anderes Format</summary>
+                        <select class="mt-2 w-full p-2 border border-slate-300 rounded"><option value="">Bitte wählen …</option>${formats.map((f) =>
+                            `<option value="${f.id}" ${f.id === status.page_format_id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></details>`;
+                choices.querySelectorAll("[data-format-id]").forEach((b) =>
+                    b.addEventListener("click", () => save(Number(b.dataset.formatId))));
+                choices.querySelector("select").addEventListener("change", (event) => {
+                    if (event.target.value) save(Number(event.target.value));
+                });
+            } catch (e) {
+                choices.innerHTML = `<p>${esc(e.message)}</p><button type="button" class="${secondary}">Nochmal laden</button>`;
+                choices.querySelector("button").addEventListener("click", showFormats);
+            }
+        }
+
+        box.querySelector("[data-load-formats]")?.addEventListener("click", showFormats);
+        box.querySelector("[data-disconnect]")?.addEventListener("click", async () => {
             if (!confirm("Verbindung zur Portokasse trennen?")) return;
             try { await api("/disconnect", { method: "POST" }); await mountSettings(box); }
             catch (e) { result.textContent = e.message; }
         });
+        if (connected && !saved) await showFormats();
     }
 
     return { loadOrdersData, button, watchOrders, mountSettings };
