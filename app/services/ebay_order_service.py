@@ -195,13 +195,32 @@ def _fetch_orders(base_url: str, access_token: str) -> list[dict]:
     return orders
 
 
-def _variation_image(line_item: dict) -> str | None:
+def _variation_image(line_item: dict, account: EbayAccount | None = None, db: Session | None = None,
+                     cache: dict | None = None) -> str | None:
     """Photo of the ordered variation (e.g. the colour), or None for listings without variations.
-    Best effort: never raises."""
-    item_id, variation_id = line_item.get("legacyItemId"), line_item.get("legacyVariationId")
-    if not item_id or not variation_id:
+    First the listing's own per-value picture sets (GetItem) matched with the line's variation
+    aspects, then the Browse API by variation id. Best effort: never raises."""
+    item_id = line_item.get("legacyItemId")
+    variation_id = line_item.get("legacyVariationId")
+    aspects = line_item.get("variationAspects") or []
+    if not item_id or not (variation_id or aspects):
         return None
-    return ebay_browse_service.fetch_variation_image(str(item_id), str(variation_id))
+    try:
+        if aspects and account is not None and db is not None:
+            cache = cache if cache is not None else {}
+            if item_id not in cache:
+                cache[item_id] = ebay_listing_service.get_item_variations(account, db, str(item_id))
+            info = cache[item_id]
+            sets = {str(k).strip().lower(): v for k, v in (info.get("picture_sets") or {}).items() if k}
+            for aspect in aspects:
+                value = str((aspect or {}).get("value") or "").strip().lower()
+                if value in sets and sets[value]:
+                    return sets[value][0][:1000]
+    except (httpx.HTTPError, ET.ParseError, ValueError):
+        pass
+    if variation_id:
+        return ebay_browse_service.fetch_variation_image(str(item_id), str(variation_id))
+    return None
 
 
 def _fill_missing_pictures(account: EbayAccount, tenant_id: UUID, db: Session, access_token: str,
@@ -236,6 +255,7 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
     base_url = EBAY_API_BASE[account.environment]
 
     ebay_orders = _fetch_orders(base_url, access_token)
+    picture_cache: dict = {}  # item number -> GetItem result, so a listing is read once per sync
 
     # Accounts connected before the identity scope existed have no stored
     # username; every order names its seller, so fill it in from there.
@@ -280,8 +300,8 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                     if price is not None and item.unit_price != price:
                         item.unit_price = price
                     # Orders imported before variation photos existed: fill them in.
-                    if item.image_url is None and line.get("legacyVariationId"):
-                        item.image_url = _variation_image(line)
+                    if item.image_url is None and (line.get("legacyVariationId") or line.get("variationAspects")):
+                        item.image_url = _variation_image(line, account, db, picture_cache)
             continue  # silently skip - this is the normal case on repeat syncs
 
         line_items = ebay_order.get("lineItems", [])
@@ -355,7 +375,7 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                 unit_price=_unit_price(line_item, quantity) or product.selling_price,
                 purchase_price=product.unit_cost,
                 shelf_location=product.shelf_location,
-                image_url=_variation_image(line_item),
+                image_url=_variation_image(line_item, account, db, picture_cache),
             ))
             # Best-effort decrement; never blocks the import if stock is
             # insufficient - see module docstring.

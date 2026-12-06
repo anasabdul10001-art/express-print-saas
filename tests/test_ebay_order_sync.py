@@ -106,3 +106,19 @@ def test_variation_photo_is_stored_and_beats_the_listing_photo(register, client,
         assert item.image_url == "https://img/black.jpg"
         from app.routers.orders import _serialize_order
         assert _serialize_order(item.order).items[0].image_url == "https://img/black.jpg"
+
+
+def test_variation_photo_from_listing_picture_set_by_colour(register, client, monkeypatch):
+    """Line carries the colour (variationAspects): use the listing's own picture set for that colour."""
+    from app.models.order import OrderItem
+    monkeypatch.setattr(
+        ebay_order_service.ebay_listing_service, "get_item_variations",
+        lambda account, db, item_id: {"picture_sets": {"Schwarz": ["https://img/black-set.jpg"], "Silber": ["https://img/silver-set.jpg"]}},
+    )
+    orders = [{"orderId": "ov2", "lineItems": [
+        {"legacyItemId": "920179866330", "variationAspects": [{"name": "Farbe", "value": "Schwarz"}],
+         "title": "AUX", "quantity": 1, "lineItemCost": {"value": "3.59"}}]}]
+    _sync(register, client, monkeypatch, orders)
+    with SessionLocal() as db:
+        item = db.query(OrderItem).join(Order).filter(Order.external_order_ref == "ov2").one()
+        assert item.image_url == "https://img/black-set.jpg"
