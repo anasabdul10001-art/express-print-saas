@@ -30,27 +30,24 @@ Design choices worth knowing:
       created order.
 """
 
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from decimal import Decimal, InvalidOperation
 
 import httpx
 from sqlalchemy.orm import Session
 from uuid import UUID
 
+from app.models.cash_event import CashEvent
 from app.models.ebay_account import EbayAccount
+from app.models.expense import Expense
 from app.models.order import Order, OrderItem
 from app.models.product import Product
+from app.services import ebay_browse_service, ebay_listing_service, stock_listing_service
 from app.models.stock_movement import StockMovement
-from app.services import ebay_browse_service, ebay_oauth_service, ebay_signing_service
+from app.services import ebay_oauth_service, ebay_signing_service
 from app.services.ebay_deletion_service import deleted_order_ref
-
-def _variation_image(line_item: dict) -> str | None:
-    """Photo of the ordered variation, or None for listings without variations."""
-    item_id, variation_id = line_item.get("legacyItemId"), line_item.get("legacyVariationId")
-    if not item_id or not variation_id:
-        return None
-    return ebay_browse_service.fetch_variation_image(str(item_id), str(variation_id))
-
 
 EBAY_API_BASE = {
     "SANDBOX": "https://api.sandbox.ebay.com",
@@ -116,23 +113,129 @@ def _refund_total(ebay_order: dict):
     return total.quantize(Decimal("0.01")) if total > 0 else None
 
 
+def _dec(value):
+    try:
+        return Decimal(str(value)).quantize(Decimal("0.01"))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def _apply_amounts(order: Order, ebay_order: dict) -> None:
+    """Copies eBay's own money figures onto the order (buyer total, payout, payment status, refund)."""
+    summary = ebay_order.get("paymentSummary") or {}
+    pricing = ebay_order.get("pricingSummary") or {}
+    total = _dec((pricing.get("total") or {}).get("value"))
+    if total is not None:
+        order.ebay_buyer_total = total
+    payout = _dec((summary.get("totalDueSeller") or {}).get("value"))
+    if payout is not None:
+        order.ebay_payout = payout
+    status = ebay_order.get("orderPaymentStatus")
+    if status:
+        order.ebay_payment_status = status
+    refunded = _refund_total(ebay_order)
+    if status == "FULLY_REFUNDED" and total is not None:
+        refunded = total  # the buyer got everything back (eBay's own refund figure is net of returned fees)
+    if refunded is not None and order.refund_amount != refunded:
+        order.refund_amount = refunded
+
+
+def _fill_missing_buyer_totals(sales: list[dict], order_for) -> int:
+    """eBay's order list can leave a sale out, so its buyer total is never stored and the item prices
+    (without discount or shipping) would stand in for it. The sale transaction's fee basis is the
+    amount the buyer paid. Only fills a gap, and only when the order has exactly one sale transaction."""
+    per_order: dict[str, list[dict]] = {}
+    for tx in sales:
+        if tx.get("orderId"):
+            per_order.setdefault(tx["orderId"], []).append(tx)
+    filled = 0
+    for ref, transactions in per_order.items():
+        if len(transactions) != 1:
+            continue
+        basis = _dec((transactions[0].get("totalFeeBasisAmount") or {}).get("value"))
+        order = order_for(ref)
+        if order and order.ebay_buyer_total is None and basis is not None and basis > 0:
+            order.ebay_buyer_total = basis
+            filled += 1
+    return filled
+
+
+def _apply_fulfillment(order: Order, ebay_order: dict) -> None:
+    """An order shipped outside this app (e.g. directly at eBay) is shipped here too."""
+    if ebay_order.get("orderFulfillmentStatus") == "FULFILLED" and order.status != "canceled":
+        order.status = "shipped"
+
+
+ORDER_PAGE_SIZE = 200  # the most eBay returns per request
+ORDER_MAX_PAGES = 25
+
+
+PICTURE_LOOKUPS_PER_SYNC = 20
+
+
+def _fetch_orders(base_url: str, access_token: str) -> list[dict]:
+    """Every order eBay lists, page by page, so a new sale is never cut off."""
+    orders: list[dict] = []
+    for page in range(ORDER_MAX_PAGES):
+        resp = httpx.get(
+            f"{base_url}/sell/fulfillment/v1/order",
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+            },
+            params={"limit": ORDER_PAGE_SIZE, "offset": page * ORDER_PAGE_SIZE},
+            timeout=20.0,
+        )
+        if resp.status_code != 200:
+            raise ValueError(f"ebay_fetch_orders_failed: {resp.text}")
+        batch = resp.json().get("orders", [])
+        orders += batch
+        if len(batch) < ORDER_PAGE_SIZE:
+            break
+    return orders
+
+
+def _variation_image(line_item: dict) -> str | None:
+    """Photo of the ordered variation (e.g. the colour), or None for listings without variations.
+    Best effort: never raises."""
+    item_id, variation_id = line_item.get("legacyItemId"), line_item.get("legacyVariationId")
+    if not item_id or not variation_id:
+        return None
+    return ebay_browse_service.fetch_variation_image(str(item_id), str(variation_id))
+
+
+def _fill_missing_pictures(account: EbayAccount, tenant_id: UUID, db: Session, access_token: str,
+                           ebay_orders: list[dict]) -> None:
+    """Order lines carry no picture, so products without one get it from their listing.
+    Best effort: a failing lookup never breaks the order sync, and a picture that is
+    already there is never replaced."""
+    item_ids = {}
+    for ebay_order in ebay_orders:
+        for line in ebay_order.get("lineItems", []):
+            item_id = line.get("legacyItemId")
+            if item_id:
+                item_ids[line.get("sku") or item_id] = item_id
+    if not item_ids:
+        return
+    db.flush()
+    missing = db.query(Product).filter(
+        Product.tenant_id == tenant_id, Product.sku.in_(list(item_ids)),
+        (Product.image_url.is_(None)) | (Product.image_url == ""),
+    ).limit(PICTURE_LOOKUPS_PER_SYNC).all()
+    for product in missing:
+        try:
+            picture = ebay_listing_service.get_item_picture(account, access_token, item_ids[product.sku])
+        except (httpx.HTTPError, ET.ParseError):
+            continue
+        if picture:
+            product.image_url = picture[:1000]
+
+
 def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
     access_token = ebay_oauth_service.get_valid_access_token(account, db)
     base_url = EBAY_API_BASE[account.environment]
 
-    resp = httpx.get(
-        f"{base_url}/sell/fulfillment/v1/order",
-        headers={
-            "Authorization": f"Bearer {access_token}",
-            "Content-Type": "application/json",
-        },
-        params={"limit": 50},
-        timeout=20.0,
-    )
-    if resp.status_code != 200:
-        raise ValueError(f"ebay_fetch_orders_failed: {resp.text}")
-
-    ebay_orders = resp.json().get("orders", [])
+    ebay_orders = _fetch_orders(base_url, access_token)
 
     # Accounts connected before the identity scope existed have no stored
     # username; every order names its seller, so fill it in from there.
@@ -168,24 +271,21 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
             if already_imported.ordered_at is None:
                 already_imported.ordered_at = _parse_ebay_date(ebay_order.get("creationDate"))
             # A refund can arrive long after the sale; eBay is the source of truth.
-            refunded = _refund_total(ebay_order)
-            if refunded is not None and already_imported.refund_amount != refunded:
-                already_imported.refund_amount = refunded
-            # Orders imported before variation photos existed: fill them in.
-            for line_item in ebay_order.get("lineItems", []):
-                sku = line_item.get("sku") or line_item.get("legacyItemId")
-                missing = [
-                    oi for oi in already_imported.items
-                    if oi.image_url is None and oi.product is not None and oi.product.sku == sku
-                ]
-                if missing and line_item.get("legacyVariationId"):
-                    image = _variation_image(line_item)
-                    for oi in missing:
-                        oi.image_url = image
+            _apply_amounts(already_imported, ebay_order)
+            _apply_fulfillment(already_imported, ebay_order)
+            lines = ebay_order.get("lineItems", [])
+            if len(lines) == len(already_imported.items):
+                for item, line in zip(already_imported.items, lines):
+                    price = _unit_price(line, int(line.get("quantity", 1)))
+                    if price is not None and item.unit_price != price:
+                        item.unit_price = price
+                    # Orders imported before variation photos existed: fill them in.
+                    if item.image_url is None and line.get("legacyVariationId"):
+                        item.image_url = _variation_image(line)
             continue  # silently skip - this is the normal case on repeat syncs
 
         line_items = ebay_order.get("lineItems", [])
-        items_to_create: list[tuple[Product, int, str | None]] = []
+        items_to_create: list[tuple[Product, int]] = []
         order_ok = True
 
         for line_item in line_items:
@@ -217,6 +317,9 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                 db.flush()
                 products_created += 1
 
+            if product:
+                stock_listing_service.now_listed(db, product)
+
             if not product:
                 order_ok = False
                 skipped_reasons.append(
@@ -224,7 +327,7 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                 )
                 break
 
-            items_to_create.append((product, quantity, _variation_image(line_item)))
+            items_to_create.append((product, quantity))
 
         if not order_ok:
             skipped_count += 1
@@ -236,22 +339,23 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
             status="new",
             buyer_username=buyer_username,
             ordered_at=_parse_ebay_date(ebay_order.get("creationDate")),
-            refund_amount=_refund_total(ebay_order),
             ebay_account_id=account.id,
             **_extract_ship_to(ebay_order),
         )
+        _apply_amounts(order, ebay_order)
+        _apply_fulfillment(order, ebay_order)
         db.add(order)
         db.flush()
 
-        for product, quantity, image_url in items_to_create:
+        for (product, quantity), line_item in zip(items_to_create, line_items):
             db.add(OrderItem(
                 order_id=order.id,
                 product_id=product.id,
                 quantity=quantity,
-                unit_price=product.selling_price,
+                unit_price=_unit_price(line_item, quantity) or product.selling_price,
                 purchase_price=product.unit_cost,
                 shelf_location=product.shelf_location,
-                image_url=image_url,
+                image_url=_variation_image(line_item),
             ))
             # Best-effort decrement; never blocks the import if stock is
             # insufficient - see module docstring.
@@ -266,6 +370,8 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
             ))
 
         created_count += 1
+
+    _fill_missing_pictures(account, tenant_id, db, access_token, ebay_orders)
 
     account.last_sync_at = datetime.now(timezone.utc)
     db.commit()
@@ -288,55 +394,156 @@ FINANCES_API_BASE = {
 }
 
 
+def _fetch_transactions(account, db, access_token, kind, notes):
+    """All Finances transactions of one type (paged, each request signed). None on failure."""
+    url = f"{FINANCES_API_BASE[account.environment]}/sell/finances/v1/transaction"
+    out: list[dict] = []
+    for page in range(10):
+        try:
+            headers = {"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"}
+            headers.update(ebay_signing_service.signed_headers(account, db, "GET", url))
+            resp = httpx.get(
+                url, headers=headers, timeout=20.0,
+                params={"filter": f"transactionType:{{{kind}}}", "limit": 200, "offset": page * 200},
+            )
+        except (ebay_signing_service.SigningError, httpx.HTTPError, ValueError) as exc:
+            if notes is not None:
+                notes.append(f"Finanzen {kind}: {exc.__class__.__name__}: {exc}")
+            return None
+        if resp.status_code != 200:
+            if notes is not None:
+                notes.append(f"Finanzen {kind}: eBay antwortet {resp.status_code}: {resp.text[:200]}")
+            return None
+        batch = resp.json().get("transactions", [])
+        out += batch
+        if len(batch) < 200:
+            break
+    return out
+
+
+# Monthly eBay Store subscription (Finances API feeType); kept apart from per-listing fees.
+STORE_SUBSCRIPTION_CATEGORY = "eBay-Shop-Abo"
+
+
+def _tx_amount(tx):
+    """Signed amount of a transaction: DEBIT (money out) positive, CREDIT negative."""
+    value = _dec((tx.get("amount") or {}).get("value"))
+    if value is None:
+        return None
+    return -value if tx.get("bookingEntry") == "CREDIT" else value
+
+
+def _record_events(db: Session, tenant_id: UUID, found: dict) -> None:
+    """Saves the day of each order transaction for the cash-basis report. `found` maps
+    (order, kind, eBay transaction id) to (amount, day); known ones are updated, never doubled."""
+    if not found:
+        return
+    known = {(e.order_id, e.kind, e.external_ref): e for e in db.query(CashEvent).filter(
+        CashEvent.tenant_id == tenant_id, CashEvent.order_id.in_({key[0] for key in found}))}
+    for (order_id, kind, ref), (amount, day) in found.items():
+        event = known.get((order_id, kind, ref))
+        if event is None:
+            db.add(CashEvent(tenant_id=tenant_id, order_id=order_id, kind=kind, external_ref=ref,
+                             amount=amount, booked_on=day))
+        elif event.amount != amount or event.booked_on != day:
+            event.amount, event.booked_on = amount, day
+
+
+def _collect(found: dict, order, kind: str, tx: dict, amount) -> None:
+    """Adds one transaction to `found`; without an id or a date it is left out."""
+    ref, when = tx.get("transactionId"), _parse_ebay_date(tx.get("transactionDate"))
+    if not ref or when is None or amount is None:
+        return
+    key = (order.id, kind, str(ref)[:100])
+    before = found.get(key, (Decimal("0"), None))[0]
+    found[key] = (before + amount, when.astimezone(ZoneInfo("Europe/Berlin")).date())
+
+
 def sync_fees(
     account: EbayAccount, tenant_id: UUID, db: Session, access_token: str, notes: list[str] | None = None
 ) -> int:
     """
-    Stores eBay's real fee per sale on the matching orders (Finances API).
-    Best effort: accounts connected before the finances scope existed get a
-    401/403 here and simply keep showing profit without fees until they
-    reconnect; this never breaks the order sync.
+    Stores eBay's real money movements (Finances API): the fee per sale, refunds with the fees eBay
+    gave back, the shipping label cost per order, and fees not tied to an order (insertion fees ...)
+    as expenses. Best effort: a failing call is reported in `notes` and never breaks the order sync.
     """
-    url = f"{FINANCES_API_BASE[account.environment]}/sell/finances/v1/transaction"
-    try:
-        headers = {"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"}
-        headers.update(ebay_signing_service.signed_headers(account, db, "GET", url))
-    except (ebay_signing_service.SigningError, httpx.HTTPError, ValueError) as exc:
-        if notes is not None:
-            notes.append(f"Gebühren: Signatur nicht möglich ({exc})")
-        return 0
-    try:
-        resp = httpx.get(
-            url,
-            headers=headers,
-            params={"filter": "transactionType:{SALE}", "limit": 200},
-            timeout=20.0,
-        )
-    except httpx.HTTPError as exc:
-        if notes is not None:
-            notes.append(f"Gebühren: Netzwerkfehler ({exc.__class__.__name__})")
-        return 0
-    if resp.status_code != 200:
-        if notes is not None:
-            notes.append(f"Gebühren: eBay antwortet {resp.status_code}: {resp.text[:200]}")
-        return 0
-
-    transactions = resp.json().get("transactions", [])
-    if not transactions and notes is not None:
-        notes.append("Gebühren: eBay lieferte keine Verkaufs-Transaktionen.")
     updated = 0
-    for tx in transactions:
-        order_ref = tx.get("orderId")
-        try:
-            fee = Decimal(str((tx.get("totalFeeAmount") or {}).get("value"))).quantize(Decimal("0.01"))
-        except (InvalidOperation, TypeError, ValueError):
-            continue
-        if not order_ref:
-            continue
-        order = db.query(Order).filter(Order.tenant_id == tenant_id, Order.external_order_ref == order_ref).first()
-        if order and order.ebay_fees != fee:
-            order.ebay_fees = fee
+    found: dict = {}  # dated money movements, saved at the end
+
+    def order_for(ref):
+        return db.query(Order).filter(Order.tenant_id == tenant_id, Order.external_order_ref == ref).first()
+
+    sales = _fetch_transactions(account, db, access_token, "SALE", notes)
+    if sales is not None:
+        if not sales and notes is not None:
+            notes.append("Gebühren: eBay lieferte keine Verkaufs-Transaktionen.")
+        for tx in sales:
+            fee = _dec((tx.get("totalFeeAmount") or {}).get("value"))
+            order = order_for(tx.get("orderId")) if tx.get("orderId") else None
+            if order and fee:
+                _collect(found, order, "sale_fee", tx, fee)
+            if order and fee is not None and order.ebay_fees != fee:
+                order.ebay_fees = fee
+                updated += 1
+        updated += _fill_missing_buyer_totals(sales, order_for)
+
+    refunds = _fetch_transactions(account, db, access_token, "REFUND", notes)
+    if refunds is not None:
+        per_order: dict[str, list[Decimal]] = {}
+        for tx in refunds:
+            amount, credit = _tx_amount(tx), _dec((tx.get("totalFeeAmount") or {}).get("value")) or Decimal("0")
+            if tx.get("orderId") and amount is not None:
+                entry = per_order.setdefault(tx["orderId"], [Decimal("0"), Decimal("0")])
+                entry[0] += amount + credit  # what the buyer got back = eBay's net refund + the fee it returned
+                entry[1] += credit
+                order = order_for(tx["orderId"])
+                if order:
+                    _collect(found, order, "refund", tx, amount + credit)
+                    if credit:
+                        _collect(found, order, "fee_credit", tx, credit)
+        for ref, (refunded, credit) in per_order.items():
+            order = order_for(ref)
+            if order:
+                if order.refund_amount != refunded.quantize(Decimal("0.01")):
+                    order.refund_amount = refunded.quantize(Decimal("0.01"))
+                    updated += 1
+                order.ebay_fee_credit = credit.quantize(Decimal("0.01"))
+
+    labels = _fetch_transactions(account, db, access_token, "SHIPPING_LABEL", notes)
+    if labels is not None:
+        per_order_labels: dict[str, Decimal] = {}
+        for tx in labels:
+            amount = _tx_amount(tx)
+            if tx.get("orderId") and amount is not None:
+                per_order_labels[tx["orderId"]] = per_order_labels.get(tx["orderId"], Decimal("0")) + amount
+                order = order_for(tx["orderId"])
+                if order:
+                    _collect(found, order, "label", tx, amount)
+        for ref, cost in per_order_labels.items():
+            order = order_for(ref)
+            if order and order.shipping_label_cost != cost:
+                order.shipping_label_cost = cost
+                updated += 1
+
+    charges = _fetch_transactions(account, db, access_token, "NON_SALE_CHARGE", notes)
+    if charges is not None:
+        known = {r for (r,) in db.query(Expense.external_ref).filter(
+            Expense.tenant_id == tenant_id, Expense.external_ref.isnot(None))}
+        for tx in charges:
+            ref, amount = tx.get("transactionId"), _tx_amount(tx)
+            if not ref or amount is None or ref in known:
+                continue
+            when = _parse_ebay_date(tx.get("transactionDate")) or datetime.now(timezone.utc)
+            category = STORE_SUBSCRIPTION_CATEGORY if tx.get("feeType") == "EBAY_STORE_SUBSCRIPTION_FEE" else "eBay-Gebühren (Angebote)"
+            db.add(Expense(
+                tenant_id=tenant_id, amount=amount, category=category,
+                description=(tx.get("transactionMemo") or tx.get("feeType") or "eBay-Gebühr")[:255],
+                expense_date=when.astimezone(ZoneInfo("Europe/Berlin")).date(), external_ref=ref[:100],
+            ))
+            known.add(ref)
             updated += 1
+
+    _record_events(db, tenant_id, found)
     db.commit()
     return updated
 
