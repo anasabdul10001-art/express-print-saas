@@ -10,7 +10,7 @@
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
     <script src="../site-logo.js"></script>
-    <script src="../translations.js"></script>
+    <script src="../translations.js?v=129"></script>
     <script src="../i18n.js"></script>
     <script src="../list-numbers.js"></script>
 </head>
@@ -309,6 +309,21 @@
             setTimeout(() => banner.classList.add("hidden"), 5000);
         }
 
+        // Day.Month.Year (e.g. 12.09.2023), always left-to-right so right-to-left
+        // pages cannot scramble the digits.
+        function fmtDate(iso) {
+            const d = new Date(iso);
+            if (isNaN(d)) return "—";
+            const p2 = n => String(n).padStart(2, "0");
+            return `${p2(d.getUTCDate())}.${p2(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+        }
+
+        // t() with a German fallback, so a cached older translations.js never shows a raw key.
+        function tx(key, fallback) {
+            const v = t(key);
+            return v === key ? fallback : v;
+        }
+
         function money(value, currency) {
             if (value === null || value === undefined) return "—";
             return `${Number(value).toFixed(2)} ${currency || "EUR"}`;
@@ -342,8 +357,8 @@
                                ${item.seller_feedback_percentage ? `<span class="text-emerald-600">(${item.seller_feedback_percentage}% / ${item.seller_feedback_score ?? "—"})</span>` : ""}
                             </p>
                             <p>${t("market.estimatedSold")} <span class="font-semibold ${item.estimated_sold_quantity ? "text-emerald-600" : "text-slate-400"}">${item.estimated_sold_quantity ?? "—"}</span></p>
-                            ${item.item_creation_date ? `<p>${t("market.listedOn")} <span class="font-medium text-slate-700">${new Date(item.item_creation_date).toLocaleDateString()}</span></p>` : ""}
-                            <p>${t("market.estimatedAvailable")} <span class="font-medium text-slate-700">${item.estimated_available_quantity ?? "—"}</span></p>
+                            ${item.item_creation_date ? `<p>${tx("market.listedOn", "Eingestellt am")} <bdi dir="ltr" class="font-medium text-slate-700">${fmtDate(item.item_creation_date)}</bdi></p>` : ""}
+                            ${item.estimated_available_quantity != null ? `<p>${t("market.estimatedAvailable")} <span class="font-medium text-slate-700">${item.estimated_available_quantity}</span></p>` : ""}
                         </div>
                     </div>
                 </a>
