@@ -30,6 +30,9 @@ from app.config import settings
 # daily Browse API call quota on a single search.
 ENRICH_LIMIT = 15
 
+# Listings read per call when filtering by listing date (Browse API maximum).
+DATE_WINDOW = 200
+
 SELLER_ONLY_QUERY = "(für,mit,und,set,usb,kabel,the,for,with,and,neu,new,pro,stück,x,1,2,3)"
 
 EBAY_TOKEN_URLS = {
@@ -131,16 +134,17 @@ def search_active_listings(
 
     # Browse API needs a keyword. "*" is rejected for big sellers ("response too
     # large"), so a seller-only search uses an OR list of very common words.
-    params = {"q": query or SELLER_ONLY_QUERY, "limit": min(limit, 50)}
+    # With a date filter we read a wider window (200, the API maximum) and keep
+    # only listings whose creation date is new enough. eBay's own itemStartDate
+    # filter does not match itemCreationDate (tested live 06.12.2026: a listing
+    # created 24.02.2026 was missing from "last 365 days"), so it is not used.
+    params = {"q": query or SELLER_ONLY_QUERY, "limit": DATE_WINDOW if created_after else min(limit, 50)}
     if offset:
         params["offset"] = offset
     filters = []
     if seller:
         # Browse API: only active listings of exactly this seller username.
         filters.append(f"sellers:{{{seller}}}")
-    if created_after:
-        start = created_after.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-        filters.append(f"itemStartDate:[{start}..]")
     if filters:
         params["filter"] = ",".join(filters)
     if seller or created_after:
@@ -160,7 +164,6 @@ def search_active_listings(
 
     items = resp.json().get("itemSummaries", [])
     if created_after:
-        # Safety net in case the API ignores the date filter.
         cutoff = created_after.astimezone(timezone.utc)
         items = [
             i for i in items

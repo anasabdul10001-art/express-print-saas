@@ -30,7 +30,8 @@ def test_seller_and_date_filters_are_sent_and_old_items_dropped():
     with patch.object(svc, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake_get):
         out = svc.search_active_listings("", 10, seller="abc", created_after=after)
 
-    assert "sellers:{abc}" in seen["filter"] and "itemStartDate:[2026-12-01" in seen["filter"]
+    assert "sellers:{abc}" in seen["filter"] and "itemStartDate" not in seen["filter"]
+    assert seen["limit"] == svc.DATE_WINDOW
     assert [i["title"] for i in out] == ["new"]
     assert out[0]["estimated_sold_quantity"] == 7
     assert out[0]["item_creation_date"].startswith("2026-12-05")
