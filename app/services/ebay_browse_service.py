@@ -115,6 +115,28 @@ def _parse_created(value: str | None) -> datetime | None:
         return None
 
 
+def fetch_variation_image(legacy_item_id: str, legacy_variation_id: str, marketplace: str = "EBAY_DE") -> str | None:
+    """
+    Photo of one specific variation (e.g. the colour that was ordered) via
+    getItemByLegacyId. Returns None (never raises) on any failure - a missing
+    photo must never block an order import.
+    """
+    try:
+        token = _get_app_token()
+        base_url = EBAY_BROWSE_BASE[settings.ebay_environment]
+        resp = httpx.get(
+            f"{base_url}/buy/browse/v1/item/get_item_by_legacy_id",
+            headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": marketplace},
+            params={"legacy_item_id": legacy_item_id, "legacy_variation_id": legacy_variation_id},
+            timeout=10.0,
+        )
+        if resp.status_code != 200:
+            return None
+        return (resp.json().get("image") or {}).get("imageUrl")
+    except (httpx.HTTPError, ValueError, KeyError):
+        return None
+
+
 def search_active_listings(
     query: str,
     limit: int = 30,

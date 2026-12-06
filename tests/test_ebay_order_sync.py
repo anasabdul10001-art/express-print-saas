@@ -87,3 +87,22 @@ def test_sync_stores_ebay_fees_and_profit_is_net(register, client, monkeypatch):
     assert result["fees_updated"] == 1
     out = client.get("/orders", headers=headers).json()[0]
     assert float(out["ebay_fees"]) == 1.5 and float(out["total_profit"]) == 4.5
+
+
+def test_variation_photo_is_stored_and_beats_the_listing_photo(register, client, monkeypatch):
+    """A black/white listing: the order must show the ordered colour, not the listing's main photo."""
+    from app.models.order import OrderItem
+    monkeypatch.setattr(
+        ebay_order_service.ebay_browse_service, "fetch_variation_image",
+        lambda item_id, variation_id, *a, **k: "https://img/black.jpg" if variation_id == "V-BLACK" else None,
+    )
+    orders = [{"orderId": "ov1", "lineItems": [
+        {"legacyItemId": "920179866330", "legacyVariationId": "V-BLACK", "title": "AUX", "quantity": 1,
+         "lineItemCost": {"value": "3.59"}}]}]
+    tenant_id, _ = _sync(register, client, monkeypatch, orders)
+    with SessionLocal() as db:
+        db.query(Product).filter_by(tenant_id=tenant_id, sku="920179866330").one().image_url = "https://img/white.jpg"
+        item = db.query(OrderItem).join(Order).filter(Order.external_order_ref == "ov1").one()
+        assert item.image_url == "https://img/black.jpg"
+        from app.routers.orders import _serialize_order
+        assert _serialize_order(item.order).items[0].image_url == "https://img/black.jpg"

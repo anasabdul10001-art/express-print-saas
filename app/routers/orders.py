@@ -61,7 +61,7 @@ def _serialize_order(order: Order) -> OrderOut:
                 product_title=product.title if product else "Produkt nicht mehr vorhanden",
                 quantity=item.quantity,
                 unit_price=item.unit_price,
-                image_url=product.image_url if product else None,
+                image_url=item.image_url or (product.image_url if product else None),
                 # Prefer the product's CURRENT shelf location; fall back to
                 # the order_item's snapshot only if the product was removed.
                 shelf_location=(product.shelf_location if product else None) or item.shelf_location,

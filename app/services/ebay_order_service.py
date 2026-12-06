@@ -44,7 +44,7 @@ from app.models.ebay_account import EbayAccount
 from app.models.expense import Expense
 from app.models.order import Order, OrderItem
 from app.models.product import Product
-from app.services import ebay_listing_service, stock_listing_service
+from app.services import ebay_browse_service, ebay_listing_service, stock_listing_service
 from app.models.stock_movement import StockMovement
 from app.services import ebay_oauth_service, ebay_signing_service
 from app.services.ebay_deletion_service import deleted_order_ref
@@ -195,6 +195,15 @@ def _fetch_orders(base_url: str, access_token: str) -> list[dict]:
     return orders
 
 
+def _variation_image(line_item: dict) -> str | None:
+    """Photo of the ordered variation (e.g. the colour), or None for listings without variations.
+    Best effort: never raises."""
+    item_id, variation_id = line_item.get("legacyItemId"), line_item.get("legacyVariationId")
+    if not item_id or not variation_id:
+        return None
+    return ebay_browse_service.fetch_variation_image(str(item_id), str(variation_id))
+
+
 def _fill_missing_pictures(account: EbayAccount, tenant_id: UUID, db: Session, access_token: str,
                            ebay_orders: list[dict]) -> None:
     """Order lines carry no picture, so products without one get it from their listing.
@@ -270,6 +279,9 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                     price = _unit_price(line, int(line.get("quantity", 1)))
                     if price is not None and item.unit_price != price:
                         item.unit_price = price
+                    # Orders imported before variation photos existed: fill them in.
+                    if item.image_url is None and line.get("legacyVariationId"):
+                        item.image_url = _variation_image(line)
             continue  # silently skip - this is the normal case on repeat syncs
 
         line_items = ebay_order.get("lineItems", [])
@@ -343,6 +355,7 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                 unit_price=_unit_price(line_item, quantity) or product.selling_price,
                 purchase_price=product.unit_cost,
                 shelf_location=product.shelf_location,
+                image_url=_variation_image(line_item),
             ))
             # Best-effort decrement; never blocks the import if stock is
             # insufficient - see module docstring.
