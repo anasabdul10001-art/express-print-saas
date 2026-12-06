@@ -287,7 +287,10 @@ def orders_raw(
                 "lineItems": [
                     {"quantity": li.get("quantity"), "lineItemCost": li.get("lineItemCost"),
                      "total": li.get("total"), "discountedLineItemCost": li.get("discountedLineItemCost"),
-                     "appliedPromotions": li.get("appliedPromotions"), "deliveryCost": li.get("deliveryCost")}
+                     "appliedPromotions": li.get("appliedPromotions"), "deliveryCost": li.get("deliveryCost"),
+                     "legacyItemId": li.get("legacyItemId"), "legacyVariationId": li.get("legacyVariationId"),
+                     "sku": li.get("sku"), "variationAspects": li.get("variationAspects"),
+                     "lineKeys": sorted(li.keys())}
                     for li in o.get("lineItems", [])
                 ],
             })
