@@ -58,3 +58,20 @@ def test_offset_is_passed_to_ebay():
     with patch.object(svc, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake_get):
         svc.search_active_listings("", 50, seller="abc", offset=50)
     assert seen["offset"] == 50
+
+
+def test_enrich_all_fetches_sales_for_every_result():
+    calls = []
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        if "item_summary/search" in url:
+            return _Resp({"itemSummaries": [{"itemId": str(i), "title": "t", "seller": {}} for i in range(30)]})
+        calls.append(url)
+        return _Resp({"estimatedAvailabilities": [{"estimatedSoldQuantity": 1}]})
+
+    with patch.object(svc, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake_get):
+        svc.search_active_listings("x", 50)
+        default_calls = len(calls)
+        calls.clear()
+        svc.search_active_listings("x", 50, enrich_all=True)
+    assert default_calls == 15 and len(calls) == 30

@@ -206,7 +206,7 @@
 
         <p class="text-slate-400 text-xs" data-i18n="market.hint">
             Hinweis: "Verkauft (geschätzt)" ist eine von eBay berechnete Schätzung, keine exakte Zahl,
-            und wird nur für die ersten 15 Ergebnisse geladen (deshalb dauert eine Suche einige Sekunden).
+            und wird zunächst nur für die ersten 15 Ergebnisse geladen. Bei Filter "Min. verkauft" oder Sortierung "Meiste Verkäufe" werden alle Ergebnisse geladen (dauert etwas länger).
         </p>
 
         <div id="loading-state" class="hidden text-center text-slate-500 py-12" data-i18n="market.searching">Suche läuft...</div>
@@ -352,6 +352,7 @@
 
         let currentQuery = "";
         let lastResults = null;
+        let enrichAll = false;
 
         function onModeChange() {
             const mode = document.getElementById("mode-select").value;
@@ -382,6 +383,13 @@
             if (!lastResults) return;
             const minSold = Number(document.getElementById("min-sold").value) || 0;
             const sort = document.getElementById("sort-select").value;
+            if ((minSold > 0 || sort === "sold") && !enrichAll) {
+                // Sales numbers are only loaded for the first 15 results by default;
+                // sorting/filtering by sales needs them for every result.
+                enrichAll = true;
+                runSearch();
+                return;
+            }
             let items = lastResults.filter(i => (i.estimated_sold_quantity || 0) >= minSold);
             if (sort === "sold") items = [...items].sort((a, b) => (b.estimated_sold_quantity || 0) - (a.estimated_sold_quantity || 0));
             if (sort === "newest") items = [...items].sort((a, b) => (b.item_creation_date || "").localeCompare(a.item_creation_date || ""));
@@ -397,6 +405,7 @@
                 return;
             }
             currentQuery = query;
+            enrichAll = false;
             runSearch();
         }
 
@@ -427,6 +436,7 @@
             if (offset) url.searchParams.set("offset", String(offset));
             const after = createdAfterValue();
             if (after) url.searchParams.set("created_after", after);
+            if (enrichAll) url.searchParams.set("enrich", "all");
             return url;
         }
 
