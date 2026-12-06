@@ -77,3 +77,19 @@ def test_enrich_all_fetches_sales_for_every_result():
         calls.clear()
         svc.search_active_listings("x", 50, enrich_all=True)
     assert default_calls == 15 and len(calls) == 30
+
+
+def test_other_sellers_are_dropped_when_ebay_ignores_the_filter():
+    def fake_get(url, headers=None, params=None, timeout=None):
+        if "item_summary/search" in url:
+            return _Resp({"itemSummaries": [
+                {"itemId": "1", "title": "a", "seller": {"username": "Rebuy"}},
+                {"itemId": "2", "title": "b", "seller": {"username": "buildmebricks"}},
+            ]})
+        return _Resp({})
+
+    stats = {}
+    with patch.object(svc, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake_get):
+        out = svc.search_active_listings("", 50, seller="rebuy", stats=stats)
+    assert [i["title"] for i in out] == ["a"]
+    assert stats == {"raw_count": 2, "window": 50}

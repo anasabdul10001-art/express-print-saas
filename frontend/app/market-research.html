@@ -10,7 +10,7 @@
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
     <script src="../site-logo.js"></script>
-    <script src="../translations.js?v=130"></script>
+    <script src="../translations.js?v=132"></script>
     <script src="../i18n.js"></script>
     <script src="../list-numbers.js"></script>
 </head>
@@ -227,9 +227,6 @@
             </button>
         </div>
 
-        <div id="more-row" class="hidden text-center">
-            <button onclick="loadMore()" id="more-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold py-2 px-6 rounded-lg transition" data-i18n="market.loadMore">Mehr laden</button>
-        </div>
         <p id="results-title" class="hidden text-sm font-semibold text-slate-700"></p>
         <div id="results-grid" class="hidden bg-white border border-slate-200 rounded-xl overflow-x-auto">
             <table data-numbered="table" class="w-full text-sm">
@@ -246,6 +243,9 @@
                 </thead>
                 <tbody id="results-body" class="divide-y divide-slate-100"></tbody>
             </table>
+        </div>
+        <div id="more-row" class="hidden text-center">
+            <button onclick="loadMore()" id="more-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold py-2 px-6 rounded-lg transition" data-i18n="market.loadMore">Mehr laden</button>
         </div>
 
         <!-- Tracked searches -->
@@ -350,6 +350,10 @@
         }
 
         function renderResults(items) {
+            const emptyText = document.querySelector("#empty-state p");
+            if (emptyText) emptyText.textContent = (document.getElementById("mode-select").value === "seller" && !createdAfterValue())
+                ? tx("market.sellerNotFound", "Keine aktiven Angebote für diesen Verkäufernamen. Bitte den genauen eBay-Nutzernamen eingeben.")
+                : t("market.emptyResults");
             const grid = document.getElementById("results-grid");
             const emptyState = document.getElementById("empty-state");
 
@@ -405,6 +409,7 @@
         let currentQuery = "";
         let lastResults = null;
         let enrichAll = false;
+        let rawOffset = 0;  // listings eBay returned so far (before our filters)
 
         function onModeChange() {
             const mode = document.getElementById("mode-select").value;
@@ -467,19 +472,26 @@
             const btn = document.getElementById("more-btn");
             btn.disabled = true;
             try {
-                const url = buildSearchUrl(lastResults.length);
+                const url = buildSearchUrl(rawOffset);
                 const response = await fetch(url, { headers: authHeaders() });
                 if (response.status === 401) { logout(); return; }
                 const data = await response.json();
                 if (!response.ok) { showBanner(data.detail || t("market.searchFailed"), true); return; }
                 lastResults = lastResults.concat(data);
-                document.getElementById("more-row").classList.toggle("hidden", data.length < 50 || !!createdAfterValue());
+                updatePaging(response);
                 applyClientFilters();
             } catch (err) {
                 showBanner(t("market.serverErrorRetry"), true);
             } finally {
                 btn.disabled = false;
             }
+        }
+
+        function updatePaging(response) {
+            const raw = Number(response.headers.get("X-Raw-Count")) || 0;
+            const windowSize = Number(response.headers.get("X-Window")) || 50;
+            rawOffset += raw;
+            document.getElementById("more-row").classList.toggle("hidden", raw < windowSize);
         }
 
         function buildSearchUrl(offset) {
@@ -528,12 +540,13 @@
                 }
 
                 lastResults = data;
+                rawOffset = 0;
+                updatePaging(response);
                 const title = document.getElementById("results-title");
                 title.textContent = (mode === "seller"
                     ? tx("market.resultsSeller", "Angebote des Verkäufers:")
                     : tx("market.resultsProduct", "Angebote mit dem Suchbegriff:")) + " " + query;
                 title.classList.remove("hidden");
-                document.getElementById("more-row").classList.toggle("hidden", data.length < 50 || !!createdAfterValue());
                 document.getElementById("filter-bar").classList.remove("hidden");
                 applyClientFilters();
                 if (mode === "product") trackRow.classList.remove("hidden");

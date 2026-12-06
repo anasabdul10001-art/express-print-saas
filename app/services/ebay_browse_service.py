@@ -123,6 +123,7 @@ def search_active_listings(
     created_after: datetime | None = None,
     offset: int = 0,
     enrich_all: bool = False,
+    stats: dict | None = None,
 ) -> list[dict]:
     """
     Returns a list of plain dicts (already picked down to the fields the
@@ -163,6 +164,17 @@ def search_active_listings(
         raise ValueError(f"ebay_browse_search_failed: {resp.text}")
 
     items = resp.json().get("itemSummaries", [])
+    if stats is not None:
+        # How many listings eBay returned before our own filters, and how many
+        # were asked for: the page uses this to page on ("Mehr laden").
+        stats["raw_count"] = len(items)
+        stats["window"] = params["limit"]
+    if seller:
+        # eBay silently ignores the sellers filter when the name is not an
+        # exact username (tested live 06.12.2026: "rebuy" returned 46 other
+        # sellers). Keep only listings of exactly this seller.
+        wanted = seller.strip().lower()
+        items = [i for i in items if (i.get("seller") or {}).get("username", "").lower() == wanted]
     if created_after:
         cutoff = created_after.astimezone(timezone.utc)
         items = [
