@@ -46,3 +46,15 @@ def test_seller_only_search_uses_keyword_list_not_wildcard():
     with patch.object(svc, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake_get):
         svc.search_active_listings("", 10, seller="abc")
     assert seen["q"] != "*" and seen["q"].startswith("(")
+
+
+def test_offset_is_passed_to_ebay():
+    seen = {}
+
+    def fake_get(url, headers=None, params=None, timeout=None):
+        seen.update(params or {})
+        return _Resp({"itemSummaries": []})
+
+    with patch.object(svc, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake_get):
+        svc.search_active_listings("", 50, seller="abc", offset=50)
+    assert seen["offset"] == 50

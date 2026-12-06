@@ -465,6 +465,7 @@ window.TRANSLATIONS = {
 
         "market.title": "Marktrecherche",
         "market.subtitle": "Durchsuche aktuelle eBay-Angebote: Preise, Verkäufer und geschätzte Verkaufszahlen. Basiert auf eBays öffentlicher Browse-API (keine eBay-Verbindung nötig).",
+        "market.loadMore": "Mehr laden",
         "market.modeProduct": "Produkt suchen",
         "market.modeSeller": "Verkäufer suchen",
         "market.amazonNote": "Amazon bietet keine offizielle Suche nach Verkäufern und keine Verkaufszahlen. Die Suche öffnet Amazon.de in einem neuen Tab.",
@@ -1277,6 +1278,7 @@ window.TRANSLATIONS = {
 
         "market.title": "Market Research",
         "market.subtitle": "Search current eBay listings: prices, sellers and estimated sales figures. Based on eBay's public Browse API (no eBay connection needed).",
+        "market.loadMore": "Load more",
         "market.modeProduct": "Search product",
         "market.modeSeller": "Search seller",
         "market.amazonNote": "Amazon has no official seller search and no sales numbers. This opens Amazon.de in a new tab.",

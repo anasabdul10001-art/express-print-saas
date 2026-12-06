@@ -118,6 +118,7 @@ def search_active_listings(
     marketplace: str = "EBAY_DE",
     seller: str | None = None,
     created_after: datetime | None = None,
+    offset: int = 0,
 ) -> list[dict]:
     """
     Returns a list of plain dicts (already picked down to the fields the
@@ -130,6 +131,8 @@ def search_active_listings(
     # Browse API needs a keyword. "*" is rejected for big sellers ("response too
     # large"), so a seller-only search uses an OR list of very common words.
     params = {"q": query or SELLER_ONLY_QUERY, "limit": min(limit, 50)}
+    if offset:
+        params["offset"] = offset
     filters = []
     if seller:
         # Browse API: only active listings of exactly this seller username.

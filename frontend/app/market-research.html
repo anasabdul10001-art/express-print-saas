@@ -223,6 +223,9 @@
             </button>
         </div>
 
+        <div id="more-row" class="hidden text-center">
+            <button onclick="loadMore()" id="more-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold py-2 px-6 rounded-lg transition" data-i18n="market.loadMore">Mehr laden</button>
+        </div>
         <div id="results-grid" data-numbered="cards" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
 
         <!-- Tracked searches -->
@@ -397,6 +400,36 @@
             runSearch();
         }
 
+        async function loadMore() {
+            const btn = document.getElementById("more-btn");
+            btn.disabled = true;
+            try {
+                const url = buildSearchUrl(lastResults.length);
+                const response = await fetch(url, { headers: authHeaders() });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json();
+                if (!response.ok) { showBanner(data.detail || t("market.searchFailed"), true); return; }
+                lastResults = lastResults.concat(data);
+                document.getElementById("more-row").classList.toggle("hidden", data.length < 50);
+                applyClientFilters();
+            } catch (err) {
+                showBanner(t("market.serverErrorRetry"), true);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function buildSearchUrl(offset) {
+            const mode = document.getElementById("mode-select").value;
+            const url = new URL(`${API_URL}/market-research/search`);
+            url.searchParams.set(mode === "seller" ? "seller" : "q", currentQuery);
+            url.searchParams.set("limit", "50");
+            if (offset) url.searchParams.set("offset", String(offset));
+            const after = createdAfterValue();
+            if (after) url.searchParams.set("created_after", after);
+            return url;
+        }
+
         async function runSearch() {
             const query = currentQuery;
             const mode = document.getElementById("mode-select").value;
@@ -417,11 +450,7 @@
             trackRow.classList.add("hidden");
 
             try {
-                const url = new URL(`${API_URL}/market-research/search`);
-                url.searchParams.set(mode === "seller" ? "seller" : "q", query);
-                url.searchParams.set("limit", "50");
-                const after = createdAfterValue();
-                if (after) url.searchParams.set("created_after", after);
+                const url = buildSearchUrl(0);
 
                 const response = await fetch(url, { headers: authHeaders() });
                 if (response.status === 401) { logout(); return; }
@@ -434,6 +463,7 @@
                 }
 
                 lastResults = data;
+                document.getElementById("more-row").classList.toggle("hidden", data.length < 50);
                 document.getElementById("filter-bar").classList.remove("hidden");
                 applyClientFilters();
                 if (mode === "product") trackRow.classList.remove("hidden");
