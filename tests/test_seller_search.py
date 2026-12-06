@@ -32,6 +32,7 @@ def test_seller_and_date_filters_are_sent_and_old_items_dropped():
 
     assert "sellers:{abc}" in seen["filter"] and "itemStartDate" not in seen["filter"]
     assert seen["limit"] == svc.DATE_WINDOW
+    assert "sort" not in seen
     assert [i["title"] for i in out] == ["new"]
     assert out[0]["estimated_sold_quantity"] == 7
     assert out[0]["item_creation_date"].startswith("2026-12-05")
