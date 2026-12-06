@@ -30,6 +30,8 @@ from app.config import settings
 # daily Browse API call quota on a single search.
 ENRICH_LIMIT = 15
 
+SELLER_ONLY_QUERY = "(für,mit,und,set,usb,kabel,the,for,with,and,neu,new,pro,stück,x,1,2,3)"
+
 EBAY_TOKEN_URLS = {
     "SANDBOX": "https://api.sandbox.ebay.com/identity/v1/oauth2/token",
     "PRODUCTION": "https://api.ebay.com/identity/v1/oauth2/token",
@@ -125,7 +127,9 @@ def search_active_listings(
     token = _get_app_token()
     base_url = EBAY_BROWSE_BASE[settings.ebay_environment]
 
-    params = {"q": query or "*", "limit": min(limit, 50)}
+    # Browse API needs a keyword. "*" is rejected for big sellers ("response too
+    # large"), so a seller-only search uses an OR list of very common words.
+    params = {"q": query or SELLER_ONLY_QUERY, "limit": min(limit, 50)}
     filters = []
     if seller:
         # Browse API: only active listings of exactly this seller username.
