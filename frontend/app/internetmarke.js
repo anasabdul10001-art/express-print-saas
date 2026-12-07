@@ -63,6 +63,20 @@ const Internetmarke = (() => {
         URL.revokeObjectURL(link.href);
     }
 
+    // A free sample from Deutsche Post, to try the printer before paying for a stamp.
+    async function downloadPreview(formatId) {
+        const response = await fetch(`${API_URL}/internetmarke/preview?page_format_id=${formatId}`, { headers: authHeaders() });
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(typeof data.detail === "string" ? data.detail : "Die Vorschau konnte nicht geladen werden.");
+        }
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(await response.blob());
+        link.download = `Vorschau-${formatId}.pdf`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+    }
+
     // ---- orders page ----
 
     async function loadOrdersData() {
@@ -269,7 +283,9 @@ const Internetmarke = (() => {
 
             <div class="space-y-3">
                 ${stepHeader(3, "Drucker wählen", saved ? "done" : connected ? "active" : "todo")}
-                ${saved ? '<button type="button" data-load-formats class="underline text-slate-600">Druckformat ändern</button>' : ""}
+                ${saved ? `<div class="flex flex-wrap items-center gap-3">
+                    <button type="button" data-preview="${status.page_format_id}" class="${secondary}">Kostenlose Testseite laden</button>
+                    <button type="button" data-load-formats class="underline text-slate-600">Druckformat ändern</button></div>` : ""}
                 <div data-choices class="space-y-2"></div>
             </div>
 
@@ -325,9 +341,10 @@ const Internetmarke = (() => {
                     if (!format) return "";
                     const mark = format.id === status.page_format_id ? "border-green-600 bg-green-50"
                         : index === 0 ? "border-slate-900" : "border-slate-300";
-                    return `<button type="button" data-format-id="${format.id}" class="block w-full text-left border-2 rounded-lg p-3 ${mark}">
+                    return `<div><button type="button" data-format-id="${format.id}" class="block w-full text-left border-2 rounded-lg p-3 ${mark}">
                         <span class="block font-semibold">${choice.title}</span>
-                        <span class="block text-slate-500">${choice.hint} · ${esc(format.name)}</span></button>`;
+                        <span class="block text-slate-500">${choice.hint} · ${esc(format.name)}</span></button>
+                        <button type="button" data-preview="${format.id}" class="mt-1 underline text-slate-600">Kostenlose Testseite für dieses Format</button></div>`;
                 }).join("");
                 choices.innerHTML = `${cards}
                     <details><summary class="cursor-pointer underline text-slate-600">Anderes Format</summary>
@@ -344,6 +361,18 @@ const Internetmarke = (() => {
             }
         }
 
+        // One listener for the whole box, also for buttons that are drawn later.
+        box.onclick = async (event) => {
+            const button = event.target.closest("[data-preview]");
+            if (!button) return;
+            button.disabled = true;
+            result.textContent = "Testseite wird erstellt …";
+            try {
+                await downloadPreview(button.dataset.preview);
+                result.textContent = "Testseite heruntergeladen. Sie ist kein Porto: nicht auf einen Brief kleben.";
+            } catch (e) { result.textContent = e.message; }
+            button.disabled = false;
+        };
         box.querySelector("[data-load-formats]")?.addEventListener("click", showFormats);
         box.querySelector("[data-disconnect]")?.addEventListener("click", async () => {
             if (!confirm("Verbindung zur Portokasse trennen?")) return;
