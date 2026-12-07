@@ -108,12 +108,24 @@ PAPERS = {"100x150": (100, 150), "105x148": (105, 148), "100x200": (100, 200), "
 
 def fit_pdf(pdf: bytes, paper_mm: tuple[float, float]) -> bytes:
     """Raises ValueError if the PDF has nothing on it to print."""
+    return place_pdf(pdf, paper_mm)[0]
+
+
+def place_pdf(pdf: bytes, paper_mm: tuple[float, float], zoom: float | None = None,
+              turn: bool = False) -> tuple[bytes, float]:
+    """
+    (pdf, applied zoom). The printed content is cut out and centred on the paper.
+    zoom None fills the paper; otherwise the content keeps that size (1 = as in the
+    original) and is only made smaller when it would not fit - nothing is cut off.
+    turn adds a quarter turn to the orientation that fits best.
+    """
     paper_w = paper_mm[0] * MM_TO_PT
     paper_h = paper_mm[1] * MM_TO_PT
     margin = MARGIN_MM * MM_TO_PT
 
     reader = PdfReader(io.BytesIO(pdf))
     writer = PdfWriter()
+    applied = 1.0
     with _RENDER_LOCK:  # pdfium must not be used by two threads at once
         rendered = pypdfium2.PdfDocument(pdf)
         try:
@@ -125,7 +137,16 @@ def fit_pdf(pdf: bytes, paper_mm: tuple[float, float]) -> bytes:
         if not box:
             continue
         left, bottom, right, top = box
-        rotate, scale, x, y = compute_placement(right - left, top - bottom, paper_w, paper_h, margin)
+        width, height = right - left, top - bottom
+        rotate, scale, x, y = compute_placement(width, height, paper_w, paper_h, margin)
+        if zoom is not None or turn:
+            rotate = rotate != turn
+            drawn_w, drawn_h = (height, width) if rotate else (width, height)
+            largest = min((paper_w - 2 * margin) / drawn_w, (paper_h - 2 * margin) / drawn_h)
+            scale = largest if zoom is None else min(zoom, largest)
+            x = (paper_w - drawn_w * scale) / 2 + (drawn_w * scale if rotate else 0)
+            y = (paper_h - drawn_h * scale) / 2
+        applied = scale
 
         rectangle = RectangleObject((left, bottom, right, top))
         source.mediabox = rectangle
@@ -146,6 +167,19 @@ def fit_pdf(pdf: bytes, paper_mm: tuple[float, float]) -> bytes:
 
     result = io.BytesIO()
     writer.write(result)
+    return result.getvalue(), applied
+
+
+def render_png(pdf: bytes, pixels_per_mm: float = 4) -> bytes:
+    """The first page as a picture, for the on-screen preview."""
+    with _RENDER_LOCK:
+        document = pypdfium2.PdfDocument(pdf)
+        try:
+            image = document[0].render(scale=pixels_per_mm / MM_TO_PT).to_pil()
+        finally:
+            document.close()
+    result = io.BytesIO()
+    image.save(result, format="PNG")
     return result.getvalue()
 
 

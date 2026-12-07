@@ -1,4 +1,6 @@
+import base64
 import logging
+import time
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -16,8 +18,9 @@ from app.models.order import Order
 from app.models.print_agent import PrintAgent
 from app.models.print_job import PrintJob
 from app.models.user import User
-from app.schemas.internetmarke import InternetmarkeBuy, InternetmarkeConnect, InternetmarkePageFormat
-from app.services import internetmarke_products, internetmarke_service
+from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeConnect, InternetmarkePageFormat,
+                                       InternetmarkePrintSettings)
+from app.services import internetmarke_products, internetmarke_service, label_paper_service
 from app.services.dhl_service import _to_alpha3
 from app.services.internetmarke_service import InternetmarkeError, InternetmarkeOutcomeUnknown
 
@@ -45,6 +48,48 @@ def _login(account: InternetmarkeAccount):
                                        decrypt_token(account.password_encrypted))
 
 
+def _for_paper(pdf: bytes, account: InternetmarkeAccount | None) -> bytes:
+    """A stamp as the seller set it up. The stored file stays as Deutsche Post sent it."""
+    if not account or not account.print_width_mm or not account.print_height_mm:
+        return pdf
+    try:
+        return label_paper_service.place_pdf(
+            pdf, (account.print_width_mm, account.print_height_mm),
+            (account.print_zoom_percent or 100) / 100, account.print_turn)[0]
+    except Exception:  # noqa: BLE001 - the stamp is paid for: print it unfitted rather than lose it
+        log.warning("could not fit a stamp to the paper", exc_info=True)
+        return pdf
+
+
+def _print_settings(account: InternetmarkeAccount) -> dict:
+    return {"paper_width_mm": account.print_width_mm, "paper_height_mm": account.print_height_mm,
+            "zoom_percent": account.print_zoom_percent or 100, "turn": bool(account.print_turn)}
+
+
+# Samples from Deutsche Post, kept briefly so that moving a slider does not ask again.
+_samples: dict[tuple, tuple[float, bytes]] = {}
+SAMPLE_SECONDS = 600
+
+
+def _sample(account: InternetmarkeAccount, page_format_id: int) -> bytes:
+    key = (str(account.id), page_format_id)
+    cached = _samples.get(key)
+    if cached and time.monotonic() - cached[0] < SAMPLE_SECONDS:
+        return cached[1]
+    products = internetmarke_products.available()
+    if not products:
+        raise HTTPException(status_code=400, detail="Zurzeit ist keine Preisliste hinterlegt.")
+    try:
+        pdf = internetmarke_service.preview(_login(account), products[0].code, page_format_id)
+    except InternetmarkeError as exc:
+        log.warning("stamp preview failed: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))
+    if len(_samples) >= 200:
+        _samples.clear()
+    _samples[key] = (time.monotonic(), pdf)
+    return pdf
+
+
 def _purchase_out(p: InternetmarkePurchase) -> dict:
     return {"id": str(p.id), "order_id": str(p.order_id) if p.order_id else None, "status": p.status,
             "product_code": p.product_code, "price_cents": p.price_cents, "shop_order_id": p.shop_order_id,
@@ -61,6 +106,7 @@ def get_status(current_user: User = Depends(get_current_user), db: Session = Dep
         "configured": internetmarke_service.is_configured(),
         "connected": account is not None,
         "page_format_id": account.page_format_id if account else None,
+        "print_settings": _print_settings(account) if account else None,
         "sender": None if not account else {
             "name": account.sender_name, "street": account.sender_street,
             "zip": account.sender_zip, "city": account.sender_city},
@@ -120,18 +166,43 @@ def get_page_formats(request: Request, current_user: User = Depends(get_current_
 @limiter.limit("10/minute")
 def get_preview(request: Request, page_format_id: int = Query(ge=1),
                 current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """A free sample to try the printer with. It is not postage."""
+    """A free sample to try the printer with, set up like a real stamp. It is not postage."""
     account = _require_account(db, current_user.tenant_id)
-    products = internetmarke_products.available()
-    if not products:
-        raise HTTPException(status_code=400, detail="Zurzeit ist keine Preisliste hinterlegt.")
-    try:
-        pdf = internetmarke_service.preview(_login(account), products[0].code, page_format_id)
-    except InternetmarkeError as exc:
-        log.warning("stamp preview failed: %s", exc)
-        raise HTTPException(status_code=502, detail=str(exc))
-    return Response(content=pdf, media_type="application/pdf",
+    return Response(content=_for_paper(_sample(account, page_format_id), account), media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="Vorschau-{page_format_id}.pdf"'})
+
+
+@router.get("/print-preview")
+@limiter.limit("60/minute")
+def get_print_preview(request: Request, paper_width_mm: int = Query(ge=40, le=210),
+                      paper_height_mm: int = Query(ge=30, le=300), zoom_percent: int = Query(100, ge=50, le=200),
+                      turn: bool = False, current_user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """A picture of the paper with the sample on it, with settings that are not saved yet."""
+    account = _require_account(db, current_user.tenant_id)
+    if account.page_format_id is None:
+        raise HTTPException(status_code=400, detail="Bitte zuerst ein Druckformat wählen.")
+    try:
+        pdf, applied = label_paper_service.place_pdf(
+            _sample(account, account.page_format_id), (paper_width_mm, paper_height_mm), zoom_percent / 100, turn)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"image": base64.b64encode(label_paper_service.render_png(pdf)).decode(),
+            "applied_percent": round(applied * 100)}
+
+
+@router.put("/print-settings")
+def set_print_settings(payload: InternetmarkePrintSettings,
+                       current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _require_account(db, current_user.tenant_id)
+    if (payload.paper_width_mm is None) != (payload.paper_height_mm is None):
+        raise HTTPException(status_code=400, detail="Bitte Breite und Höhe angeben.")
+    account.print_width_mm = payload.paper_width_mm
+    account.print_height_mm = payload.paper_height_mm
+    account.print_zoom_percent = payload.zoom_percent
+    account.print_turn = payload.turn
+    db.commit()
+    return _print_settings(account)
 
 
 @router.put("/page-format")
@@ -168,7 +239,8 @@ def _queue_print(request: Request, db: Session, purchase: InternetmarkePurchase)
     job_id = uuid.uuid4()
     db.add(PrintJob(id=job_id, tenant_id=purchase.tenant_id, print_agent_id=agent.id, order_id=order.id,
                     label_pdf_url=f"{str(request.base_url).rstrip('/')}/print-jobs/{job_id}/label",
-                    label_pdf_data=purchase.label_pdf, rotation_degrees=0, label_format="4x6", status="pending"))
+                    label_pdf_data=_for_paper(purchase.label_pdf, _account(db, purchase.tenant_id)),
+                    rotation_degrees=0, label_format="4x6", status="pending"))
     order.status = "ready_to_print"
     db.commit()
     return str(job_id)
@@ -306,5 +378,6 @@ def get_label(purchase_id: uuid.UUID, current_user: User = Depends(get_current_u
     purchase = _own_purchase(db, current_user.tenant_id, purchase_id)
     if purchase.label_pdf is None:
         raise HTTPException(status_code=404, detail="Label not found")
-    return Response(content=purchase.label_pdf, media_type="application/pdf", headers={
+    content = _for_paper(purchase.label_pdf, _account(db, current_user.tenant_id))
+    return Response(content=content, media_type="application/pdf", headers={
         "Content-Disposition": 'attachment; filename="internetmarke.pdf"', "Cache-Control": "no-store"})

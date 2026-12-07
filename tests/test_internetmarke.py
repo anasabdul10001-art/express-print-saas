@@ -1,17 +1,19 @@
 """Buying a letter stamp spends the seller's money: never twice, and never silently."""
 
+import io
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
 import pytest
+from pypdf import PdfReader
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import engine
 from app.models.order import Order
-from app.services import ebay_deletion_service, internetmarke_products, internetmarke_service, retention_service
+from app.services import ebay_deletion_service, internetmarke_products, internetmarke_service, label_paper_service, retention_service
 from tests.test_print_jobs import _make_agent, _make_order, _make_product, _set_recipient_address
 
 PDF = b"%PDF-1.4 stamp"
@@ -270,3 +272,60 @@ def test_the_preview_never_buys_anything(client, register, monkeypatch):
     assert kwargs["json"]["type"] == "AppShoppingCartPreviewPDFRequest" and kwargs["json"]["pageFormatId"] == 81
     assert post.checkouts == []
     assert _rows("select count(*) from internetmarke_purchases where status = 'BOUGHT'")[0][0] == 0
+
+
+def _stamp_pdf():
+    """A page like Deutsche Post's 70 x 100 mm one, with a 40 x 12 mm mark on it."""
+    from PIL import Image, ImageDraw
+
+    image = Image.new("L", (700, 1000), 255)
+    ImageDraw.Draw(image).rectangle((100, 100, 499, 219), fill=0)
+    out = io.BytesIO()
+    image.save(out, format="PDF", resolution=254)
+    return out.getvalue()
+
+
+def _page_mm(pdf):
+    box = PdfReader(io.BytesIO(pdf)).pages[0].mediabox
+    return round(float(box.width) * 25.4 / 72), round(float(box.height) * 25.4 / 72)
+
+
+def test_zoom_is_kept_and_only_reduced_when_it_would_not_fit():
+    pdf = _stamp_pdf()
+    assert label_paper_service.place_pdf(pdf, (100, 150), 1.0)[1] == 1.0
+    assert label_paper_service.place_pdf(pdf, (100, 150), 2.0)[1] == 2.0
+    # 40 mm turned along the 150 mm side fits twice; across a 62 mm paper it cannot.
+    fitted, applied = label_paper_service.place_pdf(pdf, (62, 40), 2.0)
+    assert applied < 1.5 and _page_mm(fitted) == (62, 40)
+
+
+def test_saved_paper_settings_shape_what_is_printed(client, register, monkeypatch):
+    Post(monkeypatch)
+    stamp = _stamp_pdf()
+    asked = []
+    monkeypatch.setattr(internetmarke_service, "preview", lambda *args: asked.append(args) or stamp)
+    monkeypatch.setattr(internetmarke_service, "download_label", lambda link: stamp)
+    headers, order_id = _ready(client, register)
+
+    first = client.get("/internetmarke/print-preview?paper_width_mm=100&paper_height_mm=150&zoom_percent=200",
+                       headers=headers)
+    assert first.status_code == 200 and first.json()["applied_percent"] == 200 and first.json()["image"]
+    client.get("/internetmarke/print-preview?paper_width_mm=100&paper_height_mm=150", headers=headers)
+    assert len(asked) == 1  # the sample is fetched once, not for every change
+
+    saved = client.put("/internetmarke/print-settings", headers=headers,
+                       json={"paper_width_mm": 100, "paper_height_mm": 150, "zoom_percent": 150})
+    assert saved.status_code == 200
+    assert client.get("/internetmarke/status", headers=headers).json()["print_settings"]["zoom_percent"] == 150
+
+    bought = _buy(client, headers, order_id).json()
+    [(printed,)] = _rows(f"select label_pdf_data from print_jobs where id = '{bought['print_job_id']}'")
+    [(stored,)] = _rows("select label_pdf from internetmarke_purchases")
+    assert _page_mm(bytes(printed)) == (100, 150) and bytes(stored) == stamp
+
+
+def test_half_a_paper_size_is_refused(client, register, monkeypatch):
+    Post(monkeypatch)
+    headers, _ = _ready(client, register)
+    response = client.put("/internetmarke/print-settings", headers=headers, json={"paper_width_mm": 100})
+    assert response.status_code == 400

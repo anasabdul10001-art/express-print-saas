@@ -6,7 +6,7 @@ Each seller pays from their own Portokasse - NettoDesk never handles the money.
 
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 
@@ -34,6 +34,11 @@ class InternetmarkeAccount(Base):
     sender_city = Column(String(35), nullable=False)
 
     page_format_id = Column(Integer, nullable=True)
+    # The seller's label paper. Empty: the file from Deutsche Post is printed as it is.
+    print_width_mm = Column(Integer, nullable=True)
+    print_height_mm = Column(Integer, nullable=True)
+    print_zoom_percent = Column(Integer, nullable=True)
+    print_turn = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     terms_accepted_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

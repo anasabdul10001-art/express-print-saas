@@ -17,6 +17,14 @@ class InternetmarkePageFormat(BaseModel):
     page_format_id: int
 
 
+class InternetmarkePrintSettings(BaseModel):
+    # Both sizes empty: print Deutsche Post's file as it is.
+    paper_width_mm: int | None = Field(None, ge=40, le=210)
+    paper_height_mm: int | None = Field(None, ge=30, le=300)
+    zoom_percent: int = Field(100, ge=50, le=200)
+    turn: bool = False
+
+
 class InternetmarkeBuy(BaseModel):
     product_code: int
     # The price the seller saw and agreed to.
