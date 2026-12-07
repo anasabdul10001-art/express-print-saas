@@ -246,3 +246,27 @@ def test_a_refused_login_asks_for_the_approval_without_logging_the_user_out(clie
 
     assert client.post("/internetmarke/connect", headers=headers, json=CONNECT).status_code == 409
     assert client.get("/internetmarke/status", headers=headers).json()["connected"] is False
+
+
+def test_the_preview_never_buys_anything(client, register, monkeypatch):
+    real_preview = internetmarke_service.preview
+    post = Post(monkeypatch)
+    sent = []
+
+    def call(method, path, **kwargs):
+        sent.append((method, path, kwargs))
+        return {"link": "https://internetmarke.deutschepost.de/sample.pdf"}
+
+    monkeypatch.setattr(internetmarke_service, "preview", real_preview)
+    monkeypatch.setattr(internetmarke_service, "_call", call)
+    headers, _ = register()
+    assert client.post("/internetmarke/connect", headers=headers, json=CONNECT).status_code == 200
+
+    response = client.get("/internetmarke/preview?page_format_id=81", headers=headers)
+
+    assert response.status_code == 200 and response.content == PDF
+    [(method, path, kwargs)] = sent
+    assert (method, path, kwargs["params"]) == ("POST", "/app/shoppingcart/pdf", {"validate": "true"})
+    assert kwargs["json"]["type"] == "AppShoppingCartPreviewPDFRequest" and kwargs["json"]["pageFormatId"] == 81
+    assert post.checkouts == []
+    assert _rows("select count(*) from internetmarke_purchases where status = 'BOUGHT'")[0][0] == 0

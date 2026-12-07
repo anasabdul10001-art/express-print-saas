@@ -3,7 +3,7 @@ import uuid
 from dataclasses import asdict
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -114,6 +114,24 @@ def get_page_formats(request: Request, current_user: User = Depends(get_current_
         return {"wallet_cents": session.wallet_cents, "formats": internetmarke_service.page_formats(session)}
     except InternetmarkeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+@router.get("/preview")
+@limiter.limit("10/minute")
+def get_preview(request: Request, page_format_id: int = Query(ge=1),
+                current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """A free sample to try the printer with. It is not postage."""
+    account = _require_account(db, current_user.tenant_id)
+    products = internetmarke_products.available()
+    if not products:
+        raise HTTPException(status_code=400, detail="Zurzeit ist keine Preisliste hinterlegt.")
+    try:
+        pdf = internetmarke_service.preview(_login(account), products[0].code, page_format_id)
+    except InternetmarkeError as exc:
+        log.warning("stamp preview failed: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc))
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="Vorschau-{page_format_id}.pdf"'})
 
 
 @router.put("/page-format")

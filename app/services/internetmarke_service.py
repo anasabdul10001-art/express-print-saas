@@ -106,6 +106,17 @@ def page_formats(session: Session) -> list[dict]:
             for f in body.get("pageFormats") or [] if f.get("isAddressPossible")]
 
 
+def preview(session: Session, product_code: int, page_format_id: int) -> bytes:
+    """
+    Deutsche Post's sample of a stamp in the given page format. Nothing is bought:
+    the request is a "validate" one, with no cart and no checkout.
+    """
+    body = _call("POST", "/app/shoppingcart/pdf", params={"validate": "true"}, headers=_bearer(session.token), json={
+        "type": "AppShoppingCartPreviewPDFRequest", "productCode": product_code,
+        "voucherLayout": "ADDRESS_ZONE", "pageFormatId": page_format_id, "dpi": "DPI300"})
+    return download_label(body.get("link"))
+
+
 def create_cart(session: Session) -> str:
     shop_order_id = _call("POST", "/app/shoppingcart", headers=_bearer(session.token)).get("shopOrderId")
     if not shop_order_id:
