@@ -228,6 +228,93 @@ const Internetmarke = (() => {
             <h4 class="font-semibold ${state === "todo" ? "text-slate-400" : ""}">${title}</h4></div>`;
     }
 
+    // ---- paper and size, with a live picture ----
+
+    const PAPER_SIZES = [[100, 150, "100 × 150 mm (4×6 Zoll)"], [105, 148, "105 × 148 mm (A6)"], [62, 100, "62 × 100 mm"]];
+
+    function mountPrintSettings(panel) {
+        const stored = status.print_settings || {};
+        const width = stored.paper_width_mm || 100;
+        const height = stored.paper_height_mm || 150;
+        const known = PAPER_SIZES.some(([w, h]) => w === width && h === height);
+        const field = "p-2 border border-slate-300 rounded";
+        panel.innerHTML = `
+            <p class="font-semibold">Druck anpassen</p>
+            <p class="text-slate-500">${stored.paper_width_mm ? `Gespeichert: ${width} × ${height} mm, ${stored.zoom_percent} %`
+                : "Noch nichts gespeichert: Die Datei der Post wird unverändert gedruckt."}</p>
+            <div class="grid md:grid-cols-2 gap-4">
+                <div class="space-y-3">
+                    <label class="block">Papier im Drucker
+                        <select data-paper class="mt-1 w-full ${field}">${PAPER_SIZES.map(([w, h, name]) =>
+                            `<option value="${w}x${h}" ${w === width && h === height ? "selected" : ""}>${name}</option>`).join("")}
+                            <option value="custom" ${known ? "" : "selected"}>Eigene Größe …</option></select></label>
+                    <div data-custom class="flex gap-2 ${known ? "hidden" : ""}">
+                        <label>Breite (mm)<input data-width type="number" min="40" max="210" value="${width}" class="block w-28 ${field}"></label>
+                        <label>Höhe (mm)<input data-height type="number" min="30" max="300" value="${height}" class="block w-28 ${field}"></label>
+                    </div>
+                    <label class="block">Größe: <b data-zoom-label translate="no"></b>
+                        <input data-zoom type="range" min="100" max="200" step="5" value="${stored.zoom_percent || 100}" class="w-full"></label>
+                    <label class="flex gap-2"><input data-turn type="checkbox" ${stored.turn ? "checked" : ""}> Um 90° drehen</label>
+                    <p data-warning class="hidden rounded border border-amber-300 bg-amber-50 p-2">Die Deutsche Post empfiehlt den Druck in
+                        tatsächlicher Größe (100 %). Vergrößert drucken auf eigenes Risiko.</p>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button type="button" data-save class="${primary}">Speichern</button>
+                        <button type="button" data-reset class="underline text-slate-600">Unverändert drucken</button>
+                    </div>
+                </div>
+                <div class="space-y-2">
+                    <div class="flex justify-center rounded bg-slate-100 p-3">
+                        <img data-image alt="Vorschau des Etiketts" class="hidden max-h-96 max-w-full border border-slate-400 bg-white shadow"></div>
+                    <p data-info class="text-slate-500" aria-live="polite">Vorschau wird geladen …</p>
+                </div>
+            </div>`;
+        const q = (name) => panel.querySelector(`[data-${name}]`);
+        let timer = null;
+        let latest = 0;
+
+        const values = () => {
+            const custom = q("paper").value === "custom";
+            const [w, h] = custom ? [Number(q("width").value), Number(q("height").value)]
+                : q("paper").value.split("x").map(Number);
+            return { paper_width_mm: w, paper_height_mm: h, zoom_percent: Number(q("zoom").value), turn: q("turn").checked };
+        };
+
+        async function draw() {
+            const mine = ++latest;
+            try {
+                const data = await api(`/print-preview?${new URLSearchParams(values())}`);
+                if (mine !== latest) return; // an older answer arrived late
+                q("image").src = `data:image/png;base64,${data.image}`;
+                q("image").classList.remove("hidden");
+                const reduced = data.applied_percent < values().zoom_percent
+                    ? `Passt nicht größer auf das Papier: ${data.applied_percent} %. ` : "";
+                q("info").textContent = `${reduced}Die Testseite zeigt nur das Porto-Zeichen. Auf dem echten Etikett kommen die Adressen dazu; reicht der Platz nicht, wird automatisch verkleinert.`;
+            } catch (e) {
+                if (mine === latest) q("info").textContent = e.message;
+            }
+        }
+
+        function changed() {
+            q("custom").classList.toggle("hidden", q("paper").value !== "custom");
+            q("zoom-label").textContent = `${q("zoom").value} %`;
+            q("warning").classList.toggle("hidden", Number(q("zoom").value) <= 100);
+            clearTimeout(timer);
+            timer = setTimeout(draw, 350);
+        }
+
+        async function save(settings) {
+            try {
+                status.print_settings = await api("/print-settings", { method: "PUT", body: JSON.stringify(settings) });
+                mountPrintSettings(panel);
+            } catch (e) { q("info").textContent = e.message; }
+        }
+
+        ["paper", "width", "height", "zoom", "turn"].forEach((name) => q(name).addEventListener("input", changed));
+        q("save").addEventListener("click", () => save(values()));
+        q("reset").addEventListener("click", () => save({ paper_width_mm: null, paper_height_mm: null }));
+        changed();
+    }
+
     async function mountSettings(box) {
         try { status = await api("/status"); } catch (e) { return; }
         if (!status.configured) return;
@@ -287,6 +374,7 @@ const Internetmarke = (() => {
                     <button type="button" data-preview="${status.page_format_id}" class="${secondary}">Kostenlose Testseite laden</button>
                     <button type="button" data-load-formats class="underline text-slate-600">Druckformat ändern</button></div>` : ""}
                 <div data-choices class="space-y-2"></div>
+                ${saved ? '<div data-print class="rounded-lg border border-slate-200 p-4 space-y-3"></div>' : ""}
             </div>
 
             <p data-result aria-live="polite" class="font-semibold"></p>
@@ -380,6 +468,7 @@ const Internetmarke = (() => {
             catch (e) { result.textContent = e.message; }
         });
         if (connected && !saved) await showFormats();
+        if (saved) mountPrintSettings(box.querySelector("[data-print]"));
     }
 
     return { loadOrdersData, button, watchOrders, mountSettings };
