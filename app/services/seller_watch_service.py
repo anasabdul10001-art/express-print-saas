@@ -125,6 +125,21 @@ def _search_all_pages(seller: str, token: str, marketplace: str, limit: int, *, 
     return items, categories
 
 
+def listing_key(summary: dict) -> str | None:
+    """One key per eBay listing: variations of the same listing share it."""
+    if _is_group(summary):
+        group_id = _group_id(summary)
+        return f"v1|{group_id}|0" if group_id else None
+    return summary.get("itemId")
+
+
+def _lower_price(a: dict, b: dict) -> dict:
+    pa, pb = _dec((a.get("price") or {}).get("value")), _dec((b.get("price") or {}).get("value"))
+    if pb is not None and (pa is None or pb < pa):
+        return {**a, "price": b.get("price")}
+    return a
+
+
 def fetch_seller_listings(seller: str, marketplace: str = "EBAY_DE", limit: int | None = None) -> dict[str, dict]:
     """
     Every active listing of `seller` (exact username), keyed by itemId.
@@ -140,8 +155,16 @@ def fetch_seller_listings(seller: str, marketplace: str = "EBAY_DE", limit: int 
         for s in summaries:
             if (s.get("seller") or {}).get("username", "").lower() != wanted:
                 continue  # eBay ignores the seller filter for a name that is not exact
-            if s.get("itemId") and s["itemId"] not in found and len(found) < limit:
-                found[s["itemId"]] = s
+            key = listing_key(s)
+            if not key:
+                continue
+            if key in found:
+                # Search returns one summary per variation (tested live 09.12.2026,
+                # tivonix: 14 summaries for 9 listings). Keep one, with the lowest price.
+                found[key] = _lower_price(found[key], s)
+                continue
+            if len(found) < limit:
+                found[key] = {**s, "itemId": key}
 
     first, categories = _search_all_pages(wanted, token, marketplace, limit, q=browse.SELLER_ONLY_QUERY, want_categories=True)
     keep(first)
