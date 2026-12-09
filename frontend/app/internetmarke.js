@@ -102,7 +102,7 @@ const Internetmarke = (() => {
         const make = (action, id, text) =>
             `<button type="button" class="${css}" data-im="${action}" data-id="${esc(id)}" data-country="${esc(country)}">${text}</button>`;
         if (bought && bought.status === "BOUGHT") {
-            if (bought.has_label) return make("reprint", bought.id, "Marke erneut drucken") + make("pdf", bought.id, "Marke als PDF");
+            if (bought.has_label) return make("reprint", bought.id, "Marke erneut drucken");
             return bought.can_fetch_label ? make("fetch", bought.id, "Etikett erneut laden (bezahlt)")
                 : '<span class="ml-2 text-xs text-slate-500">Briefmarke gekauft (PDF gelöscht)</span>';
         }
@@ -586,5 +586,8 @@ const Internetmarke = (() => {
         }));
     }
 
-    return { loadOrdersData, button, watchOrders, mountSettings, openTiers };
+    // True once the Portokasse is connected: then the stamp button does everything and the old label buttons are hidden.
+    const isActive = () => !!(status && status.configured && status.connected);
+
+    return { loadOrdersData, button, watchOrders, mountSettings, openTiers, isActive };
 })();

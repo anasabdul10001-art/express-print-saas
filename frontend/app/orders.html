@@ -10,7 +10,7 @@
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
     <script src="auto-sync.js"></script>
-    <script src="internetmarke.js?v=5"></script>
+    <script src="internetmarke.js?v=6"></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
     <script src="../i18n.js"></script>
@@ -885,13 +885,13 @@
                                 ${order.shopify_account_name ? `<span class="ml-2 px-2 py-1 rounded text-xs bg-green-100 text-green-800">Shopify · ${order.shopify_account_name}</span>` : ""}
                                 ${order.amazon_account_name ? `<span class="ml-2 px-2 py-1 rounded text-xs bg-orange-100 text-orange-800">Amazon · ${order.amazon_account_name}</span>` : ""}
                                 <span class="ml-3 px-2 py-1 rounded text-xs font-semibold ${isClosed(order) && !isPrinted(order) ? "bg-slate-100 text-slate-500" : order.status === "new" || order.status === "ready_to_print" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${statusLabel(order.fully_refunded && !isPrinted(order) && order.status !== "canceled" ? "refunded" : order.status)}</span>
-                                ${order.status !== "shipped" && !isClosed(order) ? `
+                                ${order.status !== "shipped" && !isClosed(order) && !Internetmarke.isActive() ? `
                                     <button onclick='printOrder(${JSON.stringify(order.id)})'
                                             class="ml-3 bg-brand hover:bg-brand-hover text-ink text-xs font-semibold py-1 px-3 rounded transition">
                                         ${order.status === "new" ? t("orders.printLabel") : t("orders.printAgain")}
                                     </button>
                                 ` : ""}
-                                ${order.status !== "shipped" && !isClosed(order) ? `
+                                ${order.status !== "shipped" && !isClosed(order) && !Internetmarke.isActive() ? `
                                     <label class="ml-2 cursor-pointer bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold py-1 px-3 rounded transition">
                                         Etikett-PDF hochladen &amp; drucken
                                         <input type="file" accept="application/pdf" class="hidden" onchange='uploadLabel(${JSON.stringify(order.id)}, this)'>
