@@ -230,3 +230,18 @@ def test_nightly_run_reads_each_watched_seller_once(client, register):
     assert [r["status"] for r in first] == ["baseline"]  # shared by both accounts
     assert first[0]["day"] == "2026-12-09"
     assert again == []
+
+
+def test_variations_of_one_listing_are_counted_once():
+    """eBay search returns one summary per variation; sales must not be doubled."""
+    v1 = {**_summary("v1|7|71", "group", price="5.49", group=True), "legacyItemId": "7"}
+    v2 = {**_summary("v1|7|72", "group", price="4.49", group=True), "legacyItemId": "7"}
+    fake = FakeEbay([v1, v2, _summary("v1|8|0", "plain")], {"v1|8|0": 4}, groups={"7": [3090, 3090]}, categories=())
+    p1, p2 = _patched(fake)
+    with p1, p2:
+        found = svc.fetch_seller_listings("shop1")
+        numbers = svc.fetch_sold_numbers(found)
+    assert set(found) == {"v1|7|0", "v1|8|0"}
+    assert found["v1|7|0"]["price"]["value"] == "4.49"
+    assert numbers["v1|7|0"][0] == 3090  # same number on every variation = the listing's total
+    assert sum(1 for u, _ in fake.calls if "get_items_by_item_group" in u) == 1
