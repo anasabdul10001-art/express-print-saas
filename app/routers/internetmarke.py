@@ -13,13 +13,17 @@ from sqlalchemy.orm import Session
 from app.core.crypto import decrypt_token, encrypt_token
 from app.core.deps import get_current_user, get_db
 from app.core.rate_limit import limiter
-from app.models.internetmarke import BLOCKING_STATES, InternetmarkeAccount, InternetmarkePurchase
-from app.models.order import Order
+from app.config import settings
+from app.models.internetmarke import (BLOCKING_STATES, InternetmarkeAccount, InternetmarkePurchase,
+                                       ProductPostageTier)
+from app.models.order import Order, OrderItem
+from app.models.product import Product
 from app.models.print_agent import PrintAgent
 from app.models.print_job import PrintJob
+from app.services import agent_idle_cache
 from app.models.user import User
 from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeConnect, InternetmarkePageFormat,
-                                       InternetmarkePrintSettings)
+                                       InternetmarkePrintMode, InternetmarkePrintSettings, PostageTiers)
 from app.services import internetmarke_products, internetmarke_service, label_paper_service
 from app.services.dhl_service import _to_alpha3
 from app.services.internetmarke_service import InternetmarkeError, InternetmarkeOutcomeUnknown
@@ -107,6 +111,7 @@ def get_status(current_user: User = Depends(get_current_user), db: Session = Dep
         "connected": account is not None,
         "page_format_id": account.page_format_id if account else None,
         "print_settings": _print_settings(account) if account else None,
+        "print_mode": account.print_mode if account else "manual",
         "sender": None if not account else {
             "name": account.sender_name, "street": account.sender_street,
             "zip": account.sender_zip, "city": account.sender_city},
@@ -228,7 +233,7 @@ def _receiver(order: Order) -> dict:
     return receiver
 
 
-def _queue_print(request: Request, db: Session, purchase: InternetmarkePurchase) -> str | None:
+def _queue_print(base_url: str, db: Session, purchase: InternetmarkePurchase) -> str | None:
     """Sends a bought label to the printer. Without an agent it stays available as a download."""
     agent = (db.query(PrintAgent)
              .filter(PrintAgent.tenant_id == purchase.tenant_id, PrintAgent.status != "disabled")
@@ -236,9 +241,12 @@ def _queue_print(request: Request, db: Session, purchase: InternetmarkePurchase)
     order = db.get(Order, purchase.order_id) if purchase.order_id else None
     if not agent or not order:
         return None
+    if not agent_idle_cache.is_online(agent.id):
+        # A job for a program that is not running would just wait, and the buyer would think it printed.
+        return None
     job_id = uuid.uuid4()
     db.add(PrintJob(id=job_id, tenant_id=purchase.tenant_id, print_agent_id=agent.id, order_id=order.id,
-                    label_pdf_url=f"{str(request.base_url).rstrip('/')}/print-jobs/{job_id}/label",
+                    label_pdf_url=f"{base_url.rstrip('/')}/print-jobs/{job_id}/label",
                     label_pdf_data=_for_paper(purchase.label_pdf, _account(db, purchase.tenant_id)),
                     rotation_degrees=0, label_format="4x6", status="pending"))
     order.status = "ready_to_print"
@@ -246,7 +254,7 @@ def _queue_print(request: Request, db: Session, purchase: InternetmarkePurchase)
     return str(job_id)
 
 
-def _fetch_label(request: Request, db: Session, purchase: InternetmarkePurchase) -> dict:
+def _fetch_label(base_url: str, db: Session, purchase: InternetmarkePurchase) -> dict:
     """The stamp is paid at this point, so a failed download must never look like a failed purchase."""
     try:
         purchase.label_pdf = internetmarke_service.download_label(purchase.label_link)
@@ -255,33 +263,20 @@ def _fetch_label(request: Request, db: Session, purchase: InternetmarkePurchase)
         return {**_purchase_out(purchase), "print_job_id": None,
                 "message": f"Die Marke ist bezahlt. {exc} Bitte \"Etikett erneut laden\" - nicht neu kaufen."}
     db.commit()
-    job_id = _queue_print(request, db, purchase)
+    job_id = _queue_print(base_url, db, purchase)
     return {**_purchase_out(purchase), "print_job_id": job_id,
             "message": "Marke gekauft und an den Drucker gesendet." if job_id
-                       else "Marke gekauft. Kein aktiver Drucker - bitte das PDF herunterladen."}
+                       else "Marke gekauft. Das Druckprogramm läuft nicht - das PDF wird heruntergeladen. Bitte das Druckprogramm starten."}
 
 
-@router.post("/orders/{order_id}/buy", status_code=201)
-@limiter.limit("20/minute")
-def buy(request: Request, order_id: uuid.UUID, payload: InternetmarkeBuy,
-        current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    if not payload.accept_terms:
-        raise HTTPException(status_code=400, detail=TERMS_REQUIRED)
-    account = _require_account(db, current_user.tenant_id)
-    if account.page_format_id is None:
-        raise HTTPException(status_code=400, detail="Bitte zuerst in den Einstellungen ein Druckformat wählen.")
-    order = db.query(Order).filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id).first()
-    if not order:
-        raise HTTPException(status_code=404, detail="Order not found")
-    if order.status == "canceled":
-        raise HTTPException(status_code=400, detail="Diese Bestellung wurde storniert.")
-    product = next((p for p in internetmarke_products.available() if p.code == payload.product_code), None)
-    if not product:
-        raise HTTPException(status_code=400, detail="Dieses Porto-Produkt ist nicht verfügbar.")
-    if product.price_cents != payload.price_cents:
-        raise HTTPException(status_code=409, detail="Der Preis hat sich geändert. Bitte die Seite neu laden.")
+def _check_product_for_order(order: Order, product) -> None:
     if product.international != ((order.recipient_country_code or "DE").upper() != "DE"):
         raise HTTPException(status_code=400, detail="Dieses Porto passt nicht zum Zielland (Inland/Ausland).")
+
+
+def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, order: Order, product,
+                 terms_accepted_at) -> dict:
+    """Pays for one stamp and sends it to the printer. The one place where money is spent."""
     receiver = _receiver(order)
     if db.query(InternetmarkePurchase.id).filter(
             InternetmarkePurchase.order_id == order.id,
@@ -299,9 +294,9 @@ def buy(request: Request, order_id: uuid.UUID, payload: InternetmarkeBuy,
         raise HTTPException(status_code=502, detail=str(exc))
 
     purchase = InternetmarkePurchase(
-        tenant_id=current_user.tenant_id, order_id=order.id, shop_order_id=shop_order_id,
+        tenant_id=account.tenant_id, order_id=order.id, shop_order_id=shop_order_id,
         product_code=product.code, price_cents=product.price_cents, status="PENDING",
-        terms_accepted_at=datetime.now(timezone.utc))
+        terms_accepted_at=terms_accepted_at)
     db.add(purchase)
     try:
         db.commit()  # on record before any money moves; a parallel click fails here
@@ -330,7 +325,208 @@ def buy(request: Request, order_id: uuid.UUID, payload: InternetmarkeBuy,
     if result.track_id and not order.tracking_number:
         order.tracking_number = result.track_id[:50]
     db.commit()
-    return {**_fetch_label(request, db, purchase), "wallet_cents": result.wallet_cents}
+    return {**_fetch_label(base_url, db, purchase), "wallet_cents": result.wallet_cents}
+
+
+def _open_order(db: Session, tenant_id, order_id) -> Order:
+    order = db.query(Order).filter(Order.id == order_id, Order.tenant_id == tenant_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    if order.status == "canceled":
+        raise HTTPException(status_code=400, detail="Diese Bestellung wurde storniert.")
+    return order
+
+
+@router.post("/orders/{order_id}/buy", status_code=201)
+@limiter.limit("20/minute")
+def buy(request: Request, order_id: uuid.UUID, payload: InternetmarkeBuy,
+        current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not payload.accept_terms:
+        raise HTTPException(status_code=400, detail=TERMS_REQUIRED)
+    account = _require_account(db, current_user.tenant_id)
+    if account.page_format_id is None:
+        raise HTTPException(status_code=400, detail="Bitte zuerst in den Einstellungen ein Druckformat wählen.")
+    order = _open_order(db, current_user.tenant_id, order_id)
+    product = next((p for p in internetmarke_products.available() if p.code == payload.product_code), None)
+    if not product:
+        raise HTTPException(status_code=400, detail="Dieses Porto-Produkt ist nicht verfügbar.")
+    if product.price_cents != payload.price_cents:
+        raise HTTPException(status_code=409, detail="Der Preis hat sich geändert. Bitte die Seite neu laden.")
+    _check_product_for_order(order, product)
+    return _execute_buy(str(request.base_url), db, account, order, product, datetime.now(timezone.utc))
+
+
+# ---- which stamp an order gets: the product's tiers by number of pieces ----
+
+def _plan(order: Order, items: list, tiers: list) -> dict:
+    """{"ok": True, "product": Product} or {"ok": False, "reason": ...}. Nothing is bought here."""
+    def no(reason):
+        return {"ok": False, "reason": reason}
+    if not items or any(item.product_id is None for item in items):
+        return no("Die Bestellung enthält eine Position ohne Produkt.")
+    product_ids = {item.product_id for item in items}
+    if len(product_ids) > 1:
+        return no("Mehrere verschiedene Produkte in einer Bestellung - bitte das Porto selbst wählen.")
+    quantity = sum(item.quantity or 1 for item in items)
+    own = sorted((t for t in tiers if t.product_id in product_ids), key=lambda t: t.min_quantity)
+    if not own:
+        return no("Für dieses Produkt ist noch kein Porto eingerichtet (Produkte > Porto).")
+    fitting = [t for t in own if t.min_quantity <= quantity]
+    if not fitting:
+        return no(f"Für {quantity} Stück ist keine Porto-Stufe eingerichtet.")
+    tier = fitting[-1]
+    abroad = (order.recipient_country_code or "DE").upper() != "DE"
+    code = tier.intl_product_code if abroad else tier.product_code
+    if not code:
+        return no("Für Lieferungen ins Ausland ist bei diesem Produkt kein Porto eingerichtet.")
+    product = next((p for p in internetmarke_products.available() if p.code == code), None)
+    if not product:
+        return no("Das eingerichtete Porto ist nicht mehr in der Preisliste.")
+    return {"ok": True, "product": product}
+
+
+def plan_for_order(db: Session, order: Order) -> dict:
+    items = db.query(OrderItem).filter(OrderItem.order_id == order.id).all()
+    tiers = db.query(ProductPostageTier).filter(
+        ProductPostageTier.tenant_id == order.tenant_id,
+        ProductPostageTier.product_id.in_({i.product_id for i in items if i.product_id})).all() if items else []
+    return _plan(order, items, tiers)
+
+
+@router.get("/orders-plan")
+def orders_plan(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """For the orders page: what a one-click print would buy, or why it needs the seller's choice."""
+    orders = (db.query(Order).filter(Order.tenant_id == current_user.tenant_id,
+                                     Order.status.in_(("new", "ready_to_print")))
+              .order_by(Order.ordered_at.desc().nullslast()).limit(300).all())
+    ids = [o.id for o in orders]
+    items = db.query(OrderItem).filter(OrderItem.order_id.in_(ids)).all() if ids else []
+    tiers = db.query(ProductPostageTier).filter(ProductPostageTier.tenant_id == current_user.tenant_id).all()
+    by_order: dict = {}
+    for item in items:
+        by_order.setdefault(item.order_id, []).append(item)
+    result = {}
+    for order in orders:
+        plan = _plan(order, by_order.get(order.id, []), tiers)
+        result[str(order.id)] = ({"ok": True, "name": plan["product"].name, "price_cents": plan["product"].price_cents}
+                                 if plan["ok"] else {"ok": False, "reason": plan["reason"]})
+    return result
+
+
+@router.put("/print-mode")
+def set_print_mode(payload: InternetmarkePrintMode,
+                   current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _require_account(db, current_user.tenant_id)
+    if payload.mode == "auto" and account.page_format_id is None:
+        raise HTTPException(status_code=400, detail="Bitte zuerst ein Druckformat wählen.")
+    account.print_mode = payload.mode
+    db.commit()
+    return {"print_mode": account.print_mode}
+
+
+def _own_product(db: Session, tenant_id, product_id) -> Product:
+    product = db.query(Product).filter(Product.id == product_id, Product.tenant_id == tenant_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Produkt nicht gefunden.")
+    return product
+
+
+def _tiers_out(rows) -> list[dict]:
+    return [{"min_quantity": t.min_quantity, "product_code": t.product_code,
+             "intl_product_code": t.intl_product_code} for t in sorted(rows, key=lambda t: t.min_quantity)]
+
+
+@router.get("/products/{product_id}/tiers")
+def get_tiers(product_id: uuid.UUID, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _own_product(db, current_user.tenant_id, product_id)
+    rows = db.query(ProductPostageTier).filter(ProductPostageTier.product_id == product_id,
+                                               ProductPostageTier.tenant_id == current_user.tenant_id).all()
+    return {"tiers": _tiers_out(rows)}
+
+
+@router.put("/products/{product_id}/tiers")
+def set_tiers(product_id: uuid.UUID, payload: PostageTiers,
+              current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _own_product(db, current_user.tenant_id, product_id)
+    known = {p.code: p for p in internetmarke_products.PRODUCTS}
+    if len({t.min_quantity for t in payload.tiers}) != len(payload.tiers):
+        raise HTTPException(status_code=400, detail="Jede Stückzahl darf nur einmal vorkommen.")
+    for tier in payload.tiers:
+        home, abroad = known.get(tier.product_code), known.get(tier.intl_product_code) if tier.intl_product_code else None
+        if not home or home.international:
+            raise HTTPException(status_code=400, detail="Für Deutschland bitte ein Inlands-Porto wählen.")
+        if tier.intl_product_code and (not abroad or not abroad.international):
+            raise HTTPException(status_code=400, detail="Für das Ausland bitte ein Auslands-Porto wählen.")
+    db.query(ProductPostageTier).filter(ProductPostageTier.product_id == product_id,
+                                        ProductPostageTier.tenant_id == current_user.tenant_id).delete()
+    for tier in payload.tiers:
+        db.add(ProductPostageTier(tenant_id=current_user.tenant_id, product_id=product_id,
+                                  min_quantity=tier.min_quantity, product_code=tier.product_code,
+                                  intl_product_code=tier.intl_product_code))
+    db.commit()
+    rows = db.query(ProductPostageTier).filter(ProductPostageTier.product_id == product_id).all()
+    return {"tiers": _tiers_out(rows)}
+
+
+@router.post("/orders/{order_id}/print-stamp", status_code=201)
+@limiter.limit("20/minute")
+def print_stamp(request: Request, order_id: uuid.UUID,
+                current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """One click: buy the stamp the product's tiers call for, address it and print it.
+    422 means the seller has to choose the stamp (mixed products, no tier set up)."""
+    account = _require_account(db, current_user.tenant_id)
+    if account.page_format_id is None:
+        raise HTTPException(status_code=400, detail="Bitte zuerst in den Einstellungen ein Druckformat wählen.")
+    order = _open_order(db, current_user.tenant_id, order_id)
+    plan = plan_for_order(db, order)
+    if not plan["ok"]:
+        raise HTTPException(status_code=422, detail=plan["reason"])
+    return _execute_buy(str(request.base_url), db, account, order, plan["product"], account.terms_accepted_at)
+
+
+MAX_AUTO_PER_RUN = 20
+
+
+def auto_print_orders(db: Session, tenant_id, order_ids) -> None:
+    """Called after new orders arrived. Only for sellers who chose "automatic"; orders that need the
+    seller's choice, or that fail, are left for the orders page. Never raises."""
+    try:
+        account = _account(db, tenant_id)
+        if not account or account.print_mode != "auto" or account.page_format_id is None:
+            return
+        for order_id in list(order_ids)[:MAX_AUTO_PER_RUN]:
+            try:
+                order = db.get(Order, order_id)
+                if not order or order.status in ("canceled", "shipped") or getattr(order, "fully_refunded", False):
+                    continue
+                plan = plan_for_order(db, order)
+                if not plan["ok"]:
+                    log.info("auto stamp skipped for order %s: %s", order_id, plan["reason"])
+                    continue
+                _execute_buy(settings.public_base_url, db, account, order, plan["product"], account.terms_accepted_at)
+            except HTTPException as exc:
+                db.rollback()
+                log.warning("auto stamp for order %s not done: %s", order_id, exc.detail)
+            except Exception:  # noqa: BLE001 - one order must not stop the others
+                db.rollback()
+                log.exception("auto stamp for order %s failed", order_id)
+    except Exception:  # noqa: BLE001 - order import must never fail because of stamps
+        db.rollback()
+        log.exception("auto stamps failed")
+
+
+@router.post("/purchases/{purchase_id}/print")
+@limiter.limit("20/minute")
+def print_again(request: Request, purchase_id: uuid.UUID,
+                current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Sends an already bought stamp to the printer again."""
+    purchase = _own_purchase(db, current_user.tenant_id, purchase_id)
+    if purchase.status != "BOUGHT" or purchase.label_pdf is None:
+        raise HTTPException(status_code=400, detail="Für diesen Kauf gibt es kein Etikett zum Drucken.")
+    job_id = _queue_print(str(request.base_url), db, purchase)
+    if not job_id:
+        raise HTTPException(status_code=400, detail="Das Druckprogramm läuft nicht - bitte starten und noch einmal versuchen.")
+    return {"print_job_id": job_id, "message": "An den Drucker gesendet."}
 
 
 @router.get("/purchases")
@@ -355,7 +551,7 @@ def fetch_label_again(request: Request, purchase_id: uuid.UUID,
     purchase = _own_purchase(db, current_user.tenant_id, purchase_id)
     if purchase.status != "BOUGHT" or purchase.label_pdf is not None or not purchase.label_link:
         raise HTTPException(status_code=400, detail="Für diesen Kauf gibt es nichts nachzuladen.")
-    return _fetch_label(request, db, purchase)
+    return _fetch_label(str(request.base_url), db, purchase)
 
 
 @router.post("/purchases/{purchase_id}/not-charged")

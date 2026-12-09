@@ -137,7 +137,8 @@ with engine.begin() as connection:
     connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pdf BYTEA"))
     connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS email_sent_at TIMESTAMPTZ"))
     for column in ("print_width_mm INTEGER", "print_height_mm INTEGER", "print_zoom_percent INTEGER",
-                   "print_turn BOOLEAN NOT NULL DEFAULT false"):
+                   "print_turn BOOLEAN NOT NULL DEFAULT false",
+                   "print_mode VARCHAR(10) NOT NULL DEFAULT 'manual'"):
         connection.execute(text(f"ALTER TABLE internetmarke_accounts ADD COLUMN IF NOT EXISTS {column}"))
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_stripe_invoice_id ON invoices (stripe_invoice_id)"))
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_cancels_id ON invoices (cancels_id)"))

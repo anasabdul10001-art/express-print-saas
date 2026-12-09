@@ -5,6 +5,7 @@ const Internetmarke = (() => {
     const TERMS_URL = "https://www.internetmarke.de/agb.html";
     let status = null;
     let purchases = [];
+    let plans = {};
 
     const esc = (value) => String(value ?? "").replace(/[&<>"']/g,
         (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -82,7 +83,10 @@ const Internetmarke = (() => {
     async function loadOrdersData() {
         try {
             status = await api("/status");
-            if (status.configured && status.connected) purchases = await api("/purchases");
+            if (status.configured && status.connected) {
+                purchases = await api("/purchases");
+                plans = await api("/orders-plan").catch(() => ({}));
+            }
         } catch (e) { status = null; }
         return !!(status && status.configured && status.connected);
     }
@@ -98,7 +102,7 @@ const Internetmarke = (() => {
         const make = (action, id, text) =>
             `<button type="button" class="${css}" data-im="${action}" data-id="${esc(id)}" data-country="${esc(country)}">${text}</button>`;
         if (bought && bought.status === "BOUGHT") {
-            if (bought.has_label) return make("pdf", bought.id, "Briefmarke als PDF");
+            if (bought.has_label) return make("reprint", bought.id, "Marke erneut drucken") + make("pdf", bought.id, "Marke als PDF");
             return bought.can_fetch_label ? make("fetch", bought.id, "Etikett erneut laden (bezahlt)")
                 : '<span class="ml-2 text-xs text-slate-500">Briefmarke gekauft (PDF gelöscht)</span>';
         }
@@ -106,7 +110,14 @@ const Internetmarke = (() => {
             return `<span class="ml-2 text-xs font-semibold text-red-700">Kauf unklar – Portokasse prüfen (Nr. ${esc(bought.shop_order_id)})</span>`
                 + make("release", bought.id, "Nicht abgebucht");
         }
-        return order.status === "shipped" || order.status === "canceled" || order.fully_refunded ? "" : make("buy", order.id, "Briefmarke kaufen");
+        if (order.status === "shipped" || order.status === "canceled" || order.fully_refunded) return "";
+        const plan = plans[order.id];
+        if (plan && plan.ok) {
+            const tip = `${plan.name} - ${price(plan.price_cents)}`;
+            return `<button type="button" title="${esc(tip)}" class="ml-2 bg-slate-900 hover:bg-slate-700 text-white text-xs font-semibold py-1 px-3 rounded transition" data-im="print" data-id="${esc(order.id)}" data-country="${esc(country)}">Marke kaufen &amp; drucken (${price(plan.price_cents)})</button>`;
+        }
+        const why = plan && plan.reason ? `<span class="ml-2 text-xs text-amber-700">${esc(plan.reason)}</span>` : "";
+        return make("buy", order.id, "Porto wählen …") + why;
     }
 
     function openBuyDialog(orderId, country, done) {
@@ -193,6 +204,25 @@ const Internetmarke = (() => {
             const { im, id } = target.dataset;
             try {
                 if (im === "buy") { openBuyDialog(id, target.dataset.country, refresh); return; }
+                if (im === "print") {
+                    target.disabled = true;
+                    target.textContent = "Wird gekauft und gedruckt …";
+                    try {
+                        const result = await api(`/orders/${id}/print-stamp`, { method: "POST" });
+                        showBanner(result.message, !result.has_label);
+                        if (result.has_label && !result.print_job_id) await downloadPdf(result.id);
+                    } catch (e) {
+                        if (e.status === 422) { showBanner(`${e.message} Bitte das Porto selbst wählen.`, true); openBuyDialog(id, target.dataset.country, refresh); }
+                        else showBanner(e.message, true);
+                    }
+                    await refresh();
+                    return;
+                }
+                if (im === "reprint") {
+                    const result = await api(`/purchases/${id}/print`, { method: "POST" });
+                    showBanner(result.message, false);
+                    return;
+                }
                 if (im === "pdf") { await downloadPdf(id); return; }
                 if (im === "fetch") {
                     const result = await api(`/purchases/${id}/fetch-label`, { method: "POST" });
@@ -375,6 +405,7 @@ const Internetmarke = (() => {
                     <button type="button" data-load-formats class="underline text-slate-600">Druckformat ändern</button></div>` : ""}
                 <div data-choices class="space-y-2"></div>
                 ${saved ? '<div data-print class="rounded-lg border border-slate-200 p-4 space-y-3"></div>' : ""}
+                ${saved ? '<div data-mode class="rounded-lg border border-slate-200 p-4 space-y-2"></div>' : ""}
             </div>
 
             <p data-result aria-live="polite" class="font-semibold"></p>
@@ -468,8 +499,92 @@ const Internetmarke = (() => {
             catch (e) { result.textContent = e.message; }
         });
         if (connected && !saved) await showFormats();
-        if (saved) mountPrintSettings(box.querySelector("[data-print]"));
+        if (saved) { mountPrintSettings(box.querySelector("[data-print]")); mountPrintMode(box.querySelector("[data-mode]")); }
     }
 
-    return { loadOrdersData, button, watchOrders, mountSettings };
+    // ---- per product: which stamp for how many pieces ----
+
+    async function openTiers(productId, title) {
+        let info, saved;
+        try {
+            info = await api("/status");
+            saved = await api(`/products/${productId}/tiers`);
+        } catch (e) { alert(e.message); return; }
+        if (!info.configured || !info.connected) {
+            alert("Bitte zuerst in den Einstellungen die Portokasse verbinden.");
+            return;
+        }
+        const home = info.products.filter((p) => !p.international);
+        const abroad = info.products.filter((p) => p.international);
+        const options = (list, chosen, empty) => (empty ? `<option value="">${empty}</option>` : "")
+            + list.map((p) => `<option value="${p.code}" ${p.code === chosen ? "selected" : ""}>${esc(p.name)} - ${price(p.price_cents)}</option>`).join("");
+        const row = (tier) => `
+            <div data-tier class="grid gap-2 p-2 border border-slate-300 rounded" style="grid-template-columns: 6rem 1fr 1fr 2rem">
+                <label class="text-xs text-slate-600">ab Stück<input type="number" min="1" data-qty value="${tier.min_quantity}" class="w-full p-1 border border-slate-300 rounded text-sm"></label>
+                <label class="text-xs text-slate-600">Porto Deutschland<select data-home class="w-full p-1 border border-slate-300 rounded text-sm">${options(home, tier.product_code)}</select></label>
+                <label class="text-xs text-slate-600">Porto Ausland<select data-abroad class="w-full p-1 border border-slate-300 rounded text-sm">${options(abroad, tier.intl_product_code, "kein Ausland")}</select></label>
+                <button type="button" data-remove class="text-red-700 self-end pb-1" title="Stufe löschen">✕</button>
+            </div>`;
+        const dialog = document.createElement("dialog");
+        dialog.className = "rounded-xl p-0 w-full max-w-3xl shadow-xl";
+        dialog.innerHTML = `
+            <div class="p-5 space-y-3 text-sm">
+                <h3 class="text-lg font-bold">Porto nach Stückzahl</h3>
+                <p class="text-slate-600">${esc(title)}</p>
+                <p class="text-slate-500">Wird dieses Produkt allein bestellt, wählt NettoDesk anhand der Stückzahl die passende Stufe (die höchste „ab Stück“, die nicht über der Bestellmenge liegt). Der Preis kommt immer aus der aktuellen Preisliste.</p>
+                <div data-rows class="space-y-2"></div>
+                <button type="button" data-add class="${secondary}">+ Stufe hinzufügen</button>
+                <p data-error class="text-red-700 font-semibold" aria-live="polite"></p>
+                <div class="flex justify-end gap-2">
+                    <button type="button" data-cancel class="${secondary}">Abbrechen</button>
+                    <button type="button" data-save class="${primary}">Speichern</button>
+                </div>
+            </div>`;
+        document.body.appendChild(dialog);
+        const rows = dialog.querySelector("[data-rows]");
+        const add = (tier) => rows.insertAdjacentHTML("beforeend", row(tier));
+        (saved.tiers.length ? saved.tiers : [{ min_quantity: 1, product_code: home[0]?.code }]).forEach(add);
+        dialog.querySelector("[data-add]").addEventListener("click", () => {
+            const last = rows.querySelector("[data-tier]:last-child");
+            add({ min_quantity: Number(last?.querySelector("[data-qty]").value || 0) + 1,
+                  product_code: Number(last?.querySelector("[data-home]").value) || home[0]?.code,
+                  intl_product_code: Number(last?.querySelector("[data-abroad]").value) || null });
+        });
+        rows.addEventListener("click", (event) => { if (event.target.closest("[data-remove]")) event.target.closest("[data-tier]").remove(); });
+        dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+        dialog.addEventListener("close", () => dialog.remove());
+        dialog.querySelector("[data-save]").addEventListener("click", async () => {
+            const tiers = [...rows.querySelectorAll("[data-tier]")].map((r) => ({
+                min_quantity: Number(r.querySelector("[data-qty]").value),
+                product_code: Number(r.querySelector("[data-home]").value),
+                intl_product_code: Number(r.querySelector("[data-abroad]").value) || null }));
+            try {
+                await api(`/products/${productId}/tiers`, { method: "PUT", body: JSON.stringify({ tiers }) });
+                dialog.close();
+            } catch (e) { dialog.querySelector("[data-error]").textContent = e.message; }
+        });
+        dialog.showModal();
+    }
+
+    function mountPrintMode(box) {
+        const manual = status.print_mode !== "auto";
+        box.innerHTML = `
+            <p class="font-semibold">Wie soll gedruckt werden?</p>
+            <label class="flex gap-2"><input type="radio" name="im-mode" value="manual" ${manual ? "checked" : ""}>
+                <span><b>Mit einem Klick:</b> in der Bestellliste auf „Marke kaufen &amp; drucken“ klicken. Gekauft, adressiert und gedruckt wird in einem Schritt.</span></label>
+            <label class="flex gap-2"><input type="radio" name="im-mode" value="auto" ${manual ? "" : "checked"}>
+                <span><b>Automatisch:</b> sobald eine neue Bestellung eintrifft, wird die Marke gekauft und gedruckt. Bestellungen mit mehreren verschiedenen Produkten oder ohne eingerichtetes Porto bleiben für deine Wahl stehen.</span></label>
+            <p class="text-slate-500">Das Porto je Produkt stellst du unter Produkte beim Brief-Symbol ein. Bezahlt wird aus deiner Portokasse.</p>
+            <p data-mode-result aria-live="polite" class="font-semibold"></p>`;
+        box.querySelectorAll("[name=im-mode]").forEach((radio) => radio.addEventListener("change", async () => {
+            const out = box.querySelector("[data-mode-result]");
+            try {
+                await api("/print-mode", { method: "PUT", body: JSON.stringify({ mode: radio.value }) });
+                status.print_mode = radio.value;
+                out.textContent = radio.value === "auto" ? "Automatisch gespeichert." : "Klick-Modus gespeichert.";
+            } catch (e) { out.textContent = e.message; }
+        }));
+    }
+
+    return { loadOrdersData, button, watchOrders, mountSettings, openTiers };
 })();

@@ -263,6 +263,7 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
         account.ebay_user_id = ebay_orders[0].get("sellerId")
 
     created_count = 0
+    new_order_ids: list = []
     products_created = 0
     skipped_count = 0
     skipped_reasons: list[str] = []
@@ -390,11 +391,16 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
             ))
 
         created_count += 1
+        new_order_ids.append(order.id)
 
     _fill_missing_pictures(account, tenant_id, db, access_token, ebay_orders)
 
     account.last_sync_at = datetime.now(timezone.utc)
     db.commit()
+
+    if new_order_ids:
+        from app.routers import internetmarke  # late: the router itself imports a lot of the app
+        internetmarke.auto_print_orders(db, tenant_id, new_order_ids)
 
     fee_notes: list[str] = []
     fees_updated = sync_fees(account, tenant_id, db, access_token, fee_notes)

@@ -99,6 +99,7 @@ def get_next_job(
     """
     # While there is nothing to do, answer from memory without touching the database
     # (the session above only connects when it is first used).
+    agent_idle_cache.touch(agent_id)
     key_hash = hash_api_key(authorization.removeprefix("Bearer ").strip())
     if authorization.startswith("Bearer ") and agent_idle_cache.is_idle(agent_id, key_hash):
         return Response(status_code=status.HTTP_204_NO_CONTENT)

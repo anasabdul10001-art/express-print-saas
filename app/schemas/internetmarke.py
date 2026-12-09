@@ -30,3 +30,17 @@ class InternetmarkeBuy(BaseModel):
     # The price the seller saw and agreed to.
     price_cents: int = Field(..., gt=0)
     accept_terms: bool = False
+
+
+class InternetmarkePrintMode(BaseModel):
+    mode: str = Field(..., pattern="^(manual|auto)$")
+
+
+class PostageTier(BaseModel):
+    min_quantity: int = Field(..., ge=1, le=10000)
+    product_code: int
+    intl_product_code: int | None = None
+
+
+class PostageTiers(BaseModel):
+    tiers: list[PostageTier] = Field(default_factory=list, max_length=20)
