@@ -184,3 +184,20 @@ def test_resolve_package_falls_back_to_tenant_default_when_weight_unknown():
     weight, length, width, height = _resolve_package(order, tenant)
     assert weight == Decimal("1.0")  # fell back, not 1.0kg (2*0.5) partial sum
     assert (length, width, height) == (20, 15, 10)
+
+
+def test_a_printed_job_moves_its_order_out_of_the_not_printed_list(client, register):
+    headers, _ = register()
+    product = _make_product(client, headers)
+    agent = _make_agent(client, headers)
+    order = _make_order(client, headers, product)
+    pdf = b"%PDF-1.4 fake label"
+    job = client.post(f"/print-jobs/order/{order['id']}/upload-label", headers=headers,
+                      files={"file": ("label.pdf", pdf, "application/pdf")}).json()
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    failed = client.patch(f"/print-jobs/{job['id']}/status", headers=agent_headers, json={"status": "failed"})
+    assert failed.status_code == 200
+    assert client.get("/orders", headers=headers).json()[0]["status"] == "ready_to_print"
+    done = client.patch(f"/print-jobs/{job['id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert done.status_code == 200
+    assert client.get("/orders", headers=headers).json()[0]["status"] == "printed"
