@@ -24,8 +24,8 @@ from app.services import agent_idle_cache
 from app.models.user import User
 from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeChoice, InternetmarkeConnect,
                                        InternetmarkePageFormat, InternetmarkePrintMode, InternetmarkePrintSettings,
-                                       InternetmarkeSendStampNumber, PostageTiers)
-from app.services import internetmarke_products, internetmarke_service, label_paper_service
+                                       InternetmarkeSendStampNumber, PostageTiers, PostageWeight)
+from app.services import internetmarke_products, internetmarke_service, label_paper_service, postage_auto
 from app.services.dhl_service import _to_alpha3
 from app.services.internetmarke_service import InternetmarkeError, InternetmarkeOutcomeUnknown
 
@@ -360,7 +360,7 @@ def buy(request: Request, order_id: uuid.UUID, payload: InternetmarkeBuy,
 
 # ---- which stamp an order gets: the product's tiers by number of pieces ----
 
-def _plan(order: Order, items: list, tiers: list) -> dict:
+def _plan(order: Order, items: list, tiers: list, products: dict | None = None) -> dict:
     """{"ok": True, "product": Product} or {"ok": False, "reason": ...}. Nothing is bought here."""
     def no(reason):
         return {"ok": False, "reason": reason}
@@ -372,6 +372,9 @@ def _plan(order: Order, items: list, tiers: list) -> dict:
     quantity = sum(item.quantity or 1 for item in items)
     own = sorted((t for t in tiers if t.product_id in product_ids), key=lambda t: t.min_quantity)
     if not own:
+        item_product = (products or {}).get(next(iter(product_ids)))
+        if item_product is not None and item_product.weight_kg:
+            return _plan_by_weight(order, item_product, quantity)
         return no("Für dieses Produkt ist noch kein Porto eingerichtet (Produkte > Porto).")
     fitting = [t for t in own if t.min_quantity <= quantity]
     if not fitting:
@@ -387,12 +390,31 @@ def _plan(order: Order, items: list, tiers: list) -> dict:
     return {"ok": True, "product": product}
 
 
+def _plan_by_weight(order: Order, item_product, quantity: int) -> dict:
+    """No own tiers: the weight of the pieces plus the packaging picks the cheapest stamp that fits."""
+    weight = postage_auto.total_weight_g(float(item_product.weight_kg) * 1000,
+                                         item_product.postage_packaging_g or 0, quantity)
+    abroad = (order.recipient_country_code or "DE").upper() != "DE"
+    chosen, reason = postage_auto.choose(weight, bool(item_product.postage_tracked), abroad,
+                                         item_product.length_cm, item_product.width_cm, item_product.height_cm)
+    if not chosen:
+        return {"ok": False, "reason": reason}
+    return {"ok": True, "product": chosen, "weight_g": weight}
+
+
+def _products_of(db: Session, tenant_id, product_ids) -> dict:
+    ids = {i for i in product_ids if i}
+    if not ids:
+        return {}
+    return {p.id: p for p in db.query(Product).filter(Product.tenant_id == tenant_id, Product.id.in_(ids)).all()}
+
+
 def plan_for_order(db: Session, order: Order) -> dict:
     items = db.query(OrderItem).filter(OrderItem.order_id == order.id).all()
     tiers = db.query(ProductPostageTier).filter(
         ProductPostageTier.tenant_id == order.tenant_id,
         ProductPostageTier.product_id.in_({i.product_id for i in items if i.product_id})).all() if items else []
-    return _plan(order, items, tiers)
+    return _plan(order, items, tiers, _products_of(db, order.tenant_id, [i.product_id for i in items]))
 
 
 @router.get("/orders-plan")
@@ -407,11 +429,12 @@ def orders_plan(current_user: User = Depends(get_current_user), db: Session = De
     by_order: dict = {}
     for item in items:
         by_order.setdefault(item.order_id, []).append(item)
+    products = _products_of(db, current_user.tenant_id, [i.product_id for i in items])
     result = {}
     for order in orders:
-        plan = _plan(order, by_order.get(order.id, []), tiers)
+        plan = _plan(order, by_order.get(order.id, []), tiers, products)
         result[str(order.id)] = ({"ok": True, "code": plan["product"].code, "name": plan["product"].name,
-                                  "price_cents": plan["product"].price_cents}
+                                  "price_cents": plan["product"].price_cents, "weight_g": plan.get("weight_g")}
                                  if plan["ok"] else {"ok": False, "reason": plan["reason"]})
     return result
 
@@ -454,6 +477,24 @@ def get_tiers(product_id: uuid.UUID, current_user: User = Depends(get_current_us
     rows = db.query(ProductPostageTier).filter(ProductPostageTier.product_id == product_id,
                                                ProductPostageTier.tenant_id == current_user.tenant_id).all()
     return {"tiers": _tiers_out(rows)}
+
+
+@router.get("/products/{product_id}/postage-weight")
+def get_postage_weight(product_id: uuid.UUID, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    product = _own_product(db, current_user.tenant_id, product_id)
+    return {"piece_weight_g": round(float(product.weight_kg) * 1000) if product.weight_kg else None,
+            "packaging_g": product.postage_packaging_g, "tracked": bool(product.postage_tracked)}
+
+
+@router.put("/products/{product_id}/postage-weight")
+def set_postage_weight(product_id: uuid.UUID, payload: PostageWeight,
+                       current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    product = _own_product(db, current_user.tenant_id, product_id)
+    product.weight_kg = (payload.piece_weight_g / 1000) if payload.piece_weight_g else None
+    product.postage_packaging_g = payload.packaging_g
+    product.postage_tracked = payload.tracked
+    db.commit()
+    return {"piece_weight_g": payload.piece_weight_g, "packaging_g": payload.packaging_g, "tracked": payload.tracked}
 
 
 @router.put("/products/{product_id}/tiers")

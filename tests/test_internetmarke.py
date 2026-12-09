@@ -567,3 +567,65 @@ def test_a_chosen_stamp_works_without_tiers_but_must_fit_the_country(client, reg
     response = client.post(f"/internetmarke/orders/{mixed}/print-stamp", headers=headers,
                            json={"product_code": 999, "price_cents": 100})
     assert response.status_code == 201, response.text
+
+
+# ---- stamp by weight ----
+
+def _letters(monkeypatch):
+    """A small price list with the letter formats the weight rule chooses from."""
+    def letter(code, name, cents, max_g, height, tracking=False):
+        return internetmarke_products.Product(code, name, cents, date(2000, 1, 1), date(2999, 1, 1), tracking=tracking,
+                                              max_weight_g=max_g, max_height_mm=height)
+    monkeypatch.setattr(internetmarke_products, "PRODUCTS", (
+        letter(11, "Kompaktbrief", 110, 50, 10), letter(21, "Großbrief", 180, 500, 20),
+        letter(31, "Maxibrief", 290, 1000, 50),
+        letter(1012, "Kompaktbrief Integral + EINSCHREIBEN EINWURF", 345, 50, 10, True)))
+
+def test_weight_picks_the_cheapest_stamp_that_fits(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    _letters(monkeypatch)
+    product = _make_product(client, headers)
+    put = client.put(f"/internetmarke/products/{product['id']}/postage-weight", headers=headers,
+                     json={"piece_weight_g": 40, "packaging_g": 10, "tracked": False})
+    assert put.status_code == 200
+    assert client.get(f"/internetmarke/products/{product['id']}/postage-weight", headers=headers).json() == {
+        "piece_weight_g": 40, "packaging_g": 10, "tracked": False}
+    one, two = (_order_of(client, headers, [(product, n)]) for n in (1, 2))
+    plans = client.get("/internetmarke/orders-plan", headers=headers).json()
+    assert (plans[one]["name"], plans[one]["weight_g"]) == ("Kompaktbrief", 50)
+    assert (plans[two]["name"], plans[two]["weight_g"]) == ("Großbrief", 90)
+    client.put(f"/internetmarke/products/{product['id']}/postage-weight", headers=headers,
+               json={"piece_weight_g": 300, "packaging_g": 10, "tracked": False})
+    plans = client.get("/internetmarke/orders-plan", headers=headers).json()
+    assert (plans[two]["name"], plans[two]["weight_g"]) == ("Maxibrief", 610)
+
+
+def test_weight_with_tracking_picks_an_einschreiben(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    _letters(monkeypatch)
+    product = _make_product(client, headers)
+    client.put(f"/internetmarke/products/{product['id']}/postage-weight", headers=headers,
+               json={"piece_weight_g": 40, "packaging_g": 10, "tracked": True})
+    order = _order_of(client, headers, [(product, 1)])
+    plan = client.get("/internetmarke/orders-plan", headers=headers).json()[order]
+    assert "EINSCHREIBEN EINWURF" in plan["name"] and plan["name"].startswith("Kompaktbrief")
+
+
+def test_own_tiers_win_over_the_weight(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    client.put(f"/internetmarke/products/{product['id']}/postage-weight", headers=headers,
+               json={"piece_weight_g": 40, "packaging_g": 10, "tracked": False})
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}])
+    order = _order_of(client, headers, [(product, 1)])
+    assert client.get("/internetmarke/orders-plan", headers=headers).json()[order]["name"] == "Testbrief"
+
+
+def test_too_heavy_for_any_stamp_needs_the_sellers_choice(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    client.put(f"/internetmarke/products/{product['id']}/postage-weight", headers=headers,
+               json={"piece_weight_g": 1500, "packaging_g": 100, "tracked": False})
+    order = _order_of(client, headers, [(product, 2)])
+    assert client.post(f"/internetmarke/orders/{order}/print-stamp", headers=headers).status_code == 422
+    assert post.checkouts == []

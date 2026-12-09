@@ -37,6 +37,10 @@ class Product(Base):
     length_cm = Column(Integer)
     width_cm = Column(Integer)
     height_cm = Column(Integer)
+    # Stamp choice by weight: weight_kg is the piece, this is the packaging per parcel (grams), and
+    # whether the stamp must carry a real tracking number (Einschreiben).
+    postage_packaging_g = Column(Integer)
+    postage_tracked = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     active = Column(Boolean, nullable=False, default=True)
     # Goods that are in stock but not offered for sale yet (capital tied up in stock).
     unlisted = Column(Boolean, nullable=False, default=False, server_default=text("false"))
