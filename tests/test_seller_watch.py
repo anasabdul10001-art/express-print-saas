@@ -245,3 +245,99 @@ def test_variations_of_one_listing_are_counted_once():
     assert found["v1|7|0"]["price"]["value"] == "4.49"
     assert numbers["v1|7|0"][0] == 3090  # same number on every variation = the listing's total
     assert sum(1 for u, _ in fake.calls if "get_items_by_item_group" in u) == 1
+
+
+# ---------------------------------------------------------------- single products
+
+from app.models.seller_watch import TrackedItem, TrackedItemDay, WatchedItem  # noqa: E402
+
+
+def test_parse_item_id_from_link_number_and_browse_id():
+    assert svc.parse_item_id("https://www.ebay.de/itm/389071504331?var=656352119095&hash=x") == "389071504331"
+    assert svc.parse_item_id("https://www.ebay.de/itm/USB-C-Kabel/389071504331") == "389071504331"
+    assert svc.parse_item_id(" 389071504331 ") == "389071504331"
+    assert svc.parse_item_id("v1|389071504331|0") == "389071504331"
+    assert svc.parse_item_id("Kabel") is None
+
+
+class FakeItem:
+    def __init__(self, sold, group=None, status=200, price="7.99"):
+        self.sold, self.group, self.status, self.price = sold, group, status, price
+
+    def get(self, url, headers=None, params=None, timeout=None):
+        if "get_item_by_legacy_id" in url:
+            if self.group is not None or self.status != 200:
+                return _Resp({"errors": [{"errorId": 11006}]}, 400 if self.status == 200 else self.status)
+            return _Resp({"title": "Kabel", "price": {"value": self.price, "currency": "EUR"}, "seller": {"username": "x"},
+                          "itemWebUrl": "https://ebay.de/itm/1", **_av(self.sold, 4)})
+        if "get_items_by_item_group" in url:
+            if self.group is None:
+                return _Resp({}, 404 if self.status != 200 else 400)
+            return _Resp({"items": [{"title": "Kabel", "price": {"value": p, "currency": "EUR"}, **_av(s, 1)} for s, p in self.group]})
+        return _Resp({}, 404)
+
+
+def _item_run(fake, day):
+    with patch.object(svc.browse, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake.get), SessionLocal() as db:
+        return svc.take_item_snapshot(db, "123456789", day, datetime(2026, 12, 10, 0, 5, tzinfo=svc.BERLIN))
+
+
+def test_item_snapshot_baseline_difference_and_end():
+    assert _item_run(FakeItem(100), date(2026, 12, 9))["status"] == "baseline"
+    assert _item_run(FakeItem(104), date(2026, 12, 10))["sold"] == 4
+    assert _item_run(FakeItem(104), date(2026, 12, 10))["status"] == "skipped"
+    assert _item_run(FakeItem(None, status=404), date(2026, 12, 11))["status"] == "ended"
+    with SessionLocal() as db:
+        tracked = db.query(TrackedItem).one()
+        assert tracked.ended and tracked.last_sold_total == 104 and float(tracked.price) == 7.99
+        assert [d.sold_delta for d in db.query(TrackedItemDay).order_by(TrackedItemDay.day)] == [None, 4]
+
+
+def test_item_with_variations_uses_listing_total_and_lowest_price():
+    _item_run(FakeItem(None, group=[(50, "5.49"), (50, "4.49")]), date(2026, 12, 9))
+    with SessionLocal() as db:
+        tracked = db.query(TrackedItem).one()
+        assert tracked.is_variation_group and tracked.last_sold_total == 50 and float(tracked.price) == 4.49
+
+
+def test_item_api_add_list_unfollow(client, register):
+    headers, _ = register()
+    other, _ = register()
+    data = {"title": "Kabel", "image_url": None, "item_web_url": "u", "seller": "x", "price": None,
+            "currency": "EUR", "sold": 10, "available": 2, "is_group": False}
+    with patch.object(svc, "read_item", return_value=data), patch.object(svc, "start_item_baseline") as baseline:
+        r = client.post("/market-research/items", json={"item": "https://www.ebay.de/itm/123456789?x=1"}, headers=headers)
+        assert r.status_code == 201, r.text
+        baseline.assert_called_once_with("123456789")
+        assert client.post("/market-research/items", json={"item": "123456789"}, headers=headers).json()["id"] == r.json()["id"]
+    assert client.post("/market-research/items", json={"item": "kein link"}, headers=headers).status_code == 422
+    with patch.object(svc, "read_item", return_value=None):
+        assert client.post("/market-research/items", json={"item": "999999999"}, headers=headers).status_code == 404
+
+    watch_id = r.json()["id"]
+    today = svc.label_day()
+    for n, sold in ((0, 10), (1, 13)):
+        fake = FakeItem(sold)
+        with patch.object(svc.browse, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake.get), SessionLocal() as db:
+            svc.take_item_snapshot(db, "123456789", today + timedelta(days=n), svc.berlin_now() + timedelta(days=n))
+
+    listed = client.get("/market-research/items", headers=headers).json()
+    assert listed[0]["sold_last_day"] == 3 and listed[0]["status"] == "ok" and listed[0]["sold_total"] == 13
+    assert [d["sold"] for d in client.get(f"/market-research/items/{watch_id}/days", headers=headers).json()] == [3, None]
+    assert client.get(f"/market-research/items/{watch_id}/days", headers=other).status_code == 404
+
+    assert client.delete(f"/market-research/items/{watch_id}", headers=headers).status_code == 204
+    with SessionLocal() as db:
+        assert db.query(WatchedItem).count() == 0 and db.query(TrackedItem).count() == 0 and db.query(TrackedItemDay).count() == 0
+
+
+def test_nightly_run_also_reads_watched_items(client, register):
+    headers, _ = register()
+    data = {"title": "K", "image_url": None, "item_web_url": None, "seller": None, "price": None,
+            "currency": None, "sold": 1, "available": 1, "is_group": False}
+    with patch.object(svc, "read_item", return_value=data), patch.object(svc, "start_item_baseline"):
+        client.post("/market-research/items", json={"item": "123456789"}, headers=headers)
+    fake = FakeItem(5)
+    with patch.object(svc.browse, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake.get):
+        out = svc.run_due(datetime(2026, 12, 10, 0, 10, tzinfo=svc.BERLIN))
+    assert out == [{"item": "123456789", "day": "2026-12-09", "status": "baseline", "sold": None}]

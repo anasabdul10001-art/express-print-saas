@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     # Most sellers one tenant can watch, and most listings read per seller.
     seller_watch_max_per_tenant: int = 20
     seller_watch_max_listings: int = 3000
+    item_watch_max_per_tenant: int = 100
     # --- Deutsche Post INTERNETMARKE API ---
     # App-level key and secret from developer.dhl.com; each seller connects
     # their own Portokasse (app/models/internetmarke.py).

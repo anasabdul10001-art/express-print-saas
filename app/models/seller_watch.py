@@ -97,3 +97,56 @@ class SellerDay(Base):
     missing_numbers = Column(Integer, nullable=False, default=0)
 
     __table_args__ = (UniqueConstraint("seller", "day", name="uq_seller_day"),)
+
+
+class WatchedItem(Base):
+    """One eBay listing a tenant watches on its own (not through a seller)."""
+
+    __tablename__ = "watched_items"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = Column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    legacy_item_id = Column(String(32), nullable=False)  # the number in ebay.de/itm/<number>
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (UniqueConstraint("tenant_id", "legacy_item_id", name="uq_watched_item_tenant_item"),)
+
+
+class TrackedItem(Base):
+    """Latest known values of a watched listing, shared by every tenant watching it."""
+
+    __tablename__ = "tracked_items"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    legacy_item_id = Column(String(32), nullable=False, unique=True)
+    title = Column(String(500))
+    image_url = Column(String(1000))
+    item_web_url = Column(String(1000))
+    seller = Column(String(64))
+    price = Column(DECIMAL(10, 2))
+    currency = Column(String(8))
+    is_variation_group = Column(Boolean, nullable=False, default=False)
+    last_sold_total = Column(Integer)
+    last_available = Column(Integer)
+    # True once eBay no longer returns the listing (ended or removed).
+    ended = Column(Boolean, nullable=False, default=False)
+    last_read_at = Column(DateTime(timezone=True))
+
+
+class TrackedItemDay(Base):
+    """One watched listing on one day (same rules as SellerListingDay)."""
+
+    __tablename__ = "tracked_item_days"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    legacy_item_id = Column(String(32), nullable=False, index=True)
+    day = Column(Date, nullable=False)
+    taken_at = Column(DateTime(timezone=True))
+    sold_total = Column(Integer)
+    sold_delta = Column(Integer)
+    price = Column(DECIMAL(10, 2))
+    available = Column(Integer)
+    days_covered = Column(Integer)
+    is_baseline = Column(Boolean, nullable=False, default=False)
+
+    __table_args__ = (UniqueConstraint("legacy_item_id", "day", name="uq_tracked_item_day"),)

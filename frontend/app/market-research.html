@@ -10,7 +10,7 @@
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
     <script src="../site-logo.js"></script>
-    <script src="../translations.js?v=146"></script>
+    <script src="../translations.js?v=147"></script>
     <script src="../i18n.js"></script>
     <script src="../list-numbers.js"></script>
 </head>
@@ -256,6 +256,41 @@
             <button onclick="loadMore()" id="more-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold py-2 px-6 rounded-lg transition" data-i18n="market.loadMore">Mehr laden</button>
         </div>
 
+        <!-- Watched products (item-watch.js) -->
+        <div id="item-watch-section" class="pt-4 border-t border-slate-200">
+            <h3 class="text-lg font-bold mb-1" data-i18n="itemWatch.title">Produkte beobachten</h3>
+            <p class="text-slate-500 text-sm mb-4" data-i18n="itemWatch.desc">
+                Ein einzelnes eBay-Angebot verfolgen, egal von welchem Händler: Link oder Artikelnummer einfügen.
+                Jede Nacht wird die Verkaufszahl gespeichert, bis du „Nicht mehr beobachten“ drückst.
+            </p>
+            <form onsubmit="event.preventDefault(); itemWatch.add()" class="flex gap-3 mb-4">
+                <input type="text" id="item-watch-input" maxlength="1000" required data-i18n-placeholder="itemWatch.placeholder" placeholder="eBay-Link oder Artikelnummer, z.B. https://www.ebay.de/itm/389071504331"
+                       class="flex-1 px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                <button type="submit" id="item-watch-btn" class="bg-brand hover:bg-brand-hover text-ink font-semibold px-6 rounded-lg transition whitespace-nowrap">
+                    <span data-i18n="watch.addButton">+ Beobachten</span>
+                </button>
+            </form>
+            <div id="item-watch-empty" class="hidden text-slate-500 text-sm" data-i18n="itemWatch.empty">Noch keine Produkte werden beobachtet.</div>
+            <div id="item-watch-table" class="hidden bg-white border border-slate-200 rounded-xl overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+                        <tr>
+                            <th class="px-2 py-2"></th>
+                            <th class="px-2 py-2 text-start" data-i18n="watch.colProduct">Produkt</th>
+                            <th class="px-2 py-2 text-end" data-i18n="market.colPrice">Preis</th>
+                            <th class="px-2 py-2 text-end" data-i18n="watch.lastDay">Letzter Tag</th>
+                            <th class="px-2 py-2 text-end" data-i18n="watch.days7">7 Tage</th>
+                            <th class="px-2 py-2 text-end" data-i18n="watch.days30">30 Tage</th>
+                            <th class="px-2 py-2 text-end" data-i18n="watch.colTotalEbay">Gesamt laut eBay</th>
+                            <th class="px-2 py-2 text-end" data-i18n="market.colAvailable">Verfügbar</th>
+                            <th class="px-2 py-2"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="item-watch-body" class="divide-y divide-slate-100"></tbody>
+                </table>
+            </div>
+        </div>
+
         <!-- Watched sellers (seller-watch.js) -->
         <div id="watch-section" class="pt-4 border-t border-slate-200">
             <h3 class="text-lg font-bold mb-1" data-i18n="watch.title">Händler beobachten</h3>
@@ -400,6 +435,7 @@
                     </td>
                     <td class="px-2 py-2 min-w-[16rem]">
                         <a href="${item.item_web_url || '#'}" target="_blank" rel="noopener" class="font-medium text-slate-900 hover:text-brand-deep line-clamp-2">${item.title || t("market.noTitle")}</a>
+                        ${item.item_web_url ? `<button type="button" onclick='itemWatch.add(${JSON.stringify(item.item_web_url)})' class="mt-1 text-xs font-semibold text-blue-600 hover:text-blue-700">${tx("itemWatch.watchThis", "+ Produkt beobachten")}</button>` : ""}
                     </td>
                     <td class="px-2 py-2 text-end whitespace-nowrap font-bold text-brand-deep"><bdi dir="ltr">${money(item.price, item.currency)}</bdi></td>
                     <td class="px-2 py-2 text-end whitespace-nowrap font-semibold ${item.estimated_sold_quantity ? "text-emerald-600" : "text-slate-400"}"><bdi dir="ltr">${item.estimated_sold_quantity ?? "—"}</bdi></td>
@@ -753,6 +789,7 @@
         setToggle("mode", "product");
         setToggle("site", "ebay");
     </script>
-    <script src="seller-watch.js?v=1"></script>
+    <script src="seller-watch.js?v=2"></script>
+    <script src="item-watch.js?v=1"></script>
 </body>
 </html>

@@ -18,6 +18,7 @@ be computed from the second read on.
 """
 
 import logging
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -31,7 +32,9 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import SessionLocal
-from app.models.seller_watch import SellerDay, SellerListing, SellerListingDay, WatchedSeller
+from app.models.seller_watch import (
+    SellerDay, SellerListing, SellerListingDay, TrackedItem, TrackedItemDay, WatchedItem, WatchedSeller,
+)
 from app.services import ebay_browse_service as browse
 
 log = logging.getLogger("seller_watch")
@@ -369,13 +372,122 @@ def take_snapshot(db: Session, seller: str, day: date | None = None, now: dateti
     }
 
 
+# ---------------------------------------------------------------- single products
+
+ITEM_ID_RE = re.compile(r"/itm/(?:[^/?#]*/)?(\d{9,15})")
+PLAIN_ID_RE = re.compile(r"(?<!\d)(\d{9,15})(?!\d)")
+
+
+def parse_item_id(text_value: str) -> str | None:
+    """eBay item number from a link (ebay.de/itm/...), a Browse id (v1|123|0) or the bare number."""
+    value = (text_value or "").strip()
+    match = ITEM_ID_RE.search(value) or PLAIN_ID_RE.search(value)
+    return match.group(1) if match else None
+
+
+def read_item(legacy_id: str, marketplace: str = "EBAY_DE") -> dict | None:
+    """
+    Current values of one listing, or None if eBay no longer has it (ended).
+    Raises ValueError when eBay cannot be asked right now.
+    """
+    token = browse._get_app_token()
+    resp = _get("/buy/browse/v1/item/get_item_by_legacy_id", {"legacy_item_id": legacy_id}, token, marketplace)
+    if resp.status_code == 200:
+        it = resp.json()
+        sold, available = _availability(it)
+        return {
+            "title": it.get("title"), "image_url": (it.get("image") or {}).get("imageUrl"),
+            "item_web_url": it.get("itemWebUrl"), "seller": (it.get("seller") or {}).get("username"),
+            "price": _dec((it.get("price") or {}).get("value")), "currency": (it.get("price") or {}).get("currency"),
+            "sold": sold, "available": available, "is_group": False,
+        }
+    # A listing with variations is refused here; it has to be read as an item group.
+    group = _get("/buy/browse/v1/item/get_items_by_item_group", {"item_group_id": legacy_id}, token, marketplace)
+    if group.status_code == 200 and (group.json().get("items") or []):
+        items = group.json()["items"]
+        sold, available = combine_variations([_availability(it) for it in items])
+        prices = [p for p in (_dec((it.get("price") or {}).get("value")) for it in items) if p is not None]
+        first = items[0]
+        return {
+            "title": first.get("title"), "image_url": (first.get("image") or {}).get("imageUrl"),
+            "item_web_url": first.get("itemWebUrl"), "seller": (first.get("seller") or {}).get("username"),
+            "price": min(prices) if prices else None, "currency": (first.get("price") or {}).get("currency"),
+            "sold": sold, "available": available, "is_group": True,
+        }
+    if resp.status_code in (400, 404) and group.status_code in (400, 404):
+        return None
+    raise ValueError(f"ebay_item_failed: {resp.status_code}/{group.status_code} {resp.text[:200]}")
+
+
+def take_item_snapshot(db: Session, legacy_id: str, day: date | None = None, now: datetime | None = None) -> dict:
+    """Reads one listing now and stores it under `day` (default: yesterday, Berlin)."""
+    now = now or berlin_now()
+    day = day or label_day(now)
+    if db.query(TrackedItemDay).filter(TrackedItemDay.legacy_item_id == legacy_id, TrackedItemDay.day == day).first():
+        return {"item": legacy_id, "day": day.isoformat(), "status": "skipped"}
+
+    data = read_item(legacy_id)
+    tracked = db.query(TrackedItem).filter(TrackedItem.legacy_item_id == legacy_id).first()
+    if tracked is None:
+        tracked = TrackedItem(legacy_item_id=legacy_id)
+        db.add(tracked)
+    tracked.last_read_at = now.astimezone(timezone.utc)
+    if data is None:
+        tracked.ended = True
+        db.commit()
+        return {"item": legacy_id, "day": day.isoformat(), "status": "ended"}
+
+    previous = (
+        db.query(TrackedItemDay)
+        .filter(TrackedItemDay.legacy_item_id == legacy_id, TrackedItemDay.day < day)
+        .order_by(TrackedItemDay.day.desc())
+        .first()
+    )
+    sold = data["sold"]
+    delta = None
+    if previous is not None and sold is not None and tracked.last_sold_total is not None:
+        delta = max(0, sold - tracked.last_sold_total)
+
+    tracked.ended = False
+    tracked.title = (data["title"] or "")[:500]
+    tracked.image_url = (data["image_url"] or "")[:1000] or None
+    tracked.item_web_url = (data["item_web_url"] or "")[:1000] or None
+    tracked.seller = (data["seller"] or "")[:64] or None
+    tracked.price = data["price"]
+    tracked.currency = data["currency"]
+    tracked.is_variation_group = data["is_group"]
+    if sold is not None:
+        tracked.last_sold_total = sold
+    if data["available"] is not None:
+        tracked.last_available = data["available"]
+
+    db.add(TrackedItemDay(
+        legacy_item_id=legacy_id, day=day, taken_at=now.astimezone(timezone.utc), sold_total=sold, sold_delta=delta,
+        price=data["price"], available=data["available"], is_baseline=previous is None,
+        days_covered=(day - previous.day).days if previous else None,
+    ))
+    db.commit()
+    return {"item": legacy_id, "day": day.isoformat(), "status": "baseline" if previous is None else "done", "sold": delta}
+
+
+def start_item_baseline(legacy_id: str) -> None:
+    def work():
+        try:
+            with SessionLocal() as db:
+                take_item_snapshot(db, legacy_id)
+        except Exception as exc:  # noqa: BLE001 - the nightly loop tries again
+            log.warning("item watch baseline %s failed: %s", legacy_id, exc)
+
+    threading.Thread(target=work, daemon=True, name=f"item-watch-{legacy_id}").start()
+
+
 # ---------------------------------------------------------------- nightly loop
 
 _last_failure: dict[str, float] = {}
 
 
 def run_due(now: datetime | None = None) -> list[dict]:
-    """Reads every watched seller that has no row for last night yet."""
+    """Reads every watched seller and product that has no row for last night yet."""
     now = now or berlin_now()
     if now.hour == 0 and now.minute < NIGHT_START_MINUTES:
         return []
@@ -388,19 +500,22 @@ def run_due(now: datetime | None = None) -> list[dict]:
         try:
             sellers = [s for (s,) in db.query(WatchedSeller.seller).distinct().all()]
             done = {s for (s,) in db.query(SellerDay.seller).filter(SellerDay.day == day).all()}
-            for seller in sellers:
-                if seller in done:
-                    continue
-                if time.time() - _last_failure.get(seller, 0) < RETRY_AFTER_FAIL_SECONDS:
+            jobs = [("seller", s, take_snapshot) for s in sellers if s not in done]
+            items = [i for (i,) in db.query(WatchedItem.legacy_item_id).distinct().all()]
+            items_done = {i for (i,) in db.query(TrackedItemDay.legacy_item_id).filter(TrackedItemDay.day == day).all()}
+            ended = {i for (i,) in db.query(TrackedItem.legacy_item_id).filter(TrackedItem.ended.is_(True)).all()}
+            jobs += [("item", i, take_item_snapshot) for i in items if i not in items_done and i not in ended]
+            for kind, key, job in jobs:
+                if time.time() - _last_failure.get(f"{kind}:{key}", 0) < RETRY_AFTER_FAIL_SECONDS:
                     continue
                 try:
-                    results.append(take_snapshot(db, seller, day, now))
-                    _last_failure.pop(seller, None)
-                except Exception as exc:  # noqa: BLE001 - one seller must not stop the others
+                    results.append(job(db, key, day, now))
+                    _last_failure.pop(f"{kind}:{key}", None)
+                except Exception as exc:  # noqa: BLE001 - one seller/item must not stop the others
                     db.rollback()
-                    _last_failure[seller] = time.time()
-                    log.warning("seller watch: %s failed: %s", seller, exc)
-                    results.append({"seller": seller, "day": day.isoformat(), "status": "failed"})
+                    _last_failure[f"{kind}:{key}"] = time.time()
+                    log.warning("seller watch: %s %s failed: %s", kind, key, exc)
+                    results.append({kind: key, "day": day.isoformat(), "status": "failed"})
         finally:
             db.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": LOCK_ID})
             db.commit()
