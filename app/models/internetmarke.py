@@ -39,8 +39,27 @@ class InternetmarkeAccount(Base):
     print_height_mm = Column(Integer, nullable=True)
     print_zoom_percent = Column(Integer, nullable=True)
     print_turn = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # "manual": the seller presses one button per order. "auto": a new order is bought and printed at once.
+    print_mode = Column(String(10), nullable=False, default="manual", server_default=text("'manual'"))
     terms_accepted_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProductPostageTier(Base):
+    """
+    Which stamp an order of this product gets, by the number of pieces: the tier with the highest
+    min_quantity that is not above the ordered quantity. The price is not stored - it is read from the
+    current price list when buying.
+    """
+
+    __tablename__ = "product_postage_tiers"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = Column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id = Column(UUID(as_uuid=True), ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    min_quantity = Column(Integer, nullable=False)
+    product_code = Column(Integer, nullable=False)  # domestic stamp
+    intl_product_code = Column(Integer, nullable=True)  # stamp for orders to other countries
 
 
 class InternetmarkePurchase(Base):

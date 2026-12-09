@@ -27,6 +27,24 @@ _idle: dict[tuple[str, str], float] = {}  # (agent id, API key hash) -> valid un
 _generation = 0
 _FLAG = "print_work_changed"
 
+# When each agent last asked for work, in this process. Kept in memory because an idle poll is
+# answered without touching the database (see above), so the stored "last seen" is hours behind.
+ONLINE_WITHIN_SECONDS = 90
+_started = time.monotonic()
+_polled: dict[str, float] = {}
+
+
+def touch(agent_id) -> None:
+    _polled[str(agent_id)] = time.monotonic()
+
+
+def is_online(agent_id) -> bool:
+    """True if the agent polled in the last minute or so. Right after a restart nobody has polled
+    yet, so an agent gets the same grace period before it counts as not running."""
+    now = time.monotonic()
+    last = _polled.get(str(agent_id), _started)
+    return now - last < ONLINE_WITHIN_SECONDS
+
 
 def generation() -> int:
     """Read before asking the database, and pass to remember()."""

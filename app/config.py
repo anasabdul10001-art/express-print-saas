@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     # their own Portokasse (app/models/internetmarke.py).
     internetmarke_client_id: str = ""
     internetmarke_client_secret: str = ""
+    # Where the print program fetches a label from, when no request is at hand (automatic stamps).
+    public_base_url: str = "https://express-print-saas.onrender.com"
 
     # --- DHL Parcel DE Shipping API ---
     # App-level key from developer.dhl.com (one per NettoDesk, required on

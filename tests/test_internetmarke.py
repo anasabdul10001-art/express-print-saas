@@ -1,5 +1,6 @@
 """Buying a letter stamp spends the seller's money: never twice, and never silently."""
 
+import time
 import io
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import engine
 from app.models.order import Order
-from app.services import ebay_deletion_service, internetmarke_products, internetmarke_service, label_paper_service, retention_service
+from app.services import agent_idle_cache, ebay_deletion_service, internetmarke_products, internetmarke_service, label_paper_service, retention_service
 from tests.test_print_jobs import _make_agent, _make_order, _make_product, _set_recipient_address
 
 PDF = b"%PDF-1.4 stamp"
@@ -58,7 +59,9 @@ def _ready(client, register, agent=True):
     assert client.post("/internetmarke/connect", headers=headers, json=CONNECT).status_code == 200
     assert client.put("/internetmarke/page-format", headers=headers, json={"page_format_id": 1}).status_code == 200
     if agent:
-        _make_agent(client, headers)
+        created = _make_agent(client, headers)
+        if agent != "not running":
+            agent_idle_cache.touch(created["id"])
     order = _make_order(client, headers, _make_product(client, headers))
     _set_recipient_address(order["id"])
     return headers, order["id"]
@@ -144,6 +147,16 @@ def test_without_a_printer_the_label_is_kept_for_download(client, register, monk
     headers, order_id = _ready(client, register, agent=False)
     response = _buy(client, headers, order_id).json()
     assert response["has_label"] is True and response["print_job_id"] is None
+
+
+def test_a_printer_program_that_is_not_running_gets_no_job(client, register, monkeypatch):
+    Post(monkeypatch)
+    headers, order_id = _ready(client, register, agent="not running")
+    agent_id = client.get("/print-agents", headers=headers).json()[0]["id"]
+    agent_idle_cache._polled[agent_id] = time.monotonic() - 600
+    response = _buy(client, headers, order_id).json()
+    assert response["has_label"] is True and response["print_job_id"] is None
+    assert "läuft nicht" in response["message"]
 
 
 def test_credentials_are_encrypted_and_never_returned(client, register, monkeypatch):
@@ -329,3 +342,88 @@ def test_half_a_paper_size_is_refused(client, register, monkeypatch):
     headers, _ = _ready(client, register)
     response = client.put("/internetmarke/print-settings", headers=headers, json={"paper_width_mm": 100})
     assert response.status_code == 400
+
+
+# ---- one click, automatic, and the tiers of a product ----
+
+def _setup(client, register, monkeypatch):
+    post = Post(monkeypatch)
+    headers, _ = register()
+    assert client.post("/internetmarke/connect", headers=headers, json=CONNECT).status_code == 200
+    client.put("/internetmarke/page-format", headers=headers, json={"page_format_id": 1})
+    created = _make_agent(client, headers)
+    agent_idle_cache.touch(created["id"])
+    return post, headers
+
+
+def _order_of(client, headers, items):
+    order = client.post("/orders", headers=headers,
+                        json={"items": [{"product_id": p["id"], "quantity": q} for p, q in items]}).json()
+    _set_recipient_address(order["id"])
+    return order["id"]
+
+
+def _tiers(client, headers, product, tiers):
+    return client.put(f"/internetmarke/products/{product['id']}/tiers", headers=headers, json={"tiers": tiers})
+
+
+def test_one_click_buys_the_stamp_for_the_ordered_quantity_and_prints(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    big = internetmarke_products.Product(998, "Grossbrief", 250, date(2000, 1, 1), date(2999, 1, 1))
+    monkeypatch.setattr(internetmarke_products, "PRODUCTS", (PRODUCT, big))
+    assert _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999},
+                                             {"min_quantity": 3, "product_code": 998}]).status_code == 200
+    small_order = _order_of(client, headers, [(product, 2)])
+    big_order = _order_of(client, headers, [(product, 3)])
+    plans = client.get("/internetmarke/orders-plan", headers=headers).json()
+    assert plans[small_order]["name"] == "Testbrief" and plans[big_order]["name"] == "Grossbrief"
+    for order_id, price in ((small_order, 100), (big_order, 250)):
+        response = client.post(f"/internetmarke/orders/{order_id}/print-stamp", headers=headers)
+        assert response.status_code == 201, response.text
+        assert response.json()["price_cents"] == price and response.json()["print_job_id"]
+    assert len(post.checkouts) == 2
+
+
+def test_mixed_products_or_missing_tiers_need_the_sellers_choice(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    first = _make_product(client, headers)
+    second = _make_product(client, headers, sku="PJ-2", title="Second")
+    _tiers(client, headers, first, [{"min_quantity": 1, "product_code": 999}])
+    _tiers(client, headers, second, [{"min_quantity": 1, "product_code": 999}])
+    mixed = _order_of(client, headers, [(first, 1), (second, 1)])
+    assert client.post(f"/internetmarke/orders/{mixed}/print-stamp", headers=headers).status_code == 422
+    third = _make_product(client, headers, sku="PJ-3", title="Third")
+    no_tier = _order_of(client, headers, [(third, 1)])
+    assert client.post(f"/internetmarke/orders/{no_tier}/print-stamp", headers=headers).status_code == 422
+    assert post.checkouts == []
+
+
+def test_automatic_mode_buys_new_orders_but_not_the_ones_needing_a_choice(client, register, monkeypatch):
+    from app.database import SessionLocal
+    from app.routers import internetmarke as stamps
+    post, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    other = _make_product(client, headers, sku="PJ-2", title="Other")
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}])
+    easy, mixed = _order_of(client, headers, [(product, 1)]), _order_of(client, headers, [(product, 1), (other, 1)])
+    tenant_id = _rows("SELECT tenant_id FROM orders WHERE id = '%s'" % easy)[0][0]
+    with SessionLocal() as db:
+        stamps.auto_print_orders(db, tenant_id, [uuid.UUID(easy)])
+    assert post.checkouts == []  # still manual
+    assert client.put("/internetmarke/print-mode", headers=headers, json={"mode": "auto"}).status_code == 200
+    with SessionLocal() as db:
+        stamps.auto_print_orders(db, tenant_id, [uuid.UUID(easy), uuid.UUID(mixed)])
+        stamps.auto_print_orders(db, tenant_id, [uuid.UUID(easy)])  # twice: never pays twice
+    assert len(post.checkouts) == 1
+    assert [p["order_id"] for p in client.get("/internetmarke/purchases", headers=headers).json()] == [easy]
+
+
+def test_tiers_accept_only_matching_stamps_and_unique_quantities(client, register, monkeypatch):
+    _, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    assert _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 12345}]).status_code == 400
+    assert _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999},
+                                             {"min_quantity": 1, "product_code": 999}]).status_code == 400
+    assert _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}]).json()["tiers"]
+    assert _tiers(client, headers, product, []).json()["tiers"] == []
