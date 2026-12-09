@@ -35,6 +35,11 @@ class Tenant(Base):
     # webhooks. Null without a Stripe subscription.
     current_period_end = Column(DateTime(timezone=True), nullable=True)
 
+    @property
+    def has_stripe_subscription(self) -> bool:
+        """Only a Stripe subscription can be managed in Stripe's portal (PayPal is paid month by month)."""
+        return bool(self.stripe_subscription_id)
+
     # Controls how shipping labels get printed for this tenant's orders:
     #   INSTANT           - auto-print the moment an order arrives
     #   DASHBOARD_MANUAL   - order sits in a list; user clicks "Print" per order

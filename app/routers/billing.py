@@ -15,6 +15,16 @@ against Stripe's real API. Test end-to-end against a Stripe test account
 before relying on this in production, same caveat as
 app/services/dhl_service.py carries for DHL.
 
+Payment methods are the same as Dalilacom's (same Stripe and PayPal accounts):
+- Stripe Checkout without payment_method_types, so Stripe offers every method
+  switched on in its dashboard that fits a monthly payment (card, Apple/Google
+  Pay, SEPA, ...). Without a Stripe Price on the plan the price is sent inline
+  (price_data) from the plan's monthly price.
+- PayPal: one payment for one month (Orders v2), see app/models/paypal_payment.py.
+- Bank transfer: shown from the admin's payment methods, confirmed by hand.
+Both projects share one Stripe account, so this webhook also receives
+Dalilacom's events: a checkout session counts only with metadata app=nettodesk.
+
 Amount handling note: `invoice.paid`'s amount_paid is treated as the GROSS
 amount actually charged. The invoice splits it with billing_service.invoice_vat_rate():
 no VAT for a small business (§ 19 UStG, the default), otherwise 19 %. The Stripe
@@ -28,13 +38,16 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+import httpx
 import stripe
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.deps import get_current_user_ignoring_trial, get_db
 from app.models.invoice import Invoice
+from app.models.paypal_payment import PaypalPayment
 from app.models.plan import Plan
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -44,12 +57,40 @@ from app.schemas.billing import CheckoutSessionOut, CheckoutSessionRequest, Port
 from app.schemas.tenant import BillingProfile, BillingProfileOut
 from app.services.billing_service import (
     BILLING_COUNTRIES, BILLING_REQUIRED, billing_profile_complete, deliver_invoice, invoice_vat_rate,
-    issue_invoice, require_invoice_data, stored_pdf, subscription_description, welcome_once,
+    issue_invoice, month_period, require_invoice_data, stored_pdf, subscription_description, today, welcome_once,
 )
+from app.services import paypal_service
+from app.services.paypal_service import PaypalError
 from app.services.sales_invoice_service import InvoiceError, pdf_text
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 log = logging.getLogger("billing")
+APP_TAG = "nettodesk"
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+@router.get("/methods")
+def payment_methods_ready():
+    """Which online payments are switched on right now (the pages show only those buttons)."""
+    return {"stripe": bool(settings.stripe_secret_key), "paypal": paypal_service.paypal_ready()}
+
+
+def _plan_and_tenant_for_payment(db: Session, plan_id, current_user: User) -> tuple[Plan, Tenant]:
+    plan = db.query(Plan).filter(Plan.id == plan_id, Plan.is_active == True).first()  # noqa: E712
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan nicht gefunden")
+    if not plan.stripe_price_id_monthly and not (plan.price_monthly and plan.price_monthly > 0):
+        raise HTTPException(status_code=400, detail="Für diesen Plan ist noch kein Preis hinterlegt.")
+    tenant = db.query(Tenant).filter(Tenant.id == current_user.tenant_id).first()
+    # Without both sides' details no valid invoice could be issued after the payment.
+    try:
+        require_invoice_data(tenant, _get_or_create_settings(db))
+    except ValueError:
+        if not billing_profile_complete(tenant):
+            raise HTTPException(status_code=400, detail="Bitte zuerst unter Einstellungen die Rechnungsadresse "
+                                                        "ausfüllen (derzeit nur Anschriften in Deutschland).")
+        raise HTTPException(status_code=503, detail="Die Buchung ist gerade noch nicht möglich.")
+    return plan, tenant
 
 
 def _require_stripe_configured() -> None:
@@ -65,22 +106,7 @@ def create_checkout_session(
     db: Session = Depends(get_db),
 ):
     _require_stripe_configured()
-
-    plan = db.query(Plan).filter(Plan.id == payload.plan_id, Plan.is_active == True).first()  # noqa: E712
-    if not plan:
-        raise HTTPException(status_code=404, detail="Plan nicht gefunden")
-    if not plan.stripe_price_id_monthly:
-        raise HTTPException(status_code=400, detail="Für diesen Plan ist noch kein Stripe-Preis hinterlegt.")
-
-    tenant = db.query(Tenant).filter(Tenant.id == current_user.tenant_id).first()
-    # Without both sides' details no valid invoice could be issued after the payment.
-    try:
-        require_invoice_data(tenant, _get_or_create_settings(db))
-    except ValueError:
-        if not billing_profile_complete(tenant):
-            raise HTTPException(status_code=400, detail="Bitte zuerst unter Einstellungen die Rechnungsadresse "
-                                                        "ausfüllen (derzeit nur Anschriften in Deutschland).")
-        raise HTTPException(status_code=503, detail="Die Buchung ist gerade noch nicht möglich.")
+    plan, tenant = _plan_and_tenant_for_payment(db, payload.plan_id, current_user)
 
     if not tenant.stripe_customer_id:
         customer = stripe.Customer.create(
@@ -91,14 +117,27 @@ def create_checkout_session(
         tenant.stripe_customer_id = customer.id
         db.commit()
 
+    if plan.stripe_price_id_monthly:
+        line_item = {"price": plan.stripe_price_id_monthly, "quantity": 1}
+    else:  # like Dalilacom: no Stripe Price has to be made for each plan
+        line_item = {"quantity": 1, "price_data": {
+            "currency": (plan.currency or "EUR").lower(),
+            "unit_amount": int((plan.price_monthly * 100).to_integral_value()),
+            "recurring": {"interval": "month"},
+            "product_data": {"name": f"NettoDesk - {plan.name}"},
+        }}
+    metadata = {"app": APP_TAG, "tenant_id": str(tenant.id), "plan_id": str(plan.id)}
+    # No payment_method_types: Stripe offers every method switched on in its dashboard
+    # that fits this currency, the customer's country and a monthly payment.
     session = stripe.checkout.Session.create(
         mode="subscription",
         customer=tenant.stripe_customer_id,
-        line_items=[{"price": plan.stripe_price_id_monthly, "quantity": 1}],
+        line_items=[line_item],
         success_url=f"{settings.frontend_url}/app/settings.html?billing=success",
         cancel_url=f"{settings.frontend_url}/app/settings.html?billing=cancelled",
         client_reference_id=str(tenant.id),
-        metadata={"tenant_id": str(tenant.id), "plan_id": str(plan.id)},
+        metadata=metadata,
+        subscription_data={"metadata": metadata},
     )
     return CheckoutSessionOut(url=session.url)
 
@@ -210,22 +249,35 @@ def download_my_invoice(
     )
 
 
+def _uuid(value) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
 def _handle_checkout_completed(db: Session, session: dict) -> None:
-    tenant_id = session.get("client_reference_id") or (session.get("metadata") or {}).get("tenant_id")
-    if not tenant_id:
+    metadata = session.get("metadata") or {}
+    if metadata.get("app") != APP_TAG:  # e.g. Dalilacom's checkout on the shared Stripe account
         return
-    tenant = db.query(Tenant).filter(Tenant.id == tenant_id).first()
+    tenant_id = _uuid(session.get("client_reference_id") or metadata.get("tenant_id"))
+    tenant = db.query(Tenant).filter(Tenant.id == tenant_id).first() if tenant_id else None
     if not tenant:
         return
 
     tenant.stripe_customer_id = session.get("customer") or tenant.stripe_customer_id
     tenant.stripe_subscription_id = session.get("subscription")
-    tenant.subscription_status = "active"
-    plan_id = (session.get("metadata") or {}).get("plan_id")
+    plan_id = _uuid(metadata.get("plan_id"))
     plan = db.query(Plan).filter(Plan.id == plan_id).first() if plan_id else None
     if plan:
         tenant.plan_id = plan.id
-    tenant.trial_ends_at = None  # a real subscription supersedes the trial clock
+    # SEPA and other delayed methods finish checkout before the money arrives:
+    # then invoice.paid starts the subscription.
+    if session.get("payment_status") in ("paid", "no_payment_required"):
+        tenant.subscription_status = "active"
+        tenant.trial_ends_at = None  # a real subscription supersedes the trial clock
+    else:
+        tenant.subscription_status = "incomplete"
     db.commit()
 
 
@@ -293,6 +345,10 @@ def _handle_invoice_paid(db: Session, stripe_invoice: dict) -> None:
     amount_paid = stripe_invoice.get("amount_paid") or 0
     if amount_paid <= 0:  # e.g. the start of a trial: nothing was charged
         return
+    if tenant.subscription_status != "active" or tenant.trial_ends_at is not None:
+        tenant.subscription_status = "active"  # e.g. a SEPA payment that has now arrived
+        tenant.trial_ends_at = None
+        db.commit()
 
     owner = (
         db.query(User)
@@ -351,3 +407,143 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
         _handle_subscription_updated(db, data)
 
     return {"received": True}
+
+
+# --- PayPal: one month paid once (Orders v2), like Dalilacom ---
+
+def _require_paypal_configured() -> None:
+    if not paypal_service.paypal_ready():
+        raise HTTPException(status_code=503, detail="PayPal ist nicht konfiguriert.")
+
+
+@router.post("/paypal/order", response_model=CheckoutSessionOut)
+def create_paypal_order(
+    payload: CheckoutSessionRequest,
+    current_user: User = Depends(get_current_user_ignoring_trial),
+    db: Session = Depends(get_db),
+):
+    _require_paypal_configured()
+    plan, tenant = _plan_and_tenant_for_payment(db, payload.plan_id, current_user)
+    if not (plan.price_monthly and plan.price_monthly > 0):
+        raise HTTPException(status_code=400, detail="Für diesen Plan ist noch kein Preis hinterlegt.")
+    if tenant.has_stripe_subscription and tenant.subscription_status in ("active", "trialing", "past_due", "incomplete"):
+        raise HTTPException(status_code=409, detail="Für dieses Konto läuft bereits ein Abo über Stripe. "
+                                                    "Bitte dort verwalten oder zuerst kündigen.")
+
+    payment = PaypalPayment(tenant_id=tenant.id, plan_id=plan.id, amount=plan.price_monthly,
+                            currency=(plan.currency or "EUR").upper())
+    db.add(payment)
+    db.commit()
+    back = f"{settings.frontend_url.rstrip('/')}/billing/paypal/return"
+    try:
+        order_id, approve_url = paypal_service.create_order(
+            reference=str(payment.id), amount=payment.amount, currency=payment.currency,
+            description=f"NettoDesk - {plan.name} (1 Monat)", return_url=back, cancel_url=f"{back}?cancel=1")
+    except (PaypalError, httpx.HTTPError, ValueError) as err:
+        payment.status = "failed"
+        db.commit()
+        log.warning("PayPal order for tenant %s failed: %s", tenant.id, err)
+        raise HTTPException(status_code=502, detail=str(err) if isinstance(err, PaypalError)
+                            else "PayPal ist gerade nicht erreichbar.")
+    payment.order_id = order_id
+    db.commit()
+    return CheckoutSessionOut(url=approve_url)
+
+
+def _next_paid_month(tenant: Tenant) -> tuple[date, date]:
+    """The month this payment pays for: from today, or right after a month already paid for."""
+    start = today()
+    if tenant.current_period_end:
+        paid_until = tenant.current_period_end.astimezone(BERLIN).date()
+        start = max(start, paid_until)
+    return month_period(start)
+
+
+def settle_paypal_order(db: Session, order_id: str) -> str:
+    """
+    Captures an approved order and, only for a completed capture of exactly
+    this amount for this payment, extends the account by one month and issues
+    the invoice. Safe to run twice (row lock + the invoice's payment id).
+    Returns success, pending or failed.
+    """
+    payment = (db.query(PaypalPayment).filter(PaypalPayment.order_id == order_id)
+               .with_for_update().populate_existing().first())
+    if not payment:
+        return "failed"
+    if payment.status == "pending":
+        try:
+            order = paypal_service.capture_order(order_id, str(payment.id))
+        except (PaypalError, httpx.HTTPError, ValueError) as err:
+            db.rollback()
+            log.warning("PayPal capture of %s failed: %s", order_id, err)
+            return "pending"
+        capture = paypal_service.completed_capture(order)
+        if not capture:
+            if order.get("status") == "VOIDED":
+                payment.status = "failed"
+                db.commit()
+                return "failed"
+            db.rollback()
+            return "pending"
+        if capture.get("status") == "PENDING":
+            db.rollback()
+            return "pending"
+        amount = capture.get("amount") or {}
+        paid_right = (capture.get("status") == "COMPLETED"
+                      and amount.get("currency_code") == payment.currency
+                      and amount.get("value") == paypal_service.value(payment.amount)
+                      and capture.get("custom_id") == str(payment.id))
+        if not paid_right:
+            payment.status = "failed"
+            db.commit()
+            log.error("PayPal order %s: capture does not match payment %s", order_id, payment.id)
+            return "failed"
+        tenant = db.query(Tenant).filter(Tenant.id == payment.tenant_id).with_for_update().first()
+        start, end = _next_paid_month(tenant)
+        payment.status = "paid"
+        payment.capture_id = capture.get("id")
+        payment.paid_at = datetime.now(timezone.utc)
+        tenant.plan_id = payment.plan_id
+        tenant.subscription_status = "active"
+        tenant.trial_ends_at = None
+        tenant.current_period_end = datetime.combine(end + timedelta(days=1), datetime.min.time(), BERLIN)
+        db.commit()
+        _invoice_paypal_payment(db, payment, (start, end))
+    elif payment.status != "paid":
+        return "failed"
+    return "success"
+
+
+def _invoice_paypal_payment(db: Session, payment: PaypalPayment, period: tuple[date, date]) -> None:
+    tenant = db.query(Tenant).filter(Tenant.id == payment.tenant_id).first()
+    owner = db.query(User).filter(User.tenant_id == tenant.id).order_by(User.created_at.asc()).first()
+    plan = db.query(Plan).filter(Plan.id == payment.plan_id).first()
+    if not owner:
+        return
+    net_amount = (Decimal(payment.amount) / (1 + invoice_vat_rate() / 100)).quantize(Decimal("0.01"))
+    try:
+        issue_invoice(db, tenant, owner, _get_or_create_settings(db), net_amount,
+                      subscription_description(plan.name if plan else None), payment.currency,
+                      service_period=period, payment_method="paypal",
+                      stripe_invoice_id=f"paypal:{payment.order_id}", plan_name=plan.name if plan else None)
+    except (ValueError, RuntimeError) as err:
+        # The money is in and the month is given; the admin can still issue or resend the invoice.
+        log.error("PayPal payment %s: invoice failed: %s", payment.id, err)
+
+
+@router.get("/paypal/return")
+def paypal_return(token: str = "", cancel: str = "", db: Session = Depends(get_db)):
+    """PayPal sends the customer back here (order id in ?token=) after approving or cancelling."""
+    target = f"{settings.frontend_url.rstrip('/')}/app/settings.html?billing="
+    if not re.fullmatch(r"[A-Z0-9]{5,40}", token or ""):
+        return RedirectResponse(target + "cancelled", status_code=303)
+    if cancel:
+        payment = db.query(PaypalPayment).filter(PaypalPayment.order_id == token,
+                                                 PaypalPayment.status == "pending").first()
+        if payment:
+            payment.status = "cancelled"
+            db.commit()
+        return RedirectResponse(target + "cancelled", status_code=303)
+    if not paypal_service.paypal_ready():
+        return RedirectResponse(target + "failed", status_code=303)
+    return RedirectResponse(target + settle_paypal_order(db, token), status_code=303)

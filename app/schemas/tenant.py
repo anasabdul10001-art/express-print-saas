@@ -75,6 +75,7 @@ class TenantOut(BaseModel):
     trial_ends_at: datetime | None = None
     subscription_status: str | None = None
     current_period_end: datetime | None = None
+    has_stripe_subscription: bool = False
 
     @computed_field
     @property

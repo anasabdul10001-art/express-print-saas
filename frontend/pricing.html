@@ -135,16 +135,27 @@
             if (!isLoggedIn) {
                 return `<a href="register.html?plan=${encodeURIComponent(plan.name)}" class="${ctaClasses}">${t("pricing.cta")}</a>`;
             }
-            if (!plan.stripe_price_id_monthly) {
+            const buttons = [];
+            if (payReady.stripe) {
+                buttons.push(`<button onclick='startPayment("stripe", ${JSON.stringify(plan.id)})' class="${ctaClasses}">${t("pricing.payStripe")}</button>`);
+            }
+            if (payReady.paypal) {
+                buttons.push(`<button onclick='startPayment("paypal", ${JSON.stringify(plan.id)})' class="mt-3 block w-full text-center font-semibold py-2.5 rounded-lg transition bg-[#FFC439] hover:bg-[#f2b730] text-[#111]">${t("pricing.payPaypal")}</button>`);
+            }
+            if (!buttons.length) {
                 return `<p class="mt-8 text-center text-slate-400 text-xs">${t("pricing.stripeUnavailable")}</p>`;
             }
-            return `<button onclick='subscribeViaStripe(${JSON.stringify(plan.id)})' class="${ctaClasses}">${t("pricing.subscribeCta")}</button>`;
+            return buttons.join("") + (payReady.paypal ? `<p class="mt-2 text-center text-slate-400 text-xs">${t("pricing.paypalNote")}</p>` : "");
         }
 
-        async function subscribeViaStripe(planId) {
+        // Which online payments the server has switched on (same Stripe/PayPal accounts as Dalilacom).
+        let payReady = { stripe: false, paypal: false };
+
+        async function startPayment(provider, planId) {
             const token = localStorage.getItem("access_token");
+            const path = provider === "paypal" ? "/billing/paypal/order" : "/billing/checkout-session";
             try {
-                const response = await fetch(`${API_URL}/billing/checkout-session`, {
+                const response = await fetch(`${API_URL}${path}`, {
                     method: "POST",
                     headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
                     body: JSON.stringify({ plan_id: planId }),
@@ -179,7 +190,11 @@
             const grid = document.getElementById("plans-grid");
 
             try {
-                const response = await fetch(`${API_URL}/plans`);
+                const [response, methods] = await Promise.all([
+                    fetch(`${API_URL}/plans`),
+                    fetch(`${API_URL}/billing/methods`).then(r => r.ok ? r.json() : null).catch(() => null),
+                ]);
+                if (methods) payReady = methods;
                 if (!response.ok) throw new Error("request failed");
                 const plans = await response.json();
 
