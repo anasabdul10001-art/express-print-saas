@@ -520,3 +520,14 @@ def test_without_the_stamp_number_option_ebay_is_told_only_that_it_shipped(clien
     client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
     assert "trackingNumber" not in ebay.sent[0] and "shippingCarrierCode" not in ebay.sent[0]
     assert "shippedDate" in ebay.sent[0] and _status_of(order_id) == "shipped"
+
+
+def test_a_stamp_with_a_real_tracking_number_sends_that_number_even_without_the_stamp_number_option(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    monkeypatch.setattr(Post, "checkout", lambda self, *a: internetmarke_service.Checkout(
+        "https://internetmarke.deutschepost.de/x.pdf", "A001", "RT123456789DE", 9_900))
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    client.put("/internetmarke/send-stamp-number", headers=headers, json={"send": False})
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert ebay.sent[0]["trackingNumber"] == "RT123456789DE" and ebay.sent[0]["shippingCarrierCode"] == "DEUTSCHE_POST"
