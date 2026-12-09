@@ -574,8 +574,18 @@ const Internetmarke = (() => {
                 <span><b>Mit einem Klick:</b> in der Bestellliste auf „Marke kaufen &amp; drucken“ klicken. Gekauft, adressiert und gedruckt wird in einem Schritt.</span></label>
             <label class="flex gap-2"><input type="radio" name="im-mode" value="auto" ${manual ? "" : "checked"}>
                 <span><b>Automatisch:</b> sobald eine neue Bestellung eintrifft, wird die Marke gekauft und gedruckt. Bestellungen mit mehreren verschiedenen Produkten oder ohne eingerichtetes Porto bleiben für deine Wahl stehen.</span></label>
+            <label class="flex gap-2"><input type="checkbox" data-send-number ${status.send_stamp_number === false ? "" : "checked"}>
+                <span><b>Markennummer an eBay senden:</b> Nach dem Druck wird die Bestellung bei eBay als versendet gemeldet. Mit Haken zeigt eBay die Nummer der Marke als Sendungsnummer (Deutsche Post), ohne Haken wird nur „versendet“ gemeldet.</span></label>
             <p class="text-slate-500">Das Porto je Produkt stellst du unter Produkte beim Brief-Symbol ein. Bezahlt wird aus deiner Portokasse.</p>
             <p data-mode-result aria-live="polite" class="font-semibold"></p>`;
+        box.querySelector("[data-send-number]").addEventListener("change", async (event) => {
+            const out = box.querySelector("[data-mode-result]");
+            try {
+                await api("/send-stamp-number", { method: "PUT", body: JSON.stringify({ send: event.target.checked }) });
+                status.send_stamp_number = event.target.checked;
+                out.textContent = "Gespeichert.";
+            } catch (e) { out.textContent = e.message; event.target.checked = !event.target.checked; }
+        });
         box.querySelectorAll("[name=im-mode]").forEach((radio) => radio.addEventListener("change", async () => {
             const out = box.querySelector("[data-mode-result]");
             try {

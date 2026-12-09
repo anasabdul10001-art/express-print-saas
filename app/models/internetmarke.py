@@ -41,6 +41,8 @@ class InternetmarkeAccount(Base):
     print_turn = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     # "manual": the seller presses one button per order. "auto": a new order is bought and printed at once.
     print_mode = Column(String(10), nullable=False, default="manual", server_default=text("'manual'"))
+    # Whether eBay gets the stamp number as the shipment number when the order is reported shipped.
+    send_stamp_number = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     terms_accepted_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
