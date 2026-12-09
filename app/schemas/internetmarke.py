@@ -32,6 +32,12 @@ class InternetmarkeBuy(BaseModel):
     accept_terms: bool = False
 
 
+class InternetmarkeChoice(BaseModel):
+    """The stamp the seller sees next to the order when they click "buy & print"."""
+    product_code: int
+    price_cents: int = Field(..., gt=0)  # the price shown; a changed price list is refused
+
+
 class InternetmarkeSendStampNumber(BaseModel):
     send: bool
 

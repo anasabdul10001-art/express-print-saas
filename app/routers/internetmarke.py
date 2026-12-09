@@ -22,8 +22,8 @@ from app.models.print_agent import PrintAgent
 from app.models.print_job import PrintJob
 from app.services import agent_idle_cache
 from app.models.user import User
-from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeConnect, InternetmarkePageFormat,
-                                       InternetmarkePrintMode, InternetmarkePrintSettings,
+from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeChoice, InternetmarkeConnect,
+                                       InternetmarkePageFormat, InternetmarkePrintMode, InternetmarkePrintSettings,
                                        InternetmarkeSendStampNumber, PostageTiers)
 from app.services import internetmarke_products, internetmarke_service, label_paper_service
 from app.services.dhl_service import _to_alpha3
@@ -410,7 +410,8 @@ def orders_plan(current_user: User = Depends(get_current_user), db: Session = De
     result = {}
     for order in orders:
         plan = _plan(order, by_order.get(order.id, []), tiers)
-        result[str(order.id)] = ({"ok": True, "name": plan["product"].name, "price_cents": plan["product"].price_cents}
+        result[str(order.id)] = ({"ok": True, "code": plan["product"].code, "name": plan["product"].name,
+                                  "price_cents": plan["product"].price_cents}
                                  if plan["ok"] else {"ok": False, "reason": plan["reason"]})
     return result
 
@@ -481,14 +482,24 @@ def set_tiers(product_id: uuid.UUID, payload: PostageTiers,
 
 @router.post("/orders/{order_id}/print-stamp", status_code=201)
 @limiter.limit("20/minute")
-def print_stamp(request: Request, order_id: uuid.UUID,
+def print_stamp(request: Request, order_id: uuid.UUID, payload: InternetmarkeChoice | None = None,
                 current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """One click: buy the stamp the product's tiers call for, address it and print it.
-    422 means the seller has to choose the stamp (mixed products, no tier set up)."""
+    """One click: buy the stamp shown next to the order, address it and print it.
+    The orders page sends the stamp the seller sees there (the product's tier, or the one they picked
+    instead); without it the product's tiers decide. 422 means the seller has to choose the stamp
+    (mixed products, no tier set up)."""
     account = _require_account(db, current_user.tenant_id)
     if account.page_format_id is None:
         raise HTTPException(status_code=400, detail="Bitte zuerst in den Einstellungen ein Druckformat wählen.")
     order = _open_order(db, current_user.tenant_id, order_id)
+    if payload is not None:
+        product = next((p for p in internetmarke_products.available() if p.code == payload.product_code), None)
+        if not product:
+            raise HTTPException(status_code=400, detail="Dieses Porto-Produkt ist nicht verfügbar.")
+        if product.price_cents != payload.price_cents:
+            raise HTTPException(status_code=409, detail="Der Preis hat sich geändert. Bitte die Seite neu laden.")
+        _check_product_for_order(order, product)
+        return _execute_buy(str(request.base_url), db, account, order, product, account.terms_accepted_at)
     plan = plan_for_order(db, order)
     if not plan["ok"]:
         raise HTTPException(status_code=422, detail=plan["reason"])
