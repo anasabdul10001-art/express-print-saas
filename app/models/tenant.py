@@ -31,6 +31,14 @@ class Tenant(Base):
     # anywhere yet (same "not wired to real limits" spirit as Plan's own
     # order/printer/user limits).
     subscription_status = Column(String(30), nullable=True)
+    # End of the billing period that has been paid for, as reported by Stripe's
+    # webhooks. Null without a Stripe subscription.
+    current_period_end = Column(DateTime(timezone=True), nullable=True)
+
+    @property
+    def has_stripe_subscription(self) -> bool:
+        """Only a Stripe subscription can be managed in Stripe's portal (PayPal is paid month by month)."""
+        return bool(self.stripe_subscription_id)
 
     # Controls how shipping labels get printed for this tenant's orders:
     #   INSTANT           - auto-print the moment an order arrives
@@ -38,6 +46,9 @@ class Tenant(Base):
     #   INTEGRATED          - one PDF combining the shipping label + a picking
     #                          slip (product photo, name, shelf location)
     print_mode = Column(String(20), nullable=False, default="DASHBOARD_MANUAL")
+
+    # Paper in the seller's label printer; DHL labels are fitted to it (see label_paper_service).
+    label_paper = Column(String(10), nullable=False, default="100x150", server_default="100x150")
 
     # Fallback package size/weight used to create a DHL shipment when an
     # order's product(s) don't have their own weight_kg/length_cm/etc. set
@@ -47,6 +58,22 @@ class Tenant(Base):
     default_package_length_cm = Column(Integer, nullable=False, default=20)
     default_package_width_cm = Column(Integer, nullable=False, default=15)
     default_package_height_cm = Column(Integer, nullable=False, default=10)
+
+    # Accounting VAT mode: 'kleinunternehmer' (no VAT, par. 19 UStG) or 'regular' (19%).
+    vat_mode = Column(String(20), nullable=False, default="kleinunternehmer", server_default="kleinunternehmer")
+
+    # After how many months buyer names and addresses are removed from finished orders.
+    buyer_data_retention_months = Column(Integer, nullable=False, default=36, server_default="36")
+
+    # Recipient on the subscription invoices: full name and address.
+    billing_name = Column(String(255), nullable=True)
+    billing_street = Column(String(255), nullable=True)
+    billing_zip = Column(String(20), nullable=True)
+    billing_city = Column(String(100), nullable=True)
+    billing_country = Column(String(2), nullable=True)
+    billing_vat_id = Column(String(30), nullable=True)
+    # Set once the welcome email for the first paid subscription has gone out.
+    welcome_email_sent_at = Column(DateTime(timezone=True), nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now())

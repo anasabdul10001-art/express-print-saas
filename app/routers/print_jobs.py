@@ -1,7 +1,8 @@
+import logging
 import uuid
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.deps import get_current_user, get_db, get_print_agent_from_api_key
@@ -12,10 +13,11 @@ from app.models.print_job import PrintJob
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.print_job import PrintJobStatusUpdate, TestPrintJobCreate
-from app.services import dhl_service
+from app.services import dhl_service, label_paper_service, picking_slip_service, stamp_ship_service
 from app.services.dhl_service import DhlShipmentError
 
 router = APIRouter(prefix="/print-jobs", tags=["print-jobs"])
+log = logging.getLogger("print_jobs")
 
 
 def _resolve_package(order: Order, tenant: Tenant) -> tuple[Decimal, int, int, int]:
@@ -91,10 +93,7 @@ def trigger_print_for_order(
     db: Session = Depends(get_db),
 ):
     """
-    Manual trigger for the DASHBOARD_MANUAL workflow's "Print Label" button.
-    Also usable as an override in INSTANT mode (e.g. a reprint), and as the
-    entry point for INTEGRATED mode - see the TODO below for what's still
-    missing there.
+    The "Print Label" button. Also usable in INSTANT mode (e.g. a reprint).
     """
     order = (
         db.query(Order)
@@ -120,35 +119,46 @@ def trigger_print_for_order(
     if not agent:
         raise HTTPException(status_code=400, detail="No active print agent found for this account")
 
-    if tenant.print_mode == "INTEGRATED":
-        # TODO: this mode needs a PDF-composition step that doesn't exist
-        # yet - merging the courier's shipping-label PDF with a generated
-        # picking slip (product photo + name + shelf_location per item)
-        # into a single PDF. That's a separate piece of work (likely
-        # reportlab/pypdf, run server-side, producing the label_pdf_url
-        # below instead of a raw courier URL). Flagging honestly rather
-        # than faking it - this endpoint intentionally rejects for now
-        # so we don't print an incomplete label by accident.
-        raise HTTPException(
-            status_code=501,
-            detail="INTEGRATED print mode is configured but the combined "
-                   "label+picking-slip PDF generator isn't built yet.",
-        )
-
-    # INSTANT and DASHBOARD_MANUAL both end up here: a normal shipping-label
-    # print job. If this tenant has connected their own DHL account, buy a
+    # All print modes queue a shipping-label job here (the integrated mode adds the
+    # picking slip when the label is downloaded). If this tenant has connected their own DHL account, buy a
     # real label from DHL now; otherwise fall back to the placeholder URL,
     # same as before this integration existed - connecting DHL is optional,
     # and everyone who hasn't shouldn't lose the ability to print at all.
-    dhl_account = (
+    connected = (
         db.query(DhlAccount)
         .filter(DhlAccount.tenant_id == current_user.tenant_id, DhlAccount.status == "CONNECTED")
         .first()
     )
+    # A test (sandbox) connection never touches an order: it would send the buyer's
+    # data to DHL's test system and print a label that cannot be shipped.
+    dhl_account = connected if connected and connected.environment == "PRODUCTION" else None
 
     job_id = uuid.uuid4()
-    label_pdf_url = f"https://placeholder.example.com/labels/{order.id}.pdf"
+    label_pdf_url = None
     label_pdf_data = None
+    rotation = 90
+
+    if not dhl_account:
+        # No DHL contract: the only real label is one the seller uploaded for
+        # this order (eBay/Packlink/DHL PDF). Reprints reuse it. Without one
+        # we refuse instead of queueing a fake job that prints nothing.
+        previous = (
+            db.query(PrintJob)
+            .filter(PrintJob.order_id == order.id, PrintJob.label_pdf_data.isnot(None))
+            .order_by(PrintJob.created_at.desc())
+            .first()
+        )
+        if not previous:
+            raise HTTPException(
+                status_code=400,
+                detail="Kein Versandetikett vorhanden: Lade das Etikett-PDF (eBay/Packlink/DHL) "
+                       "für diese Bestellung hoch " + (
+                           "- DHL ist nur im Testmodus verbunden und wird nicht für Bestellungen verwendet."
+                           if connected else "oder verbinde ein DHL-Konto."),
+            )
+        label_pdf_data = previous.label_pdf_data
+        rotation = previous.rotation_degrees
+        label_pdf_url = f"{str(request.base_url).rstrip('/')}/print-jobs/{job_id}/label"
 
     if dhl_account:
         if not order.recipient_street1 or not order.recipient_city or not order.recipient_zip:
@@ -165,7 +175,11 @@ def trigger_print_for_order(
         except DhlShipmentError as exc:
             raise HTTPException(status_code=502, detail=str(exc))
 
-        label_pdf_data = result.label_pdf
+        try:
+            label_pdf_data, rotation = label_paper_service.fit_label(result.label_pdf, tenant.label_paper)
+        except Exception:  # noqa: BLE001 - the label is paid for: print it unfitted rather than lose it
+            log.warning("could not fit the DHL label for job %s", job_id, exc_info=True)
+            label_pdf_data = result.label_pdf
         label_pdf_url = f"{str(request.base_url).rstrip('/')}/print-jobs/{job_id}/label"
         order.tracking_number = result.tracking_number
 
@@ -176,7 +190,7 @@ def trigger_print_for_order(
         order_id=order.id,
         label_pdf_url=label_pdf_url,
         label_pdf_data=label_pdf_data,
-        rotation_degrees=90,
+        rotation_degrees=rotation,
         label_format="4x6",
         status="pending",
     )
@@ -186,6 +200,49 @@ def trigger_print_for_order(
     db.refresh(job)
 
     return {"id": str(job.id), "status": job.status, "order_id": str(order.id)}
+
+
+@router.post("/order/{order_id}/upload-label", status_code=status.HTTP_201_CREATED)
+async def upload_label_for_order(
+    order_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    tracking_number: str | None = Form(None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Attaches a ready-made shipping label PDF to an order and queues it for
+    the print agent. This is the real label path for sellers without their own
+    DHL contract (label bought on eBay, Packlink, DHL website...)."""
+    order = db.query(Order).filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    data = await file.read()
+    if not data.startswith(b"%PDF"):
+        raise HTTPException(status_code=400, detail="Bitte eine PDF-Datei hochladen.")
+    if len(data) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Datei zu groß (max. 5 MB).")
+
+    agent = (
+        db.query(PrintAgent)
+        .filter(PrintAgent.tenant_id == current_user.tenant_id, PrintAgent.status != "disabled")
+        .order_by(PrintAgent.last_seen_at.desc().nullslast())
+        .first()
+    )
+    if not agent:
+        raise HTTPException(status_code=400, detail="No active print agent found for this account")
+
+    job_id = uuid.uuid4()
+    db.add(PrintJob(
+        id=job_id, tenant_id=current_user.tenant_id, print_agent_id=agent.id, order_id=order.id,
+        label_pdf_url=f"{str(request.base_url).rstrip('/')}/print-jobs/{job_id}/label",
+        label_pdf_data=data, rotation_degrees=90, label_format="4x6", status="pending",
+    ))
+    if tracking_number and tracking_number.strip():
+        order.tracking_number = tracking_number.strip()
+    order.status = "ready_to_print"
+    db.commit()
+    return {"id": str(job_id), "status": "pending", "order_id": str(order.id)}
 
 
 @router.get("/{job_id}/label")
@@ -202,13 +259,25 @@ def get_print_job_label(job_id: str, db: Session = Depends(get_db)):
     job = db.query(PrintJob).filter(PrintJob.id == job_id).first()
     if not job or not job.label_pdf_data:
         raise HTTPException(status_code=404, detail="Label not found")
-    return Response(content=job.label_pdf_data, media_type="application/pdf")
+    content = job.label_pdf_data
+    # Composed on download, so the stored label stays untouched and a reprint never gets two slips.
+    tenant = db.get(Tenant, job.tenant_id)
+    if tenant and tenant.print_mode == "INTEGRATED" and job.order_id:
+        order = (db.query(Order).options(joinedload(Order.items).joinedload(OrderItem.product))
+                 .filter(Order.id == job.order_id).first())
+        if order:
+            try:
+                content = picking_slip_service.combine(content, order)
+            except Exception:  # noqa: BLE001 - the label alone is better than no label
+                log.warning("picking slip failed for job %s", job.id, exc_info=True)
+    return Response(content=content, media_type="application/pdf")
 
 
 @router.patch("/{job_id}/status")
 def update_job_status(
     job_id: str,
     payload: PrintJobStatusUpdate,
+    background: BackgroundTasks,
     agent: PrintAgent = Depends(get_print_agent_from_api_key),
     db: Session = Depends(get_db),
 ):
@@ -222,6 +291,14 @@ def update_job_status(
 
     job.status = payload.status
     job.error_message = payload.error_message
+    if payload.status == "printed" and job.order_id:
+        # Printed orders leave the "not printed" list. Shipped, cancelled and similar ones stay as they are.
+        order = db.get(Order, job.order_id)
+        if order and order.status in ("new", "ready_to_print"):
+            order.status = "printed"
     db.commit()
+    if payload.status == "printed" and job.order_id:
+        # After the answer: reporting to eBay can take seconds, and the print program waits only a few.
+        background.add_task(stamp_ship_service.ship_printed_order, job.order_id)
 
     return {"id": str(job.id), "status": job.status}

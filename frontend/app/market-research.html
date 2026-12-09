@@ -3,49 +3,57 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23E11D48'/%3E%3Cpath d='M9 21V11h6a4 4 0 0 1 0 8h-3' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
-    <title>Marktrecherche — ShipSync</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+    <title>Marktrecherche — NettoDesk</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
     <script src="trial-guard.js"></script>
+    <script src="layout.js"></script>
     <script src="../site-logo.js"></script>
-    <script src="../translations.js"></script>
+    <script src="../translations.js?v=145"></script>
     <script src="../i18n.js"></script>
+    <script src="../list-numbers.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-900">
     <div class="flex min-h-screen">
     <aside class="hidden md:flex md:flex-col md:w-60 bg-white border-r border-slate-200 flex-shrink-0">
         <a href="dashboard.html" class="flex items-center gap-2 p-5 border-b border-slate-100">
-            <svg class="brand-logo" width="28" height="28" viewBox="0 0 32 32" fill="none">
-                <rect width="32" height="32" rx="9" fill="#E11D48"/>
-                <path d="M9 21V11h6a4 4 0 0 1 0 8h-3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
+            <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:28px;width:auto" />
         </a>
         <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
-                <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                     <span data-i18n="nav.dashboard">Dashboard</span>
                 </a>
-                <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
                     <span data-i18n="nav.products">Produkte</span>
                 </a>
-                <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>
                     <span data-i18n="nav.orders">Bestellungen</span>
                 </a>
-                <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
                     <span data-i18n="nav.expenses">Ausgaben</span>
                 </a>
-                <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-red-50 text-red-600">
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
+                <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                     <span data-i18n="nav.marketResearch">Marktrecherche</span>
                 </a>
-                <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                    <span data-i18n="nav.labelPrint">Etikett drucken</span>
+                </a>
+                <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                     <span data-i18n="nav.printAgents">Print-Agents</span>
                 </a>
-                <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     <span data-i18n="nav.settings">Einstellungen</span>
                 </a>
@@ -71,10 +79,7 @@
     <div class="flex-1 min-w-0">
         <header class="md:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
             <a href="dashboard.html" class="flex items-center gap-2">
-                <svg class="brand-logo" width="24" height="24" viewBox="0 0 32 32" fill="none">
-                    <rect width="32" height="32" rx="9" fill="#E11D48"/>
-                    <path d="M9 21V11h6a4 4 0 0 1 0 8h-3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
+                <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:24px;width:auto" />
             </a>
             <div class="flex items-center gap-3">
                 <div class="flex items-center gap-1 text-xs font-semibold">
@@ -105,9 +110,17 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
                 <span data-i18n="nav.expenses">Ausgaben</span>
             </a>
-            <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-red-50 text-red-600">
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
+            <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                 <span data-i18n="nav.marketResearch">Marktrecherche</span>
+            </a>
+            <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                <span data-i18n="nav.labelPrint">Etikett drucken</span>
             </a>
             <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
@@ -140,18 +153,65 @@
             </p>
         </div>
 
-        <form onsubmit="handleSearch(event)" class="flex gap-3">
-            <input type="text" id="query-input" required data-i18n-placeholder="market.searchPlaceholder" placeholder="z.B. USB-C Kabel, Handyhülle iPhone 15..."
-                   class="flex-1 px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
-            <button type="submit" id="search-btn"
-                    class="bg-red-600 hover:bg-red-700 text-white font-semibold px-6 rounded-lg transition">
-                <span data-i18n="market.searchButton">Suchen</span>
-            </button>
+        <form onsubmit="handleSearch(event)" class="space-y-3">
+            <div class="flex flex-wrap gap-3">
+                <input type="hidden" id="mode-select" value="product">
+                <input type="hidden" id="site-select" value="ebay">
+                <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden" role="group">
+                    <button type="button" data-toggle="mode" data-value="product" onclick="setToggle('mode', 'product')" class="px-4 py-2.5 text-sm font-semibold" data-i18n="market.modeProduct">Produkt suchen</button>
+                    <button type="button" data-toggle="mode" data-value="seller" onclick="setToggle('mode', 'seller')" class="px-4 py-2.5 text-sm font-semibold border-s border-slate-300" data-i18n="market.modeSeller">Verkäufer suchen</button>
+                </div>
+                <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden" role="group">
+                    <button type="button" data-toggle="site" data-value="ebay" onclick="setToggle('site', 'ebay')" class="px-4 py-2.5 text-sm font-semibold">eBay</button>
+                    <button type="button" data-toggle="site" data-value="amazon" onclick="setToggle('site', 'amazon')" class="px-4 py-2.5 text-sm font-semibold border-s border-slate-300">Amazon</button>
+                </div>
+            </div>
+            <div class="flex gap-3">
+                <input type="text" id="query-input" required data-i18n-placeholder="market.searchPlaceholder" placeholder="z.B. USB-C Kabel, Handyhülle iPhone 15..."
+                       class="flex-1 px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                <button type="submit" id="search-btn"
+                        class="bg-brand hover:bg-brand-hover text-ink font-semibold px-6 rounded-lg transition">
+                    <span data-i18n="market.searchButton">Suchen</span>
+                </button>
+            </div>
+            <p id="amazon-note" class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2" data-i18n="market.amazonNote">
+                Amazon bietet keine offizielle Suche nach Verkäufern und keine Verkaufszahlen. Die Suche öffnet Amazon.de in einem neuen Tab.
+            </p>
         </form>
+
+        <div id="filter-bar" class="hidden flex flex-wrap items-end gap-3 bg-white border border-slate-200 rounded-xl p-3">
+            <label class="text-xs text-slate-500">
+                <span data-i18n="market.filterDate">Eingestellt</span>
+                <select id="date-select" onchange="onDateChange()" class="block mt-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900">
+                    <option value="" data-i18n="market.dateAny">Beliebig</option>
+                    <option value="1" data-i18n="market.date1">Vor 1 Tag</option>
+                    <option value="2" data-i18n="market.date2">Vor 2 Tagen</option>
+                    <option value="7" data-i18n="market.date7">Vor 1 Woche</option>
+                    <option value="30" data-i18n="market.date30">Vor 1 Monat</option>
+                    <option value="365" data-i18n="market.date365">Vor 1 Jahr</option>
+                    <option value="custom" data-i18n="market.dateCustom">Ab Datum…</option>
+                </select>
+            </label>
+            <input type="date" id="date-custom" onchange="onDateChange()" class="hidden px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm">
+            <label class="text-xs text-slate-500">
+                <span data-i18n="market.filterMinSold">Min. verkauft</span>
+                <input type="number" id="min-sold" min="0" value="" placeholder="0" oninput="applyClientFilters()" class="block mt-1 w-24 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900">
+            </label>
+            <label class="text-xs text-slate-500">
+                <span data-i18n="market.sortBy">Sortieren</span>
+                <select id="sort-select" onchange="applyClientFilters()" class="block mt-1 px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm text-slate-900">
+                    <option value="" data-i18n="market.sortDefault">Standard</option>
+                    <option value="sold" data-i18n="market.sortSold">Meiste Verkäufe</option>
+                    <option value="newest" data-i18n="market.sortNewest">Neueste zuerst</option>
+                    <option value="price_asc" data-i18n="market.sortPriceAsc">Preis aufsteigend</option>
+                    <option value="price_desc" data-i18n="market.sortPriceDesc">Preis absteigend</option>
+                </select>
+            </label>
+        </div>
 
         <p class="text-slate-400 text-xs" data-i18n="market.hint">
             Hinweis: "Verkauft (geschätzt)" ist eine von eBay berechnete Schätzung, keine exakte Zahl,
-            und wird nur für die ersten 15 Ergebnisse geladen (deshalb dauert eine Suche einige Sekunden).
+            und wird zunächst nur für die ersten 15 Ergebnisse geladen. Bei Filter "Min. verkauft" oder Sortierung "Meiste Verkäufe" werden alle Ergebnisse geladen (dauert etwas länger).
         </p>
 
         <div id="loading-state" class="hidden text-center text-slate-500 py-12" data-i18n="market.searching">Suche läuft...</div>
@@ -168,7 +228,26 @@
             </button>
         </div>
 
-        <div id="results-grid" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        <p id="results-title" class="hidden text-sm font-semibold text-slate-700"></p>
+        <div id="results-grid" class="hidden bg-white border border-slate-200 rounded-xl overflow-x-auto">
+            <table data-numbered="table" class="w-full text-sm">
+                <thead class="bg-slate-50 text-slate-500 text-xs uppercase">
+                    <tr>
+                        <th class="px-2 py-2"></th>
+                        <th class="px-2 py-2 text-start" data-i18n="market.colTitle">Artikel</th>
+                        <th class="px-2 py-2 text-end cursor-pointer hover:text-brand-deep" onclick="sortBy('price')"><span data-i18n="market.colPrice">Preis</span> ⇅</th>
+                        <th class="px-2 py-2 text-end cursor-pointer hover:text-brand-deep" onclick="sortBy('sold')"><span data-i18n="market.colSold">Verkauft</span> ⇅</th>
+                        <th class="px-2 py-2 text-end" data-i18n="market.colAvailable">Verfügbar</th>
+                        <th class="px-2 py-2 text-end cursor-pointer hover:text-brand-deep" onclick="sortBy('newest')"><span data-i18n="market.colListed">Eingestellt</span> ⇅</th>
+                        <th class="px-2 py-2 text-start" data-i18n="market.colSeller">Verkäufer</th>
+                    </tr>
+                </thead>
+                <tbody id="results-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+        </div>
+        <div id="more-row" class="hidden text-center">
+            <button onclick="loadMore()" id="more-btn" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold py-2 px-6 rounded-lg transition" data-i18n="market.loadMore">Mehr laden</button>
+        </div>
 
         <!-- Tracked searches -->
         <div class="pt-4 border-t border-slate-200">
@@ -179,14 +258,14 @@
                 an dem du "Verfolgen" gedrückt hast - keine rückwirkenden Daten möglich.
             </p>
             <div id="tracked-empty" class="hidden text-slate-500 text-sm" data-i18n="market.trackedEmpty">Noch keine Suchbegriffe werden verfolgt.</div>
-            <div id="tracked-list" class="space-y-3"></div>
+            <div id="tracked-list" data-numbered="list" class="space-y-3"></div>
         </div>
     </main>
     </div>
     </div>
 
     <script>
-        const API_URL = "https://express-print-saas.onrender.com";
+        const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
         const token = localStorage.getItem("access_token");
 
         if (!token) {
@@ -231,7 +310,7 @@
 
                 const desktopLogout = document.querySelector('aside button[onclick="logout()"]');
                 const mobileLogout = document.querySelector('#mobile-menu button[onclick="logout()"]');
-                if (desktopLogout) desktopLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
+                if (desktopLogout) desktopLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
                 if (mobileLogout) mobileLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
             } catch (err) {
                 // Non-critical - sidebar profile info and the admin link just don't show.
@@ -251,12 +330,31 @@
             setTimeout(() => banner.classList.add("hidden"), 5000);
         }
 
+        // Day.Month.Year (e.g. 12.09.2023), always left-to-right so right-to-left
+        // pages cannot scramble the digits.
+        function fmtDate(iso) {
+            const d = new Date(iso);
+            if (isNaN(d)) return "—";
+            const p2 = n => String(n).padStart(2, "0");
+            return `${p2(d.getUTCDate())}.${p2(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+        }
+
+        // t() with a German fallback, so a cached older translations.js never shows a raw key.
+        function tx(key, fallback) {
+            const v = t(key);
+            return v === key ? fallback : v;
+        }
+
         function money(value, currency) {
             if (value === null || value === undefined) return "—";
             return `${Number(value).toFixed(2)} ${currency || "EUR"}`;
         }
 
         function renderResults(items) {
+            const emptyText = document.querySelector("#empty-state p");
+            if (emptyText) emptyText.textContent = (document.getElementById("mode-select").value === "seller" && !createdAfterValue())
+                ? tx("market.sellerNotFound", "Keine aktiven Angebote für diesen Verkäufernamen. Bitte den genauen eBay-Nutzernamen eingeben.")
+                : t("market.emptyResults");
             const grid = document.getElementById("results-grid");
             const emptyState = document.getElementById("empty-state");
 
@@ -268,37 +366,170 @@
             emptyState.classList.add("hidden");
             grid.classList.remove("hidden");
 
-            grid.innerHTML = items.map(item => `
-                <a href="${item.item_web_url || '#'}" target="_blank" rel="noopener"
-                   class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden hover:border-red-300 transition flex flex-col">
-                    <div class="aspect-square bg-slate-100 flex items-center justify-center overflow-hidden">
+            document.getElementById("results-body").innerHTML = items.map(item => `
+                <tr class="hover:bg-slate-50">
+                    <td class="px-2 py-2 w-14">
                         ${item.image_url
-                            ? `<img src="${item.image_url}" class="w-full h-full object-cover" onerror="this.style.display='none'">`
-                            : `<span class="text-slate-300 text-xs">${t("market.noImage")}</span>`}
-                    </div>
-                    <div class="p-4 flex-1 flex flex-col gap-2">
-                        <p class="text-sm font-medium leading-snug line-clamp-2">${item.title || t("market.noTitle")}</p>
-                        <p class="text-lg font-bold text-red-600">${money(item.price, item.currency)}</p>
-                        <div class="text-xs text-slate-500 space-y-1 mt-auto pt-2 border-t border-slate-100">
-                            <p>${t("market.seller")} <span class="font-medium text-slate-700">${item.seller_username || "—"}</span>
-                               ${item.seller_feedback_percentage ? `<span class="text-emerald-600">(${item.seller_feedback_percentage}% / ${item.seller_feedback_score ?? "—"})</span>` : ""}
-                            </p>
-                            <p>${t("market.estimatedSold")} <span class="font-semibold ${item.estimated_sold_quantity ? "text-emerald-600" : "text-slate-400"}">${item.estimated_sold_quantity ?? "—"}</span></p>
-                            <p>${t("market.estimatedAvailable")} <span class="font-medium text-slate-700">${item.estimated_available_quantity ?? "—"}</span></p>
-                        </div>
-                    </div>
-                </a>
+                            ? `<img src="${item.image_url}" class="w-12 h-12 object-cover rounded" loading="lazy" onerror="this.style.display='none'">`
+                            : ""}
+                    </td>
+                    <td class="px-2 py-2 min-w-[16rem]">
+                        <a href="${item.item_web_url || '#'}" target="_blank" rel="noopener" class="font-medium text-slate-900 hover:text-brand-deep line-clamp-2">${item.title || t("market.noTitle")}</a>
+                    </td>
+                    <td class="px-2 py-2 text-end whitespace-nowrap font-bold text-brand-deep"><bdi dir="ltr">${money(item.price, item.currency)}</bdi></td>
+                    <td class="px-2 py-2 text-end whitespace-nowrap font-semibold ${item.estimated_sold_quantity ? "text-emerald-600" : "text-slate-400"}"><bdi dir="ltr">${item.estimated_sold_quantity ?? "—"}</bdi></td>
+                    <td class="px-2 py-2 text-end whitespace-nowrap text-slate-700"><bdi dir="ltr">${item.estimated_available_quantity ?? ""}</bdi></td>
+                    <td class="px-2 py-2 text-end whitespace-nowrap text-slate-700"><bdi dir="ltr">${item.item_creation_date ? fmtDate(item.item_creation_date) : ""}</bdi></td>
+                    <td class="px-2 py-2 whitespace-nowrap text-slate-700">
+                        ${item.seller_username || "—"}
+                        ${item.seller_feedback_percentage ? `<span class="block text-xs text-emerald-600"><bdi dir="ltr">${item.seller_feedback_percentage}% / ${item.seller_feedback_score ?? "—"}</bdi></span>` : ""}
+                    </td>
+                </tr>
             `).join("");
+        }
+
+        function setToggle(kind, value) {
+            document.getElementById(kind + "-select").value = value;
+            document.querySelectorAll(`[data-toggle="${kind}"]`).forEach(b => {
+                const on = b.dataset.value === value;
+                b.classList.toggle("bg-brand", on);
+                b.classList.toggle("text-ink", on);
+                b.classList.toggle("bg-white", !on);
+                b.classList.toggle("text-slate-600", !on);
+            });
+            onModeChange();
+        }
+
+        function sortBy(kind) {
+            const sel = document.getElementById("sort-select");
+            if (kind === "price") sel.value = sel.value === "price_asc" ? "price_desc" : "price_asc";
+            else sel.value = kind;
+            applyClientFilters();
         }
 
         let currentQuery = "";
         let lastResults = null;
+        let enrichAll = false;
+        let rawOffset = 0;  // listings eBay returned so far (before our filters)
+        // Each search gets a number; an answer that arrives after a newer search
+        // started (e.g. the date was changed twice quickly) is thrown away, so an
+        // old empty answer can never replace the current results.
+        let searchSeq = 0;
 
-        async function handleSearch(event) {
+        function showSearchError(text) {
+            showBanner(text, true);
+            const emptyText = document.querySelector("#empty-state p");
+            if (emptyText) emptyText.textContent = text;
+            document.getElementById("results-grid").classList.add("hidden");
+            document.getElementById("empty-state").classList.remove("hidden");
+        }
+
+        function onModeChange() {
+            const mode = document.getElementById("mode-select").value;
+            const site = document.getElementById("site-select").value;
+            document.getElementById("query-input").placeholder =
+                mode === "seller" ? "z.B. Verkäufername (eBay-Nutzername)" : t("market.searchPlaceholder");
+            document.getElementById("amazon-note").classList.toggle("hidden", site !== "amazon");
+        }
+
+        function createdAfterValue() {
+            const sel = document.getElementById("date-select").value;
+            if (!sel) return null;
+            if (sel === "custom") {
+                const d = document.getElementById("date-custom").value;
+                return d ? new Date(d + "T00:00:00").toISOString() : null;
+            }
+            return new Date(Date.now() - Number(sel) * 86400000).toISOString();
+        }
+
+        function onDateChange() {
+            const custom = document.getElementById("date-select").value === "custom";
+            document.getElementById("date-custom").classList.toggle("hidden", !custom);
+            if (custom && !document.getElementById("date-custom").value) return;
+            // Search what is in the box now (it may have been edited since the last search).
+            const typed = document.getElementById("query-input").value.trim();
+            if (typed) currentQuery = typed;
+            if (!currentQuery) return;
+            runSearch();
+        }
+
+        function applyClientFilters() {
+            if (!lastResults) return;
+            const minSold = Number(document.getElementById("min-sold").value) || 0;
+            const sort = document.getElementById("sort-select").value;
+            if ((minSold > 0 || sort === "sold") && !enrichAll) {
+                // Sales numbers are only loaded for the first 15 results by default;
+                // sorting/filtering by sales needs them for every result.
+                enrichAll = true;
+                runSearch();
+                return;
+            }
+            let items = lastResults.filter(i => (i.estimated_sold_quantity || 0) >= minSold);
+            if (sort === "sold") items = [...items].sort((a, b) => (b.estimated_sold_quantity || 0) - (a.estimated_sold_quantity || 0));
+            if (sort === "price_asc") items = [...items].sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
+            if (sort === "price_desc") items = [...items].sort((a, b) => Number(b.price || 0) - Number(a.price || 0));
+            if (sort === "newest") items = [...items].sort((a, b) => (b.item_creation_date || "").localeCompare(a.item_creation_date || ""));
+            renderResults(items);
+        }
+
+        function handleSearch(event) {
             event.preventDefault();
             const query = document.getElementById("query-input").value.trim();
             if (!query) return;
+            if (document.getElementById("site-select").value === "amazon") {
+                window.open("https://www.amazon.de/s?k=" + encodeURIComponent(query), "_blank", "noopener");
+                return;
+            }
             currentQuery = query;
+            enrichAll = false;
+            runSearch();
+        }
+
+        async function loadMore() {
+            const btn = document.getElementById("more-btn");
+            btn.disabled = true;
+            const seq = searchSeq;
+            try {
+                const url = buildSearchUrl(rawOffset);
+                const response = await fetch(url, { headers: authHeaders() });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json();
+                if (seq !== searchSeq) return;  // a newer search replaced these results
+                if (!response.ok) { showBanner(data.detail || t("market.searchFailed"), true); return; }
+                const shown = new Set(lastResults.map(i => i.item_web_url));
+                lastResults = lastResults.concat(data.filter(i => !shown.has(i.item_web_url)));
+                updatePaging(response);
+                applyClientFilters();
+            } catch (err) {
+                showBanner(t("market.serverErrorRetry"), true);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function updatePaging(response) {
+            const raw = Number(response.headers.get("X-Raw-Count")) || 0;
+            const windowSize = Number(response.headers.get("X-Window")) || 50;
+            rawOffset += raw;
+            document.getElementById("more-row").classList.toggle("hidden", raw < windowSize);
+        }
+
+        function buildSearchUrl(offset) {
+            const mode = document.getElementById("mode-select").value;
+            const url = new URL(`${API_URL}/market-research/search`);
+            url.searchParams.set(mode === "seller" ? "seller" : "q", currentQuery);
+            url.searchParams.set("limit", "50");
+            if (offset) url.searchParams.set("offset", String(offset));
+            const after = createdAfterValue();
+            if (after) url.searchParams.set("created_after", after);
+            if (enrichAll) url.searchParams.set("enrich", "all");
+            return url;
+        }
+
+        async function runSearch() {
+            const seq = ++searchSeq;
+            const query = currentQuery;
+            const mode = document.getElementById("mode-select").value;
 
             const btn = document.getElementById("search-btn");
             const btnLabel = btn.querySelector("span");
@@ -314,35 +545,49 @@
             emptyState.classList.add("hidden");
             grid.classList.add("hidden");
             trackRow.classList.add("hidden");
+            document.getElementById("more-row").classList.add("hidden");
+            document.getElementById("results-title").classList.add("hidden");
 
             try {
-                const url = new URL(`${API_URL}/market-research/search`);
-                url.searchParams.set("q", query);
-                url.searchParams.set("limit", "30");
+                const url = buildSearchUrl(0);
 
                 const response = await fetch(url, { headers: authHeaders() });
                 if (response.status === 401) { logout(); return; }
 
                 const data = await response.json();
+                if (seq !== searchSeq) return;  // a newer search is running; its answer counts
 
                 if (!response.ok) {
-                    showBanner(data.detail || t("market.searchFailed"), true);
+                    showSearchError(data.detail || t("market.searchFailed"));
                     return;
                 }
 
                 lastResults = data;
-                renderResults(data);
-                trackRow.classList.remove("hidden");
+                rawOffset = 0;
+                updatePaging(response);
+                // Unknown seller: eBay ignored the filter, so more pages would also be empty.
+                if (mode === "seller" && data.length === 0 && !createdAfterValue()) {
+                    document.getElementById("more-row").classList.add("hidden");
+                }
+                const title = document.getElementById("results-title");
+                title.textContent = (mode === "seller"
+                    ? tx("market.resultsSeller", "Angebote des Verkäufers:")
+                    : tx("market.resultsProduct", "Angebote mit dem Suchbegriff:")) + " " + query;
+                title.classList.remove("hidden");
+                document.getElementById("filter-bar").classList.remove("hidden");
+                applyClientFilters();
+                if (mode === "product") trackRow.classList.remove("hidden");
             } catch (err) {
-                showBanner(t("market.serverErrorRetry"), true);
+                if (seq === searchSeq) showSearchError(t("market.serverErrorRetry"));
             } finally {
+                if (seq !== searchSeq) return;  // the newer search resets the button itself
                 btn.disabled = false;
                 btnLabel.setAttribute("data-i18n", "market.searchButton");
                 btnLabel.innerText = t("market.searchButton");
                 loading.classList.add("hidden");
             }
         }
-        document.addEventListener("langchange", () => { if (lastResults) renderResults(lastResults); });
+        document.addEventListener("langchange", () => { if (lastResults) applyClientFilters(); });
 
         async function trackCurrentQuery() {
             if (!currentQuery) return;
@@ -396,7 +641,7 @@
                 }
 
                 panel.innerHTML = `
-                    <table class="w-full text-xs">
+                    <table data-numbered="table" class="w-full text-xs">
                         <thead>
                             <tr class="text-left text-slate-400 border-b border-slate-100">
                                 <th class="py-2">${t("market.colDate")}</th>
@@ -478,6 +723,8 @@
 
         loadTrackedSearches();
         document.addEventListener("langchange", () => { if (lastTracked) renderTrackedList(lastTracked); });
+        setToggle("mode", "product");
+        setToggle("site", "ebay");
     </script>
 </body>
 </html>

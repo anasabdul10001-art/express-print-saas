@@ -3,49 +3,58 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23E11D48'/%3E%3Cpath d='M9 21V11h6a4 4 0 0 1 0 8h-3' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
-    <title>Ausgaben — ShipSync</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+    <title>Ausgaben — NettoDesk</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
     <script src="trial-guard.js"></script>
+    <script src="layout.js"></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
     <script src="../i18n.js"></script>
+    <script src="../list-numbers.js"></script>
+    <script src="../file-input.js" defer></script>
 </head>
 <body class="bg-slate-50 text-slate-900">
     <div class="flex min-h-screen">
     <aside class="hidden md:flex md:flex-col md:w-60 bg-white border-r border-slate-200 flex-shrink-0">
         <a href="dashboard.html" class="flex items-center gap-2 p-5 border-b border-slate-100">
-            <svg class="brand-logo" width="28" height="28" viewBox="0 0 32 32" fill="none">
-                <rect width="32" height="32" rx="9" fill="#E11D48"/>
-                <path d="M9 21V11h6a4 4 0 0 1 0 8h-3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
+            <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:28px;width:auto" />
         </a>
         <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
-                <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                     <span data-i18n="nav.dashboard">Dashboard</span>
                 </a>
-                <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
                     <span data-i18n="nav.products">Produkte</span>
                 </a>
-                <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>
                     <span data-i18n="nav.orders">Bestellungen</span>
                 </a>
-                <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-red-50 text-red-600">
+                <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
                     <span data-i18n="nav.expenses">Ausgaben</span>
                 </a>
-                <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
+                <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                     <span data-i18n="nav.marketResearch">Marktrecherche</span>
                 </a>
-                <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                    <span data-i18n="nav.labelPrint">Etikett drucken</span>
+                </a>
+                <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                     <span data-i18n="nav.printAgents">Print-Agents</span>
                 </a>
-                <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     <span data-i18n="nav.settings">Einstellungen</span>
                 </a>
@@ -71,10 +80,7 @@
     <div class="flex-1 min-w-0">
         <header class="md:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
             <a href="dashboard.html" class="flex items-center gap-2">
-                <svg class="brand-logo" width="24" height="24" viewBox="0 0 32 32" fill="none">
-                    <rect width="32" height="32" rx="9" fill="#E11D48"/>
-                    <path d="M9 21V11h6a4 4 0 0 1 0 8h-3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
+                <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:24px;width:auto" />
             </a>
             <div class="flex items-center gap-3">
                 <div class="flex items-center gap-1 text-xs font-semibold">
@@ -101,13 +107,21 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>
                 <span data-i18n="nav.orders">Bestellungen</span>
             </a>
-            <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-red-50 text-red-600">
+            <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
                 <span data-i18n="nav.expenses">Ausgaben</span>
             </a>
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
             <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                 <span data-i18n="nav.marketResearch">Marktrecherche</span>
+            </a>
+            <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                <span data-i18n="nav.labelPrint">Etikett drucken</span>
             </a>
             <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
@@ -137,15 +151,15 @@
         <!-- Net profit summary -->
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-500 text-sm" data-i18n="expenses.grossProfitMonth">Bruttogewinn (Monat)</p>
+                <p class="text-slate-500 text-sm" data-i18n="expenses.grossProfitMonth">Verkaufsmarge (Monat, nur Kontrolle)</p>
                 <p id="gross-profit" class="text-xl font-bold text-emerald-600">—</p>
             </div>
             <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
                 <p class="text-slate-500 text-sm" data-i18n="expenses.expensesMonth">Ausgaben (Monat)</p>
                 <p id="total-expenses" class="text-xl font-bold text-red-600">—</p>
             </div>
-            <div class="bg-white border-2 border-red-500 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-500 text-sm" data-i18n="expenses.netProfitMonth">Nettogewinn (Monat)</p>
+            <div class="bg-white border-2 border-brand p-4 rounded-xl shadow-sm">
+                <p class="text-slate-500 text-sm" data-i18n="expenses.netProfitMonth">Gewinn (Monat, EÜR)</p>
                 <p id="net-profit" class="text-xl font-bold text-slate-900">—</p>
             </div>
         </div>
@@ -154,27 +168,51 @@
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
             <h3 id="form-title" class="text-lg font-bold" data-i18n="expenses.formTitleNew">Neue Ausgabe</h3>
             <input type="hidden" id="expense-id">
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div class="sm:col-span-1">
                     <label class="block text-sm mb-1" data-i18n="expenses.description">Beschreibung *</label>
                     <input type="text" id="field-description" data-i18n-placeholder="expenses.descriptionPlaceholder" placeholder="z.B. Versandetiketten"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
                 <div>
                     <label class="block text-sm mb-1" data-i18n="expenses.amount">Betrag (€) *</label>
                     <input type="number" step="0.01" min="0.01" id="field-amount"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
                 <div>
-                    <label class="block text-sm mb-1" data-i18n="expenses.date">Datum *</label>
-                    <input type="date" id="field-date"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                    <label class="block text-sm mb-1">Kategorie</label>
+                    <select id="field-category"
+                            class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                        <option>Sonstiges</option>
+                        <option>Versand &amp; Porto</option>
+                        <option>Verpackung</option>
+                        <option>Strom</option>
+                        <option>Internet &amp; Telefon</option>
+                        <option>Software &amp; Abos</option>
+                        <option>Büro &amp; Material</option>
+                        <option>Gebühren &amp; Beiträge</option>
+                        <option>Werbung</option>
+                        <option>Fahrtkosten</option>
+                    </select>
                 </div>
+                <div>
+                    <label class="block text-sm mb-1">Bezahlt am *</label>
+                    <input type="date" id="field-date"
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <label class="block text-sm">Empfänger / Lieferant
+                    <input type="text" id="field-supplier" maxlength="255" class="mt-1 w-full p-2 rounded bg-white border border-slate-300 text-slate-900"></label>
+                <label class="block text-sm">Belegnummer
+                    <input type="text" id="field-invoice-number" maxlength="100" class="mt-1 w-full p-2 rounded bg-white border border-slate-300 text-slate-900"></label>
+                <label class="block text-sm">Beleg (PDF, JPG, PNG, max. 8 MB)
+                    <input type="file" id="field-receipt" accept=".pdf,.jpg,.jpeg,.png" class="mt-1 w-full text-sm"></label>
             </div>
             <div id="form-error" class="hidden bg-red-50 text-red-700 border border-red-200 p-2 rounded-lg text-sm"></div>
             <div class="flex gap-3">
                 <button id="save-btn" onclick="saveExpense()"
-                        class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded transition">
+                        class="bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition">
                     <span data-i18n="expenses.addButton">Ausgabe hinzufügen</span>
                 </button>
                 <button id="cancel-edit-btn" onclick="resetForm()"
@@ -191,12 +229,14 @@
 
         <!-- Expenses table -->
         <div id="table-wrap" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
-            <table class="w-full text-sm">
+            <table data-numbered="table" class="w-full text-sm">
                 <thead>
                     <tr class="text-left text-slate-500 border-b border-slate-200">
                         <th class="p-3" data-i18n="expenses.colDate">Datum</th>
                         <th class="p-3" data-i18n="expenses.colDescription">Beschreibung</th>
+                        <th class="p-3">Kategorie</th>
                         <th class="p-3" data-i18n="expenses.colAmount">Betrag</th>
+                        <th class="p-3">Beleg</th>
                         <th class="p-3" data-i18n="expenses.colActions">Aktionen</th>
                     </tr>
                 </thead>
@@ -208,7 +248,7 @@
     </div>
 
     <script>
-        const API_URL = "https://express-print-saas.onrender.com";
+        const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
         const token = localStorage.getItem("access_token");
 
         if (!token) {
@@ -255,7 +295,7 @@
 
                 const desktopLogout = document.querySelector('aside button[onclick="logout()"]');
                 const mobileLogout = document.querySelector('#mobile-menu button[onclick="logout()"]');
-                if (desktopLogout) desktopLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
+                if (desktopLogout) desktopLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
                 if (mobileLogout) mobileLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
             } catch (err) {
                 // Non-critical - sidebar profile info and the admin link just don't show.
@@ -275,6 +315,9 @@
             setTimeout(() => banner.classList.add("hidden"), 4000);
         }
 
+        let EXPENSES = {};
+        const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
         function euro(value) {
             return value === null || value === undefined ? "—" : `${Number(value).toFixed(2)} €`;
         }
@@ -291,6 +334,8 @@
             document.getElementById("field-description").value = "";
             document.getElementById("field-amount").value = "";
             document.getElementById("field-date").value = todayIso();
+            document.getElementById("field-category").value = "Sonstiges";
+            ["field-supplier", "field-invoice-number", "field-receipt"].forEach(f => document.getElementById(f).value = "");
             document.getElementById("form-title").setAttribute("data-i18n", "expenses.formTitleNew");
             document.getElementById("form-title").innerText = t("expenses.formTitleNew");
             document.getElementById("save-btn").querySelector("span").setAttribute("data-i18n", "expenses.addButton");
@@ -299,11 +344,16 @@
             document.getElementById("form-error").classList.add("hidden");
         }
 
-        function editExpense(id, description, amount, expenseDate) {
+        function editExpense(id) {
+            const { description, amount, expense_date: expenseDate, category, supplier, invoice_number } = EXPENSES[id];
+            document.getElementById("field-supplier").value = supplier || "";
+            document.getElementById("field-invoice-number").value = invoice_number || "";
+            document.getElementById("field-receipt").value = "";
             document.getElementById("expense-id").value = id;
             document.getElementById("field-description").value = description;
             document.getElementById("field-amount").value = amount;
             document.getElementById("field-date").value = expenseDate;
+            document.getElementById("field-category").value = category || "Sonstiges";
             document.getElementById("form-title").setAttribute("data-i18n", "expenses.formTitleEdit");
             document.getElementById("form-title").innerText = t("expenses.formTitleEdit");
             document.getElementById("save-btn").querySelector("span").setAttribute("data-i18n", "expenses.updateButton");
@@ -315,9 +365,12 @@
 
         async function loadSummary() {
             try {
-                const [ordersResp, expensesResp] = await Promise.all([
+                const now = new Date();
+                const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+                const [ordersResp, expensesResp, euerResp] = await Promise.all([
                     fetch(`${API_URL}/orders/summary`, { headers: authHeaders() }),
                     fetch(`${API_URL}/expenses/summary`, { headers: authHeaders() }),
+                    fetch(`${API_URL}/accounting/euer?start=${iso(new Date(now.getFullYear(), now.getMonth(), 1))}&end=${iso(now)}&group_by=month`, { headers: authHeaders() }),
                 ]);
 
                 if (ordersResp.status === 401 || expensesResp.status === 401) { logout(); return; }
@@ -327,7 +380,8 @@
 
                 const gross = Number(orderData.profit_month || 0);
                 const expenses = Number(expenseData.expenses_month || 0);
-                const net = gross - expenses;
+                if (!euerResp.ok) throw new Error();
+                const net = Number((await euerResp.json()).total.surplus);
 
                 document.getElementById("gross-profit").innerText = euro(gross);
                 document.getElementById("total-expenses").innerText = euro(expenses);
@@ -358,7 +412,16 @@
                 description,
                 amount: Number(amountRaw),
                 expense_date: expenseDate,
+                category: document.getElementById("field-category").value,
+                supplier: document.getElementById("field-supplier").value.trim() || null,
+                invoice_number: document.getElementById("field-invoice-number").value.trim() || null,
             };
+            const receipt = document.getElementById("field-receipt").files[0];
+            if (receipt && receipt.size > 8 * 1024 * 1024) {
+                errorBox.innerText = "Datei zu groß (max. 8 MB).";
+                errorBox.classList.remove("hidden");
+                return;
+            }
 
             try {
                 const response = await fetch(
@@ -380,7 +443,10 @@
                     return;
                 }
 
-                showBanner(id ? t("expenses.updated") : t("expenses.created"), false);
+                let receiptError = null;
+                if (receipt) receiptError = await uploadReceipt(data.id, receipt);
+                if (receiptError) showBanner("Ausgabe gespeichert, aber der Beleg nicht: " + receiptError, true);
+                else showBanner(id ? t("expenses.updated") : t("expenses.created"), false);
                 resetForm();
                 loadExpenses();
                 loadSummary();
@@ -390,8 +456,53 @@
             }
         }
 
-        async function deleteExpense(id, description) {
-            if (!confirm(t("expenses.confirmDelete").replace("{description}", description))) return;
+        // Returns null on success, otherwise the reason as text.
+        async function uploadReceipt(expenseId, file) {
+            try {
+                const form = new FormData();
+                form.append("file", file);
+                const r = await fetch(`${API_URL}/expenses/${expenseId}/receipts`, { method: "POST", headers: authHeaders(), body: form });
+                if (r.ok) return null;
+                const data = await r.json().catch(() => ({}));
+                return typeof data.detail === "string" ? data.detail : `Fehler ${r.status}`;
+            } catch (err) {
+                return "Server nicht erreichbar.";
+            }
+        }
+
+        async function downloadReceipt(expenseId, receiptId) {
+            const r = await fetch(`${API_URL}/expenses/${expenseId}/receipts/${receiptId}`, { headers: authHeaders() });
+            if (!r.ok) { showBanner("Der Beleg konnte nicht geladen werden.", true); return; }
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(await r.blob());
+            a.download = EXPENSES[expenseId].receipts.find(x => x.id === receiptId).file_name;
+            document.body.appendChild(a); a.click(); a.remove();
+            URL.revokeObjectURL(a.href);
+        }
+
+        async function deleteReceipt(expenseId, receiptId) {
+            if (!confirm("Diesen Beleg endgültig löschen?")) return;
+            const r = await fetch(`${API_URL}/expenses/${expenseId}/receipts/${receiptId}`, { method: "DELETE", headers: authHeaders() });
+            if (!r.ok) showBanner("Der Beleg konnte nicht gelöscht werden.", true);
+            loadExpenses();
+        }
+
+        function attachReceipt(expenseId) {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = ".pdf,.jpg,.jpeg,.png";
+            input.onchange = async () => {
+                const error = await uploadReceipt(expenseId, input.files[0]);
+                if (error) showBanner(error, true);
+                loadExpenses();
+            };
+            input.click();
+        }
+
+        async function deleteExpense(id) {
+            const expense = EXPENSES[id];
+            const warning = expense.receipts.length ? "\n\nAchtung: Die hochgeladenen Belege werden mit gelöscht." : "";
+            if (!confirm(t("expenses.confirmDelete").replace("{description}", expense.description) + warning)) return;
 
             try {
                 const response = await fetch(`${API_URL}/expenses/${id}`, {
@@ -424,15 +535,18 @@
             emptyState.classList.add("hidden");
             tableWrap.classList.remove("hidden");
 
+            EXPENSES = Object.fromEntries(expenses.map(e => [e.id, e]));
             tbody.innerHTML = expenses.map(e => `
                 <tr class="border-b border-slate-200">
                     <td class="p-3 text-slate-500">${e.expense_date}</td>
-                    <td class="p-3">${e.description}</td>
+                    <td class="p-3">${esc(e.description)}<div class="text-xs text-slate-400">${esc([e.supplier, e.invoice_number].filter(Boolean).join(" · "))}</div></td>
+                    <td class="p-3 text-slate-500">${esc(e.category || "Sonstiges")}</td>
                     <td class="p-3 text-red-600">${euro(e.amount)}</td>
+                    <td class="p-3 text-xs">${e.receipts.map(x => `<div class="whitespace-nowrap"><button type="button" class="underline text-sky-700" onclick="downloadReceipt('${esc(e.id)}','${esc(x.id)}')">${esc(x.file_name)}</button> <button type="button" class="text-red-600" title="Beleg löschen" onclick="deleteReceipt('${esc(e.id)}','${esc(x.id)}')">×</button></div>`).join("")}<button type="button" class="text-slate-500 underline" onclick="attachReceipt('${esc(e.id)}')">+ Beleg</button></td>
                     <td class="p-3 space-x-2">
-                        <button onclick='editExpense(${JSON.stringify(e.id)}, ${JSON.stringify(e.description)}, ${e.amount}, ${JSON.stringify(e.expense_date)})'
+                        <button onclick="editExpense('${esc(e.id)}')"
                                 class="text-blue-600 hover:text-blue-700 text-xs">${t("expenses.edit")}</button>
-                        <button onclick='deleteExpense(${JSON.stringify(e.id)}, ${JSON.stringify(e.description)})'
+                        <button onclick="deleteExpense('${esc(e.id)}')"
                                 class="text-red-600 hover:text-red-700 text-xs">${t("expenses.delete")}</button>
                     </td>
                 </tr>

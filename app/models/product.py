@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Boolean, Column, DateTime, DECIMAL, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Column, Date, DateTime, DECIMAL, ForeignKey, Integer, String, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 from app.database import Base
@@ -22,6 +22,12 @@ class Product(Base):
     # missing-by-accident.
     purchase_price = Column(DECIMAL(10, 2))  # what we pay to get one unit
     selling_price = Column(DECIMAL(10, 2))   # what the customer pays
+    # Extra per-unit costs. Total unit cost = purchase + supplier shipping + packaging.
+    supplier_shipping_cost = Column(DECIMAL(10, 2))
+    packaging_cost = Column(DECIMAL(10, 2))
+    # eBay final-value-fee percent for this product's category (e.g. 6.5). None = unknown;
+    # the pricing calculator then falls back to the rate observed on past orders, then to its default.
+    ebay_fee_percent = Column(DECIMAL(5, 2))
     # Package physical specs for this product, used to pick the right DHL
     # shipping product and weight/dimensions when creating a shipment label.
     # Null when not set - falls back to the tenant's default package size
@@ -32,5 +38,17 @@ class Product(Base):
     width_cm = Column(Integer)
     height_cm = Column(Integer)
     active = Column(Boolean, nullable=False, default=True)
+    # Goods that are in stock but not offered for sale yet (capital tied up in stock).
+    unlisted = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    acquired_on = Column(Date)  # when the goods were bought, if the seller says so
+    # Set when stock goods were joined with their listing: this row is only kept for the record.
+    merged_into = Column(UUID(as_uuid=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    @property
+    def unit_cost(self):
+        """Purchase price + supplier shipping + packaging; None while the purchase price is unknown."""
+        if self.purchase_price is None:
+            return None
+        return self.purchase_price + (self.supplier_shipping_cost or 0) + (self.packaging_cost or 0)

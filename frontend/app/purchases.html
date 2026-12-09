@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Einkäufe — NettoDesk</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
+    <script src="trial-guard.js"></script>
+    <script src="layout.js"></script>
+    <script src="../list-numbers.js"></script>
+    <script src="../file-input.js" defer></script>
+    <script src="usd-converter.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+<main class="max-w-4xl mx-auto p-4 sm:p-6 space-y-4 text-sm">
+    <div class="flex items-center justify-between">
+        <h1 class="text-2xl font-bold">Einkäufe (Lieferantenrechnungen)</h1>
+        <a href="accounting.html" class="text-slate-500 hover:text-brand-deep">← Buchhaltung</a>
+    </div>
+    <div id="banner" class="hidden p-3 rounded"></div>
+
+    <form id="form" class="bg-white border border-slate-200 rounded-xl p-4 space-y-3" onsubmit="return false">
+        <p class="text-slate-500">Gerechnet und gespeichert wird in Euro. Bei Dollar-Rechnungen gibst du die Beträge in Dollar ein und wählst unten, wie umgerechnet wird. Der Einkaufspreis je Produkt wird zum gewichteten Durchschnitt aus Lagerbestand und neuer Ware. Versand, Zoll und andere Nebenkosten werden gleichmäßig auf alle Stücke verteilt.</p>
+        <div class="border-2 border-sky-300 bg-sky-50 rounded p-3 space-y-2">
+            <label class="block"><b>1. Rechnung hochladen</b> (PDF, JPG, PNG, max. 8 MB). NettoDesk liest sie und füllt das Formular aus; du prüfst nur noch. <input id="file" type="file" accept=".pdf,.jpg,.jpeg,.png" class="mt-1 w-full"></label>
+            <div class="flex flex-wrap items-center gap-3">
+                <button type="button" id="ai-read" class="bg-sky-700 text-white font-semibold px-4 py-2 rounded disabled:opacity-50">Rechnung noch einmal lesen</button>
+                <span id="ai-info" class="text-slate-600" aria-live="polite"></span>
+            </div>
+            <div id="ai-result" class="hidden space-y-2"></div>
+        </div>
+        <div class="border border-slate-200 rounded p-3 space-y-2">
+            <label class="block">Währung der Rechnung <select id="currency" class="ml-2 p-2 border border-slate-300 rounded"><option value="EUR">Euro (€)</option><option value="USD">US-Dollar ($)</option></select></label>
+            <div id="fx-box" class="hidden space-y-2">
+                <label class="flex items-start gap-2"><input type="radio" name="fx-method" value="paid" checked class="mt-1"> <span><b>Mit dem wirklich bezahlten Euro-Betrag</b> (Kontoauszug oder Rechnung). Am genauesten.</span></label>
+                <label id="fx-paid-row" class="block pl-6">Für die ganze Rechnung bezahlt (€) <input id="eur_total" type="number" step="0.01" min="0" class="ml-1 p-2 border border-slate-300 rounded"><span class="block text-slate-500">Alles, was für diese Rechnung abgebucht wurde. Gebühren der Bank oder von PayPal mitrechnen, wenn sie zu den Kosten zählen sollen.</span></label>
+                <label class="flex items-start gap-2"><input type="radio" name="fx-method" value="ecb" class="mt-1"> <span><b>Mit dem Kurs der Europäischen Zentralbank</b> an einem Tag</span></label>
+                <div id="fx-ecb-row" class="hidden pl-6"><label>Kaufdatum (nicht der Tag, an dem die Ware ankommt) <input id="rate_date" type="date" class="ml-1 p-2 border border-slate-300 rounded"></label></div>
+                <p id="fx-info" class="font-semibold text-sky-800" aria-live="polite"></p>
+            </div>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block">Lieferant <input id="supplier" maxlength="255" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Rechnungsnummer <input id="invoice_number" maxlength="100" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Rechnungsdatum <input id="invoice_date" type="date" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Bezahlt am <input id="paid_date" type="date" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Nebenkosten gesamt (<span class="cur">€</span>) <input id="extra_costs" type="number" step="0.01" min="0" value="0" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Gesamtbetrag laut Rechnung (<span class="cur">€</span>, zur Kontrolle) <input id="expected_total" type="number" step="0.01" min="0" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        </div>
+        <div>
+            <div class="font-semibold mb-1">Positionen</div>
+            <p class="text-slate-500 mb-2">Schreib den Namen so, wie er auf der Rechnung steht, und wähle dein Produkt. NettoDesk merkt sich das für diesen Lieferanten, sobald du den Einkauf buchst.</p>
+            <datalist id="known-items"></datalist>
+            <div id="lines" data-numbered="list" class="space-y-2"></div>
+            <button type="button" id="create-missing" class="mt-2 mr-2 border border-sky-400 text-sky-800 rounded px-3 py-1.5 bg-white">Neue Produkte für alle Positionen ohne Produkt anlegen</button>
+            <button type="button" id="add-line" class="mt-2 border border-slate-300 rounded px-3 py-1.5 bg-white">+ Position</button>
+        </div>
+        <fieldset class="border border-slate-200 rounded p-3 space-y-1">
+            <legend class="font-semibold px-1">Ist die Ware schon da?</legend>
+            <label class="flex items-start gap-2"><input type="radio" name="goods" value="transit" checked class="mt-1"> <span><b>Noch unterwegs.</b> Nur die Rechnung wird gespeichert. Lagerbestand, Einkaufspreise und eBay ändern sich erst, wenn du später „Ware ist angekommen“ drückst.</span></label>
+            <label class="flex items-start gap-2"><input type="radio" name="goods" value="here" class="mt-1"> <span><b>Schon angekommen.</b> Einkaufspreise werden jetzt geändert.</span></label>
+        </fieldset>
+        <label id="add-stock-row" class="hidden flex items-start gap-2"><input id="add_to_stock" type="checkbox" checked class="mt-1"> <span>Stückzahlen zum Lagerbestand addieren. <b>Abwählen, wenn die neue Ware schon im Bestand mitgezählt ist</b> (z. B. Menge bereits bei eBay erhöht und importiert).</span></label>
+        <div class="flex flex-wrap gap-2">
+            <button type="button" id="preview" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">Vorschau berechnen</button>
+            <button type="button" id="book" class="hidden bg-brand text-ink font-bold px-4 py-2 rounded">Einkauf buchen</button>
+        </div>
+        <div id="preview-box" class="overflow-x-auto"></div>
+    </form>
+
+    <details class="bg-white border border-slate-200 rounded-xl p-3">
+        <summary class="cursor-pointer font-semibold">Gemerkte Zuordnungen (<span id="saved-count">0</span>)</summary>
+        <ul id="saved" data-numbered="list" class="mt-2"></ul>
+    </details>
+
+    <section id="transit-section" class="hidden space-y-2">
+        <h2 class="text-lg font-bold">Unterwegs (<span id="transit-sum"></span>)</h2>
+        <div id="transit" data-numbered="list" class="space-y-2"></div>
+    </section>
+
+    <h2 class="text-lg font-bold">Gebuchte Einkäufe</h2>
+    <div id="list" data-numbered="list" class="space-y-2"></div>
+</main>
+
+<script>
+const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
+const token = localStorage.getItem("access_token");
+if (!token) window.location.href = "../login.html";
+const AUTH = { "Authorization": `Bearer ${token}` };
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const eur = v => v === null || v === undefined ? "—" : Number(v).toFixed(2).replace(".", ",") + " €";
+let PRODUCTS = [], purchasesById = {}, AI_PROVIDERS = [], AI = null;
+
+function banner(text, isError) {
+    const b = $("banner");
+    b.className = "p-3 rounded " + (isError ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800");
+    b.innerText = text;
+    b.scrollIntoView({ block: "nearest" });
+}
+async function request(path, options = {}) {
+    const r = await fetch(API_URL + path, { ...options, headers: { ...AUTH, ...(options.headers || {}) } });
+    if (r.status === 401) { window.location.href = "../login.html"; throw new Error("login"); }
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : (data.detail || []).map(d => d.msg).join("; ") || "Fehler");
+    return data;
+}
+let SAVED = [];  // remembered links
+const supplierName = () => $("supplier").value.trim();
+const normal = s => String(s || "").normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean).join(" ");
+
+const isUsd = () => $("currency").value === "USD";
+const currencySign = () => isUsd() ? "$" : "€";
+const inTransit = () => document.querySelector('input[name="goods"]:checked').value === "transit";
+function showGoods() { $("add-stock-row").classList.toggle("hidden", inTransit()); }
+const fxMethod = () => document.querySelector('input[name="fx-method"]:checked').value;
+// What the entered amounts mean in euros, shown while typing.
+async function showFx() {
+    $("fx-box").classList.toggle("hidden", !isUsd());
+    document.querySelectorAll(".cur").forEach(el => el.textContent = currencySign());
+    $("fx-paid-row").classList.toggle("hidden", fxMethod() !== "paid");
+    $("fx-ecb-row").classList.toggle("hidden", fxMethod() !== "ecb");
+    if (!$("rate_date").value) $("rate_date").value = UsdConverter.today();
+    $("rate_date").max = UsdConverter.today();
+    const ticket = showFx.ticket = (showFx.ticket || 0) + 1;
+    const info = $("fx-info");
+    if (!isUsd()) { info.textContent = ""; return; }
+    const total = [...document.querySelectorAll(".line .t")].reduce((sum, i) => sum + Number(i.value), 0) + Number($("extra_costs").value);
+    const sumText = total > 0 ? `Rechnung ${UsdConverter.money(total)} $` : "";
+    if (fxMethod() === "paid") {
+        const paid = Number($("eur_total").value);
+        info.textContent = total > 0 && paid > 0 ? `${sumText} = ${UsdConverter.money(paid)} € → 1 € = ${UsdConverter.rate(total / paid)} $` : sumText;
+        return;
+    }
+    try {
+        const found = await UsdConverter.ecbRate(API_URL, AUTH, $("rate_date").value);
+        if (ticket !== showFx.ticket) return;
+        info.textContent = `EZB-Kurs vom ${UsdConverter.day(found.rate_date)}: 1 € = ${UsdConverter.rate(found.usd_per_eur)} $` +
+            (total > 0 ? ` · ${sumText} = ${UsdConverter.money(total / found.usd_per_eur)} €` : "");
+    } catch (e) { if (ticket === showFx.ticket) info.textContent = e.message; }
+}
+function productPicture(url) {
+    return url && /^https?:\/\//i.test(url) ? `<img src="${esc(url)}" alt="" class="w-10 h-10 object-cover rounded border border-slate-200">` : "";
+}
+function showPieces(row) {
+    const quantity = Number(row.querySelector(".q").value), per = Number(row.querySelector(".u").value);
+    row.querySelector(".pieces").textContent = quantity > 0 && per > 1 ? `= ${quantity * per} Stück im Lager` : "";
+}
+// `state` is "memory" (chosen before), "open" (the seller decides) or "" (nothing to say)
+function showHint(row, state, suggestions = []) {
+    const hint = row.querySelector(".hint");
+    const chosen = PRODUCTS.find(p => p.id === row.querySelector(".p").value);
+    const named = row.querySelector(".sn").value.trim() || row.querySelector(".sc").value.trim();
+    let html = chosen ? productPicture(chosen.image_url) : "";
+    if (state === "memory") html += `<span class="text-emerald-700">Von einer früheren Rechnung gemerkt – bitte prüfen.</span>`;
+    if (!chosen && named && state === "open") {
+        html += suggestions.length ? `<span class="text-amber-700">Noch nicht zugeordnet. Vorschläge (bitte genau prüfen: Farbe, Länge, Variante):</span>` : `<span class="text-amber-700">Noch nicht zugeordnet.</span>`;
+        html += suggestions.map(s => `<button type="button" class="pick flex items-center gap-2 border border-slate-300 rounded px-2 py-1 bg-white text-left" data-id="${esc(s.product_id)}">${productPicture(s.image_url)}<span>${esc(s.title)}</span></button>`).join("");
+        html += `<button type="button" class="create underline text-sky-700">Neues Produkt anlegen</button>`;
+    }
+    hint.innerHTML = html;
+    hint.querySelectorAll(".pick").forEach(button => button.onclick = () => {
+        row.querySelector(".p").value = button.dataset.id; row.dataset.auto = ""; showHint(row, ""); dirty();
+    });
+    const create = hint.querySelector(".create");
+    if (create) create.onclick = () => createProduct(row);
+}
+async function createProduct(row) {
+    const title = prompt("Name des neuen Produkts:", row.querySelector(".sn").value.trim());
+    if (!title || !title.trim()) return;
+    const sku = prompt("SKU (eigene Artikelnummer):", row.querySelector(".sc").value.trim() || "NEU-" + Date.now().toString().slice(-6));
+    if (!sku || !sku.trim()) return;
+    try {
+        const product = await request("/products", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sku: sku.trim(), title: title.trim(), stock_quantity: 0, unlisted: true }) });
+        await loadProducts();
+        document.querySelectorAll(".line .p").forEach(select => { const value = select.value; select.innerHTML = productOptions(); select.value = value; });
+        row.querySelector(".p").value = product.id; row.dataset.auto = ""; showHint(row, ""); dirty();
+    } catch (e) { banner(e.message, true); }
+}
+// Looks the invoice item up. A remembered product is filled in; anything else stays the seller's choice.
+async function matchRow(row, aiProduct = null) {
+    const name = row.querySelector(".sn").value.trim(), code = row.querySelector(".sc").value.trim();
+    const ticket = row.ticket = (row.ticket || 0) + 1;
+    if (row.dataset.auto) {  // what the memory filled in belongs to the previous name
+        row.querySelector(".p").value = ""; row.querySelector(".u").value = "1"; row.dataset.auto = ""; showPieces(row); dirty();
+    }
+    if (!name && !code) { showHint(row, ""); return; }
+    try {
+        const [found] = await request("/purchases/match", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ supplier: supplierName(), items: [{ name, code }] }) });
+        if (ticket !== row.ticket) return;
+        const select = row.querySelector(".p");
+        if (found.match && !select.value) {
+            select.value = found.match.product_id; row.querySelector(".u").value = found.match.units_per_pack;
+            row.dataset.auto = "1"; showPieces(row); dirty(); showHint(row, "memory"); return;
+        }
+        const suggestions = [...found.suggestions];
+        const guess = PRODUCTS.find(p => p.id === aiProduct);
+        if (guess && !suggestions.some(s => s.product_id === guess.id)) suggestions.unshift({ product_id: guess.id, title: guess.title, image_url: guess.image_url });
+        showHint(row, "open", suggestions);
+    } catch (e) { banner(e.message, true); }
+}
+async function createMissing() {
+    const rows = [...document.querySelectorAll(".line")].filter(r => !r.querySelector(".p").value && r.querySelector(".sn").value.trim());
+    if (!rows.length) { banner("Keine Position ohne Produkt (mit Bezeichnung) gefunden.", true); return; }
+    const names = rows.map(r => "• " + r.querySelector(".sn").value.trim().slice(0, 90)).join("\n");
+    if (!confirm(`${rows.length} neue Produkte anlegen? Gibt es eines davon schon, brich ab und wähle es in der Position aus.\n\n${names}`)) return;
+    $("create-missing").disabled = true;
+    const made = new Map();  // two lines with the same name become one product
+    try {
+        for (const [index, row] of rows.entries()) {
+            const title = row.querySelector(".sn").value.trim().slice(0, 500), key = normal(title);
+            if (!made.has(key)) {
+                const product = await request("/products", { method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ sku: `NEU-${Date.now().toString().slice(-8)}-${index + 1}`, title, stock_quantity: 0, unlisted: true }) });
+                made.set(key, product.id);
+                await loadProducts();
+                document.querySelectorAll(".line .p").forEach(select => { const value = select.value; select.innerHTML = productOptions(); select.value = value; });
+            }
+            row.querySelector(".p").value = made.get(key); row.dataset.auto = ""; showHint(row, ""); dirty();
+        }
+        banner(`${made.size} Produkt(e) angelegt. Name und Bild kannst du unter „Produkte“ ändern.`, false);
+    } catch (e) { banner(e.message, true); }
+    finally { $("create-missing").disabled = false; }
+}
+function productOptions() {
+    return `<option value="">— wählen —</option>${PRODUCTS.map(p => `<option value="${esc(p.id)}">${esc(p.title)} (Bestand ${esc(p.stock_quantity)})</option>`).join("")}`;
+}
+function addLine(suggestion = null) {
+    const row = document.createElement("div");
+    row.className = "line grid gap-2 sm:grid-cols-[1fr_6rem_6rem_9rem] items-end border-t border-slate-200 pt-2";
+    row.innerHTML = `
+        <label class="block sm:col-span-2">Bezeichnung auf der Lieferantenrechnung <input class="sn mt-1 w-full p-2 border border-slate-300 rounded" maxlength="500" list="known-items" autocomplete="off"></label>
+        <label class="block sm:col-span-2">Artikelnr. des Lieferanten (falls vorhanden) <input class="sc mt-1 w-full p-2 border border-slate-300 rounded" maxlength="100" autocomplete="off"></label>
+        <label class="block">Dein Produkt <select class="p mt-1 w-full p-2 border border-slate-300 rounded">${productOptions()}</select></label>
+        <label class="block">Menge <input type="number" min="1" class="q mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <label class="block" title="Wie viele Stück in einer berechneten Einheit sind, z. B. 10 bei einer 10er-Packung">Stück je Einheit <input type="number" min="1" value="1" class="u mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <label class="block">Warenwert Zeile (<span class="cur">${currencySign()}</span>) <input type="number" min="0" step="0.01" class="t mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <div class="hint sm:col-span-4 flex flex-wrap items-center gap-2"></div>
+        <div class="sm:col-span-4 flex justify-between"><span class="pieces text-slate-500"></span><button type="button" class="rm text-red-600">Entfernen</button></div>`;
+    row.querySelector(".rm").onclick = () => { row.remove(); dirty(); showFx(); };
+    row.querySelector(".p").addEventListener("change", () => { row.dataset.auto = ""; showHint(row, ""); });
+    row.querySelector(".u").addEventListener("input", () => showPieces(row));
+    row.querySelector(".q").addEventListener("input", () => showPieces(row));
+    ["sn", "sc"].forEach(field => row.querySelector("." + field).addEventListener("change", () => matchRow(row)));
+    $("lines").appendChild(row);
+    if (suggestion) {
+        row.querySelector(".sn").value = suggestion.description;
+        row.querySelector(".q").value = suggestion.quantity;
+        row.querySelector(".t").value = suggestion.line_total;
+        matchRow(row, suggestion.product_id);  // the AI's guess is offered, never chosen by itself
+    }
+}
+function showKnownItems() {
+    const own = SAVED.filter(s => normal(s.supplier) === normal(supplierName()));
+    $("known-items").innerHTML = own.filter(s => s.name).map(s => `<option value="${esc(s.name)}"></option>`).join("");
+}
+async function loadSaved() {
+    SAVED = await request("/purchases/supplier-items");
+    showKnownItems();
+    $("saved-count").textContent = SAVED.length;
+    $("saved").innerHTML = SAVED.length ? SAVED.map(s => `
+        <li class="flex flex-wrap justify-between gap-2 border-t border-slate-100 py-1">
+            <span><b>${esc(s.supplier)}</b>: ${esc(s.name || "(ohne Name)")}${s.code ? ` · Nr. ${esc(s.code)}` : ""} → ${esc(s.product)}${s.units_per_pack > 1 ? ` · ${esc(s.units_per_pack)} Stück je Einheit` : ""}</span>
+            <button type="button" class="text-red-600 hover:underline" onclick="forgetItem('${esc(s.id)}')">vergessen</button>
+        </li>`).join("") : "<li class='text-slate-500'>Noch nichts gemerkt.</li>";
+}
+async function forgetItem(id) {
+    if (!confirm("Diese Zuordnung vergessen? Gebuchte Einkäufe bleiben unverändert.")) return;
+    try {
+        const r = await fetch(`${API_URL}/purchases/supplier-items/${id}`, { method: "DELETE", headers: AUTH });
+        if (!r.ok) throw new Error("Die Zuordnung konnte nicht gelöscht werden.");
+        await loadSaved();
+    } catch (e) { banner(e.message, true); }
+}
+let RATE_DAY = null;  // the ECB day the preview used
+function dirty() { RATE_DAY = null; $("book").classList.add("hidden"); $("preview-box").innerHTML = ""; }
+// Two invoice lines for the same product are booked as one.
+function mergeSameProduct(lines) {
+    const merged = new Map();
+    for (const l of lines) {
+        const m = merged.get(l.product_id);
+        if (!m) merged.set(l.product_id, { ...l });
+        else { m.quantity += l.quantity; m.line_total = ((Math.round(m.line_total * 100) + Math.round(l.line_total * 100)) / 100).toFixed(2); }
+    }
+    return [...merged.values()];
+}
+// Brings all amounts to a new total (paid in EUR, or including VAT), in proportion and exact to the cent.
+function scaleAmounts(newTotal) {
+    const inputs = [...document.querySelectorAll(".line .t")];
+    if (Number($("extra_costs").value) > 0) inputs.push($("extra_costs"));
+    const cents = inputs.map(i => Math.round(Number(i.value) * 100));
+    const sum = cents.reduce((a, b) => a + b, 0);
+    const target = Math.round(newTotal * 100);
+    if (!(sum > 0) || !(target > 0)) return false;
+    // rounding the running sum keeps every part >= 0 and the total exact
+    let before = 0, given = 0;
+    cents.forEach((c, i) => {
+        before += c;
+        const upTo = Math.round(before * target / sum);
+        inputs[i].value = ((upTo - given) / 100).toFixed(2);
+        given = upTo;
+    });
+    // an invoice whose lines did not add up must stay blocked until corrected
+    if (AI && AI.checked) $("expected_total").value = (target / 100).toFixed(2);
+    else $("expected_total").value = "";
+    dirty();
+    return true;
+}
+function showAiResult(d) {
+    const box = $("ai-result");
+    box.className = "space-y-2";
+    box.innerHTML = `<p><b>Gelesen mit ${esc(d.provider)}.</b> ${d.matches ? "Die Summen stimmen mit dem Rechnungsbetrag überein." : ""} Die KI kann sich irren: bitte jede Zeile, Menge, Zuordnung und das Datum mit der Rechnung vergleichen.</p>${d.warnings.map(w => `<p class="text-amber-800">${esc(w)}</p>`).join("")}${d.failures.length ? `<p class="text-slate-500">Nicht verwendet: ${esc(d.failures.join("; "))}</p>` : ""}`;
+    if (d.net && d.currency === "EUR") {
+        const wrap = document.createElement("div");
+        wrap.innerHTML = `<button type="button" class="border border-slate-400 rounded px-3 py-1.5 bg-white">MwSt anteilig auf die Beträge verteilen (Kleinunternehmer: MwSt gehört zu den Kosten)</button><p class="text-slate-600 mt-1">Wer Vorsteuer abzieht, lässt die Nettobeträge stehen und leert das Feld „Gesamtbetrag laut Rechnung“.</p>`;
+        wrap.querySelector("button").onclick = () => { if (scaleAmounts(Number(d.total))) wrap.textContent = "MwSt verteilt."; };
+        box.appendChild(wrap);
+    }
+    if (d.currency === "USD") {
+        const note = document.createElement("p");
+        note.className = "text-amber-800";
+        note.textContent = d.paid_eur
+            ? `Die Beträge sind in US-Dollar. Auf der Rechnung wurde auch ein Euro-Betrag gelesen (${eur(d.paid_eur)}) und unten eingetragen. Bitte mit deinem Kontoauszug vergleichen.`
+            : "Die Beträge sind in US-Dollar. Bitte unten den Betrag eingeben, der von deinem Konto abgebucht wurde (oder den EZB-Kurs wählen).";
+        box.appendChild(note);
+    } else if (d.currency !== "EUR") {
+        const wrap = document.createElement("div");
+        wrap.className = "flex flex-wrap items-end gap-2 text-amber-800";
+        wrap.innerHTML = `<label>Die Beträge sind in ${esc(d.currency || "unbekannter Währung")}. Wirklich abgebuchter Betrag in Euro: <input id="paid_eur" type="number" min="0" step="0.01" class="ml-1 p-2 border border-slate-300 rounded text-slate-900"></label><button type="button" id="to-eur" class="border border-slate-400 rounded px-3 py-2 bg-white text-slate-900">In Euro umrechnen</button>`;
+        box.appendChild(wrap);
+        $("to-eur").onclick = () => {
+            if (!scaleAmounts(Number($("paid_eur").value))) { banner("Bitte den abgebuchten Euro-Betrag eingeben.", true); return; }
+            AI.needsEur = false;
+            wrap.textContent = "In Euro umgerechnet.";
+        };
+    }
+}
+function clearAi() { AI = null; $("ai-result").className = "hidden"; $("ai-result").innerHTML = ""; }
+async function readWithAi() {
+    const file = $("file").files[0];
+    if (!file) { banner("Bitte zuerst die Rechnungsdatei auswählen.", true); return; }
+    if (!confirm(`Die Rechnungsdatei wird zum Lesen an einen externen KI-Dienst gesendet (${AI_PROVIDERS.join(", ")}), zusammen mit deinen Produktnamen. Bank- oder Kartendaten vorher schwärzen, besonders bei Fotos und Scans. Fortfahren?`)) return;
+    $("ai-read").disabled = true;
+    $("ai-info").textContent = "Die Rechnung wird gelesen …";
+    try {
+        const form = new FormData();
+        form.append("file", file);
+        const d = await request("/purchases/read", { method: "POST", body: form });
+        if ($("file").files[0] !== file) return;
+        AI = { needsEur: d.currency !== "EUR" && d.currency !== "USD", checked: d.matches || d.net };
+        $("currency").value = d.currency === "USD" ? "USD" : "EUR";
+        $("eur_total").value = d.currency === "USD" && d.paid_eur ? d.paid_eur : "";
+        if (d.currency === "USD") document.querySelector('input[name="fx-method"][value="paid"]').checked = true;
+        $("supplier").value = d.supplier;
+        $("invoice_number").value = d.invoice_number;
+        $("invoice_date").value = d.invoice_date || "";
+        $("paid_date").value = "";
+        $("extra_costs").value = d.extra_costs || "0";
+        $("expected_total").value = d.total || "";
+        $("lines").innerHTML = "";
+        d.lines.forEach(l => addLine(l));
+        showKnownItems();
+        dirty();
+        showAiResult(d);
+        showFx();
+    } catch (e) { banner(e.message, true); }
+    finally { $("ai-read").disabled = false; $("ai-info").textContent = "Gebucht wird erst nach deiner Prüfung."; }
+}
+function collect() {
+    if (AI && AI.needsEur) throw new Error("Bitte zuerst die Beträge in Euro umrechnen.");
+    const rows = [...document.querySelectorAll(".line")].map(r => ({
+        product_id: r.querySelector(".p").value, units: Number(r.querySelector(".u").value), count: Number(r.querySelector(".q").value),
+        line_total: r.querySelector(".t").value, name: r.querySelector(".sn").value.trim(), code: r.querySelector(".sc").value.trim() }));
+    if (!rows.length || rows.some(l => !l.product_id || !l.count || !(l.units >= 1) || l.line_total === "")) throw new Error("Bitte jede Position vollständig ausfüllen (Produkt, Menge, Stück je Einheit, Warenwert).");
+    const supplier_items = rows.filter(l => l.name || l.code).map(l => ({ name: l.name, code: l.code, product_id: l.product_id, units_per_pack: l.units }));
+    let lines = rows.map(l => ({ product_id: l.product_id, quantity: l.count * l.units, line_total: l.line_total }));
+    if (!$("supplier").value.trim() || !$("invoice_date").value) throw new Error("Bitte Lieferant und Rechnungsdatum angeben.");
+    lines = mergeSameProduct(lines);
+    const fx = { currency: $("currency").value };
+    if (isUsd() && fxMethod() === "paid") {
+        if (!(Number($("eur_total").value) > 0)) throw new Error("Bitte den für die Rechnung bezahlten Euro-Betrag eingeben.");
+        fx.eur_total = $("eur_total").value;
+    } else if (isUsd()) {
+        // after the preview: exactly the rate that was shown there
+        if (!(RATE_DAY || $("rate_date").value)) throw new Error("Bitte das Kaufdatum angeben.");
+        fx.rate_date = RATE_DAY || $("rate_date").value;
+    }
+    return {
+        ...fx,
+        supplier: $("supplier").value.trim(), invoice_number: $("invoice_number").value.trim(), invoice_date: $("invoice_date").value,
+        paid_date: $("paid_date").value || null, extra_costs: $("extra_costs").value || "0",
+        expected_total: $("expected_total").value || null, add_to_stock: $("add_to_stock").checked, in_transit: inTransit(), lines, supplier_items,
+    };
+}
+$("preview").onclick = async () => {
+    dirty();
+    try {
+        const d = await request("/purchases/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(collect()) });
+        RATE_DAY = d.fx ? d.fx.rate_date : null;
+        if (d.in_transit) {
+            $("preview-box").innerHTML = `<p class="font-semibold mb-1">Rechnung gesamt: ${eur(d.total)}${d.fx ? ` · ${esc(fxText(d.fx))}` : ""}</p><ul class="list-disc pl-6">${d.lines.map(l => `<li>${esc(l.quantity)} × ${esc(l.title)}, Warenwert je Stück ${eur(l.unit_price)}</li>`).join("")}</ul><p class="text-slate-500 mt-1">Noch unterwegs: Bestand und Einkaufspreise bleiben, wie sie sind.</p>`;
+            $("book").classList.remove("hidden");
+            return;
+        }
+        $("preview-box").innerHTML = `<p class="font-semibold mb-1">Rechnung gesamt: ${eur(d.total)}${d.fx ? ` · ${esc(fxText(d.fx))}` : ""}</p><table data-numbered="table" class="w-full"><thead><tr class="text-left text-slate-500 border-b"><th>Produkt</th><th>Alter Bestand</th><th>Neu</th><th>Einkaufspreis je Stück</th><th>Nebenkosten je Stück</th></tr></thead><tbody>${d.lines.map(l => `<tr class="border-b"><td class="pr-2">${esc(l.title)}</td><td>${esc(l.stock_before)}</td><td>${esc(l.quantity)}</td><td>${eur(l.old_purchase_price)} → <b>${eur(l.new_purchase_price)}</b></td><td>${eur(l.old_shipping_cost)} → <b>${eur(l.new_shipping_cost)}</b></td></tr>`).join("")}</tbody></table><p class="text-slate-500 mt-1">Durchschnittspreise werden auf Cent gerundet.</p>`;
+        $("book").classList.remove("hidden");
+    } catch (e) { banner(e.message, true); }
+};
+$("book").onclick = async () => {
+    const file = $("file").files[0];
+    if (!file) { banner("Bitte die Rechnungsdatei auswählen.", true); return; }
+    if (!confirm(inTransit() ? "Rechnung als „unterwegs“ speichern? Bestand und Einkaufspreise bleiben unverändert."
+        : "Einkauf buchen? Einkaufspreise (und ggf. Bestand) werden geändert.")) return;
+    $("book").disabled = true;
+    try {
+        const form = new FormData();
+        form.append("data", JSON.stringify(collect()));
+        form.append("file", file);
+        const booked = await request("/purchases", { method: "POST", body: form });
+        $("form").reset(); $("lines").innerHTML = ""; clearAi(); dirty();
+        showGoods();
+        await loadProducts(); addLine(); showFx(); await loadList(); await loadSaved();
+        const note = ebayQuantityNote(booked.ebay_quantity_results);
+        banner((booked.in_transit ? "Rechnung gespeichert: Ware ist unterwegs." : "Einkauf gebucht.") + (note ? " " + note.text : ""), note ? note.isError : false);
+    } catch (e) { banner(e.message, true); }
+    $("book").disabled = false;
+};
+function fxText(fx) {
+    return `${UsdConverter.money(fx.original_total)} $, 1 € = ${UsdConverter.rate(fx.exchange_rate)} $ ` +
+        (fx.rate_source === "ecb" ? `(EZB-Kurs vom ${UsdConverter.day(fx.rate_date)})` : "(aus dem bezahlten Euro-Betrag)");
+}
+async function download(id) {
+    const r = await fetch(`${API_URL}/purchases/${id}/file`, { headers: AUTH });
+    if (!r.ok) { banner("Datei konnte nicht geladen werden.", true); return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = purchasesById[id].file_name;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(a.href);
+}
+async function cancelPurchase(id) {
+    const waiting = purchasesById[id].in_transit;
+    if (!confirm(waiting ? "Diese unterwegs befindliche Bestellung stornieren? Die Rechnung bleibt als zurückgenommen gespeichert."
+        : "Diesen Einkauf zurücknehmen? Die alten Einkaufspreise werden wiederhergestellt. Die Rechnung bleibt als zurückgenommen gespeichert.")) return;
+    try {
+        const undone = await request(`/purchases/${id}/cancel`, { method: "POST" });
+        await loadProducts(); await loadList();
+        const note = ebayQuantityNote(undone.ebay_quantity_results);
+        banner("Einkauf zurückgenommen." + (note ? " " + note.text : ""), note ? note.isError : false);
+    }
+    catch (e) { banner(e.message, true); }
+}
+function arrivalForm(id) {
+    const p = purchasesById[id], box = $("arrival-" + id);
+    if (box.innerHTML) { box.innerHTML = ""; return; }
+    const input = "mt-1 p-2 border border-slate-300 rounded bg-white";
+    box.innerHTML = `<div class="border-2 border-sky-300 rounded p-3 mt-2 space-y-2">
+        <p class="font-semibold">Wie viele Stück sind wirklich angekommen?</p>
+        ${p.lines.map(l => `<label class="block">${esc(l.title)} (bestellt: ${esc(l.ordered_quantity)}) <input type="number" min="1" step="1" data-line="${esc(l.id)}" value="${esc(l.ordered_quantity)}" class="${input} w-28 ml-2"></label>`).join("")}
+        <p class="text-slate-500">Die ganze Rechnung wird auf die angekommenen Stücke verteilt. Die erste Ankunft schließt den Einkauf ab: Kommt der Rest später, warte mit dem Bestätigen.</p>
+        <label class="block">Angekommen am <input type="date" class="arrived-on ${input} ml-2" value="${UsdConverter.today()}" max="${UsdConverter.today()}"></label>
+        <label class="block">Bei Ankunft bezahlt, z. B. Zoll (€) <input type="number" min="0" step="0.01" value="0" class="arrival-costs ${input} w-32 ml-2"><span class="block text-slate-500">Zählt in der Einnahmenüberschussrechnung am Ankunftstag. In der Umsatzsteuer-Übersicht ist dieser Betrag nicht enthalten.</span></label>
+        <label class="flex items-start gap-2"><input type="checkbox" checked class="arrival-stock mt-1"> <span>Stückzahlen zum Lagerbestand addieren (bei verknüpften Angeboten steigt auch die Stückzahl bei eBay). <b>Abwählen, wenn die Ware schon mitgezählt ist.</b></span></label>
+        <div class="flex gap-2"><button type="button" class="arrival-preview bg-slate-900 text-white font-semibold px-4 py-2 rounded">Vorschau</button><button type="button" class="arrival-book hidden bg-brand text-ink font-bold px-4 py-2 rounded">Ankunft buchen</button></div>
+        <div class="arrival-result overflow-x-auto" aria-live="polite"></div></div>`;
+    const el = name => box.querySelector("." + name);
+    let shown = null;  // exactly what the preview showed is what gets booked
+    box.addEventListener("input", () => { shown = null; el("arrival-book").classList.add("hidden"); el("arrival-result").innerHTML = ""; });
+    const body = () => {
+        const lines = [...box.querySelectorAll("[data-line]")].map(i => ({ line_id: i.dataset.line, quantity: Number(i.value) }));
+        if (lines.some(l => !(l.quantity >= 1))) throw new Error("Bitte für jede Position mindestens 1 Stück eingeben.");
+        if (!el("arrived-on").value) throw new Error("Bitte das Ankunftsdatum angeben.");
+        return JSON.stringify({ arrived_on: el("arrived-on").value, costs: el("arrival-costs").value || "0", add_to_stock: el("arrival-stock").checked, lines });
+    };
+    const send = (path, text) => request(`/purchases/${id}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: text });
+    el("arrival-preview").onclick = async () => {
+        try {
+            const text = body(), d = await send("arrive/preview", text);
+            shown = text;
+            el("arrival-result").innerHTML = `<table data-numbered="table" class="w-full"><thead><tr class="text-left text-slate-500 border-b"><th>Produkt</th><th>Alter Bestand</th><th>Angekommen</th><th>Einkaufspreis je Stück</th><th>Nebenkosten je Stück</th></tr></thead><tbody>${d.lines.map(l => `<tr class="border-b"><td class="pr-2">${esc(l.title)}</td><td>${esc(l.stock_before)}</td><td>${esc(l.quantity)}</td><td>${eur(l.old_purchase_price)} → <b>${eur(l.new_purchase_price)}</b></td><td>${eur(l.old_shipping_cost)} → <b>${eur(l.new_shipping_cost)}</b></td></tr>`).join("")}</tbody></table>`;
+            el("arrival-book").classList.remove("hidden");
+        } catch (e) { banner(e.message, true); }
+    };
+    el("arrival-book").onclick = async () => {
+        if (!shown || !confirm("Ankunft buchen? Einkaufspreise (und ggf. Bestand) werden geändert.")) return;
+        el("arrival-book").disabled = true;
+        try {
+            const booked = await send("arrive", shown);
+            await loadProducts(); await loadList();
+            const note = ebayQuantityNote(booked.ebay_quantity_results);
+            banner("Ankunft gebucht." + (note ? " " + note.text : ""), note ? note.isError : false);
+        } catch (e) { banner(e.message, true); el("arrival-book").disabled = false; }
+    };
+}
+function showTransit(rows) {
+    $("transit-section").classList.toggle("hidden", !rows.length);
+    $("transit-sum").textContent = `${rows.length} · ${eur(rows.reduce((sum, p) => sum + Number(p.total), 0))}`;
+    $("transit").innerHTML = rows.map(p => `
+        <div class="bg-amber-50 border border-amber-300 rounded-xl p-3">
+            <div class="flex flex-wrap justify-between gap-2"><b>${esc(p.supplier)} ${esc(p.invoice_number)}</b><span>${esc(p.invoice_date)} · ${eur(p.total)}</span></div>
+            ${p.fx ? `<p class="text-slate-500">${esc(fxText(p.fx))}</p>` : ""}
+            <ul class="text-slate-600 list-decimal pl-6">${p.lines.map(l => `<li>${esc(l.quantity)} × ${esc(l.title)}</li>`).join("")}</ul>
+            <div class="flex flex-wrap gap-3 items-center mt-1"><button type="button" class="bg-slate-900 text-white font-semibold px-3 py-1.5 rounded" onclick="arrivalForm('${esc(p.id)}')">Ware ist angekommen</button>
+            <button type="button" class="underline text-sky-700" onclick="download('${esc(p.id)}')">Rechnung herunterladen</button>
+            <button type="button" class="text-red-600 hover:underline" onclick="cancelPurchase('${esc(p.id)}')">stornieren</button></div>
+            <div id="arrival-${esc(p.id)}"></div>
+        </div>`).join("");
+}
+async function loadList() {
+    const all = await request("/purchases");
+    purchasesById = Object.fromEntries(all.map(p => [p.id, p]));
+    const waiting = all.filter(p => p.in_transit && !p.cancelled);
+    showTransit(waiting);
+    const rows = all.filter(p => !waiting.includes(p));
+    $("list").innerHTML = rows.length ? rows.map(p => `
+        <div class="bg-white border border-slate-200 rounded-xl p-3 ${p.cancelled ? "opacity-60" : ""}">
+            <div class="flex flex-wrap justify-between gap-2"><b>${esc(p.supplier)} ${esc(p.invoice_number)}</b><span>${esc(p.invoice_date)} · ${eur(p.total)}${p.cancelled ? " · zurückgenommen" : ""}</span></div>
+            ${p.fx ? `<p class="text-slate-500">${esc(fxText(p.fx))}</p>` : ""}
+            ${p.arrived_on ? `<p class="text-slate-500">Angekommen am ${esc(UsdConverter.day(p.arrived_on))}${Number(p.arrival_costs) > 0 ? ` · bei Ankunft bezahlt: ${eur(p.arrival_costs)}` : ""}</p>` : ""}
+            <ul class="text-slate-600 list-decimal pl-6">${p.lines.map(l => `<li>${esc(l.quantity)}${l.ordered_quantity && l.ordered_quantity !== l.quantity ? ` (bestellt ${esc(l.ordered_quantity)})` : ""} × ${esc(l.title)}${p.in_transit ? "" : ` – Einkaufspreis jetzt ${eur(l.new_purchase_price)} + Nebenkosten ${eur(l.new_shipping_cost)}`}</li>`).join("")}</ul>
+            <button type="button" class="underline text-sky-700" onclick="download('${esc(p.id)}')">Rechnung herunterladen</button>
+            ${p.cancelled ? "" : `<button type="button" class="ml-3 text-red-600 hover:underline" onclick="cancelPurchase('${esc(p.id)}')">zurücknehmen</button>`}
+        </div>`).join("") : "<p class='text-slate-500'>Noch keine Einkäufe gebucht.</p>";
+}
+async function loadProducts() { PRODUCTS = await request("/products"); }
+$("ai-read").onclick = readWithAi;
+$("file").addEventListener("change", () => {
+    // another file: nothing read from the previous one may stay in the form
+    if (AI) resetRead();
+    if ($("file").files[0] && AI_PROVIDERS.length) readWithAi();  // asks before the file is sent
+});
+function resetRead() {
+    ["supplier", "invoice_number", "invoice_date", "paid_date", "expected_total"].forEach(id => $(id).value = "");
+    $("extra_costs").value = "0"; $("lines").innerHTML = ""; $("currency").value = "EUR"; $("eur_total").value = ""; clearAi(); addLine(); dirty(); showFx();
+}
+async function loadAiStatus() {
+    AI_PROVIDERS = (await request("/purchases/ai-status")).providers;
+    $("ai-read").disabled = !AI_PROVIDERS.length;
+    $("ai-info").textContent = AI_PROVIDERS.length ? "Nach dem Auswählen der Datei wird sie gelesen." : "Das automatische Lesen ist noch nicht eingerichtet (kein KI-Schlüssel). Die Rechnung kann von Hand erfasst werden.";
+}
+$("add-line").onclick = () => { addLine(); dirty(); };
+$("create-missing").onclick = createMissing;
+$("supplier").addEventListener("change", () => {  // links belong to one supplier
+    showKnownItems();
+    document.querySelectorAll(".line").forEach(row => { if (row.dataset.auto || !row.querySelector(".p").value) matchRow(row); });
+});
+$("form").addEventListener("input", e => { if (e.target.id !== "file") { dirty(); showFx(); } });
+$("currency").addEventListener("change", () => { dirty(); showFx(); });
+document.querySelectorAll('input[name="goods"]').forEach(radio => radio.addEventListener("change", () => { dirty(); showGoods(); }));
+(async () => { try { await loadProducts(); addLine(); await loadList(); await loadSaved(); await loadAiStatus(); } catch (e) { banner(e.message, true); } })();
+</script>
+</body>
+</html>

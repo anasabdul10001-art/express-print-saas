@@ -3,49 +3,78 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23E11D48'/%3E%3Cpath d='M9 21V11h6a4 4 0 0 1 0 8h-3' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
-    <title>Produkte — ShipSync</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+    <title>Produkte — NettoDesk</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
     <script src="trial-guard.js"></script>
+    <script src="layout.js"></script>
+    <script src="auto-sync.js"></script>
+    <script src="listing-editor.js" defer></script>
+    <script src="send-to.js" defer></script>
+    <script src="internetmarke.js?v=9" defer></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
     <script src="../i18n.js"></script>
+    <script src="../list-numbers.js"></script>
+    <script src="../file-input.js" defer></script>
+    <script src="usd-converter.js"></script>
+    <style>
+        .tool-group { background: #fff; border: 1px solid #e2e8f0; border-radius: 1rem; padding: .75rem; box-shadow: 0 1px 2px rgba(15, 23, 42, .05); display: flex; flex-direction: column; gap: .25rem; }
+        .tool-group h3 { font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #94a3b8; padding: .25rem .5rem .35rem; }
+        .tool-btn { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 2.75rem; padding: .35rem .5rem; border-radius: .75rem; font-size: .875rem; font-weight: 600; color: #334155; text-align: left; transition: background-color .15s, color .15s; }
+        .tool-btn:hover { background: #fdebe2; color: #a8431f; }
+        .tool-btn:focus-visible, .tool-btn:focus-within { outline: 2px solid #c4552b; outline-offset: 1px; }
+        .tool-btn:disabled { opacity: .55; cursor: wait; }
+        .tool-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; border-radius: .6rem; background: #f1f5f9; color: #475569; transition: background-color .15s, color .15s; }
+        .tool-btn:hover .tool-icon { background: #fbdccd; color: #c4552b; }
+    </style>
+    <style>
+        /* Tight columns, so the whole table fits without sideways scrolling. */
+        #table-wrap th, #table-wrap td { padding-left: .3rem; padding-right: .3rem; }
+        #products-tbody td { white-space: nowrap; }
+    </style>
 </head>
 <body class="bg-slate-50 text-slate-900">
     <div class="flex min-h-screen">
     <aside class="hidden md:flex md:flex-col md:w-60 bg-white border-r border-slate-200 flex-shrink-0">
         <a href="dashboard.html" class="flex items-center gap-2 p-5 border-b border-slate-100">
-            <svg class="brand-logo" width="28" height="28" viewBox="0 0 32 32" fill="none">
-                <rect width="32" height="32" rx="9" fill="#E11D48"/>
-                <path d="M9 21V11h6a4 4 0 0 1 0 8h-3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
+            <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:28px;width:auto" />
         </a>
         <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
-                <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                     <span data-i18n="nav.dashboard">Dashboard</span>
                 </a>
-                <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-red-50 text-red-600">
+                <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
                     <span data-i18n="nav.products">Produkte</span>
                 </a>
-                <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>
                     <span data-i18n="nav.orders">Bestellungen</span>
                 </a>
-                <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
                     <span data-i18n="nav.expenses">Ausgaben</span>
                 </a>
-                <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
+                <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                     <span data-i18n="nav.marketResearch">Marktrecherche</span>
                 </a>
-                <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                    <span data-i18n="nav.labelPrint">Etikett drucken</span>
+                </a>
+                <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                     <span data-i18n="nav.printAgents">Print-Agents</span>
                 </a>
-                <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     <span data-i18n="nav.settings">Einstellungen</span>
                 </a>
@@ -71,10 +100,7 @@
     <div class="flex-1 min-w-0">
         <header class="md:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
             <a href="dashboard.html" class="flex items-center gap-2">
-                <svg class="brand-logo" width="24" height="24" viewBox="0 0 32 32" fill="none">
-                    <rect width="32" height="32" rx="9" fill="#E11D48"/>
-                    <path d="M9 21V11h6a4 4 0 0 1 0 8h-3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
+                <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:24px;width:auto" />
             </a>
             <div class="flex items-center gap-3">
                 <div class="flex items-center gap-1 text-xs font-semibold">
@@ -93,7 +119,7 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                 <span data-i18n="nav.dashboard">Dashboard</span>
             </a>
-            <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-red-50 text-red-600">
+            <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
                 <span data-i18n="nav.products">Produkte</span>
             </a>
@@ -105,9 +131,17 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
                 <span data-i18n="nav.expenses">Ausgaben</span>
             </a>
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
             <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                 <span data-i18n="nav.marketResearch">Marktrecherche</span>
+            </a>
+            <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                <span data-i18n="nav.labelPrint">Etikett drucken</span>
             </a>
             <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
@@ -130,21 +164,152 @@
         </div>
 
     <main class="max-w-5xl mx-auto p-6 space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <h2 class="text-2xl font-bold" data-i18n="products.title">Produkte</h2>
+            <div class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:items-center">
+                <a href="new-listing.html" class="inline-flex items-center justify-center h-11 px-5 rounded-xl bg-white border border-brand text-brand-deep text-sm font-bold shadow-sm hover:bg-brand-soft hover:border-brand transition">+ Neues eBay-Angebot</a>
+                <button onclick="openForm()" class="inline-flex items-center justify-center h-11 px-5 rounded-xl bg-brand text-ink text-sm font-bold shadow-sm hover:bg-brand-hover transition">
+                    <span data-i18n="products.newButton">+ Neues Produkt</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <section class="tool-group">
+                <h3>Abgleich &amp; Import</h3>
+                <button type="button" id="ebay-stock-btn" onclick="previewEbayStock()" class="tool-btn"
+                        title="Zeigt die Unterschiede zu den Mengen deiner aktiven eBay-Angebote. Es wird nichts bei eBay geändert.">
+                    <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/><path d="M3 21v-5h5"/></svg></span><span>Mengen von eBay holen</span>
+                </button>
+                <button type="button" id="ebay-import-btn" onclick="importFromEbay()" class="tool-btn"
+                        title="Holt deine aktiven Angebote von eBay, Shopify und Amazon als Produkte. Es wird nichts bei eBay geändert.">
+                    <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></span><span id="ebay-import-label">Angebote importieren</span>
+                </button>
+                <label class="tool-btn cursor-pointer"
+                       title="Seller Hub → Angebote → Aktiv → Herunterladen (CSV). Es wird nichts bei eBay geändert.">
+                    <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h8"/></svg></span><span>eBay-CSV importieren</span>
+                    <input type="file" id="ebay-csv-file" accept=".csv,text/csv" class="hidden" onchange="importEbayCsv(this)">
+                </label>
+            </section>
+            <section class="tool-group">
+                <h3>Lager &amp; Einkauf</h3>
+                <button type="button" onclick="openStockForm()" class="tool-btn" title="Ware erfassen, die noch nicht angeboten wird.">
+                    <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg></span><span>Ware ins Lager legen</span>
+                </button>
+                <a href="purchases.html" class="tool-btn">
+                    <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2l-3 2-3-2-2 2-2-2-3 2z"/><path d="M8 9h8"/><path d="M8 14h6"/></svg></span><span>Lieferantenrechnung erfassen</span>
+                </a>
+            </section>
+            <section class="tool-group">
+                <h3>Preise</h3>
+                <button type="button" onclick="togglePricePanel()" class="tool-btn">
+                    <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.6 2.6 21 11a2 2 0 0 1 0 2.8L13.8 21a2 2 0 0 1-2.8 0l-8.4-8.4A2 2 0 0 1 2 11.2V4a2 2 0 0 1 2-2h7.2a2 2 0 0 1 1.4.6z"/><circle cx="7.5" cy="7.5" r="1"/></svg></span><span>Preise ändern</span>
+                </button>
+                <a href="pricing.html" class="tool-btn">
+                    <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 18h.01M12 18h.01M16 18h.01"/></svg></span><span>Preisrechner</span>
+                </a>
+            </section>
+        </div>
+
+        <details id="shopify-push" class="hidden bg-white border border-slate-200 rounded-xl p-4 text-sm">
+            <summary class="cursor-pointer font-semibold">Preise und Mengen an Shopify senden</summary>
+            <div class="mt-3 flex flex-wrap items-center gap-3">
+                <label><input id="sp-price" type="checkbox" checked onchange="document.getElementById('sp-apply').classList.add('hidden')"> Preise</label>
+                <label><input id="sp-qty" type="checkbox" onchange="document.getElementById('sp-apply').classList.add('hidden')"> Mengen</label>
+                <button type="button" onclick="pushShopify(true)" class="bg-slate-900 text-white font-semibold py-2 px-4 rounded">Vergleichen</button>
+                <button type="button" id="sp-apply" onclick="pushShopify(false)" class="hidden bg-brand text-ink font-bold py-2 px-4 rounded">Jetzt an Shopify senden</button>
+            </div>
+            <pre id="shopify-push-result" class="mt-3 whitespace-pre-wrap text-xs text-slate-600"></pre>
+        </details>
+        <!-- Goods in stock that are not offered yet -->
+        <form id="stock-form" class="hidden bg-white border border-slate-200 rounded-xl p-4 text-sm space-y-3" onsubmit="saveStock(event)">
+            <h3 class="font-bold text-base">Ware ins Lager legen</h3>
+            <p class="text-slate-500">Es wird nichts angeboten. Dies ist keine Ausgabe für die EÜR: Dafür zählt die bezahlte Lieferantenrechnung unter <a href="purchases.html" class="underline text-sky-700">Einkäufe</a>. Hast du eine Rechnung, erfasse die Ware dort (neues Produkt in der Zeile anlegen), damit sie nicht doppelt gezählt wird.</p>
+            <div class="grid gap-3 sm:grid-cols-2">
+                <label class="block">Name der Ware <input id="st-title" required maxlength="500" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+                <label class="block">SKU (leer = automatisch). Dieselbe SKU später im Angebot verbindet beides <input id="st-sku" maxlength="100" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+                <label class="block">Anzahl <input id="st-quantity" type="number" min="1" step="1" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+                <label class="block">Einkaufspreis je Stück in € (leer = unbekannt) <input id="st-price" type="number" min="0" step="0.01" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+                <label class="block">Gekauft am <input id="st-date" type="date" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+                <div id="usd-stock" class="sm:col-span-2"></div>
+                <label class="block">Bild (optional) <input id="st-image" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="mt-1 w-full"></label>
+            </div>
+            <div class="flex gap-2"><button class="bg-brand text-ink font-bold px-4 py-2 rounded">Speichern</button><button type="button" onclick="document.getElementById('stock-form').classList.add('hidden')" class="border border-slate-300 rounded px-4 py-2">Abbrechen</button></div>
+        </form>
+        <div id="link-panel" class="hidden bg-white border-2 border-sky-300 rounded-xl p-4 text-sm space-y-3"></div>
+        <div id="stock-value" class="hidden bg-white border border-slate-200 rounded-xl p-4 text-sm"></div>
+
         <div id="banner" class="hidden p-3 rounded text-sm text-center"></div>
 
-        <div class="flex items-center justify-between gap-4">
-            <h2 class="text-2xl font-bold" data-i18n="products.title">Produkte</h2>
-            <button onclick="openForm()"
-                    class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded transition">
-                <span data-i18n="products.newButton">+ Neues Produkt</span>
-            </button>
-        </div>
 
         <input type="text" id="search-input" data-i18n-placeholder="products.searchPlaceholder" placeholder="Suche nach SKU oder Titel..."
                oninput="debouncedLoad()"
-               class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+               class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+
+        <div class="flex flex-wrap items-center gap-2 text-sm">
+            <button id="tab-available" onclick="setTab('available')" class="px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50">Verfügbar</button>
+            <button id="tab-soldout" onclick="setTab('soldout')" class="px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50">Ausverkauft (Menge 0)</button>
+            <button id="tab-stock" onclick="setTab('stock')" class="px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50">Im Lager, nicht angeboten</button>
+            <button id="tab-inactive" onclick="setTab('inactive')" class="hidden px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50">Deaktiviert</button>
+            <button id="sort-sold" onclick="toggleSoldSort()" class="ml-auto px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50" title="Nach verkaufter Menge sortieren">Verkauft: Standard</button>
+        </div>
+
+        <!-- eBay quantities: preview first, saved only in NettoDesk -->
+        <div id="ebay-stock-panel" class="hidden bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-3 text-sm">
+            <h3 class="text-lg font-bold">Mengen von eBay holen (bei eBay wird nichts geändert)</h3>
+            <p class="text-slate-500">Neue eBay-Bestellungen werden dabei zuerst abgerufen. Die Mengen werden erst gespeichert, wenn du es bestätigst.</p>
+            <div id="ebay-stock-preview" class="space-y-2"></div>
+            <div class="flex gap-2">
+                <button id="ebay-stock-apply" onclick="applyEbayStock()" class="hidden bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded">Ausgewählte in NettoDesk speichern</button>
+                <button onclick="document.getElementById('ebay-stock-panel').classList.add('hidden')" class="text-slate-500 px-3 py-2">Schließen</button>
+            </div>
+        </div>
 
         <!-- Add / edit form, hidden by default -->
+        <div id="price-panel" class="hidden bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+            <h3 class="text-lg font-bold">Preise ändern (nur in NettoDesk, nichts wird bei eBay geändert)</h3>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm">
+                <label>Für welche Produkte
+                    <select id="bp-scope" class="mt-1 w-full p-2 border border-slate-300 rounded">
+                        <option value="selected">Nur ausgewählte</option>
+                        <option value="all">Alle aktiven Produkte</option>
+                    </select>
+                </label>
+                <label>Art
+                    <select id="bp-mode" class="mt-1 w-full p-2 border border-slate-300 rounded">
+                        <option value="percent">Prozent (%)</option>
+                        <option value="amount">Betrag (€)</option>
+                    </select>
+                </label>
+                <label>Aktion
+                    <select id="bp-dir" class="mt-1 w-full p-2 border border-slate-300 rounded">
+                        <option value="-1">Preis senken</option>
+                        <option value="1">Preis erhöhen</option>
+                    </select>
+                </label>
+                <label>Wert
+                    <input id="bp-value" type="number" step="0.01" min="0" class="mt-1 w-full p-2 border border-slate-300 rounded" placeholder="z.B. 10">
+                </label>
+            </div>
+            <label class="flex items-center gap-2 text-sm"><input id="bp-round" type="checkbox"> Auf ,99 runden (z.B. 11,99)</label>
+            <label class="flex items-center gap-2 text-sm font-semibold"><input id="bp-ebay" type="checkbox" checked> Gleichzeitig auch bei eBay ändern</label>
+            <div id="bp-preview" class="text-sm text-slate-700"></div>
+            <div class="border-t border-slate-200 pt-4 space-y-2">
+                <h4 class="font-bold text-sm">Preise an eBay senden</h4>
+                <p class="text-xs text-slate-500">Vergleicht die NettoDesk-Preise (für die oben gewählten Produkte) mit deinen eBay-Angeboten. Es wird nichts gesendet, bevor du bestätigst.</p>
+                <div id="ep-preview" class="text-sm text-slate-700"></div>
+                <div class="flex gap-2">
+                    <button onclick="pushPrices(true)" class="bg-slate-900 text-white font-semibold py-2 px-4 rounded text-sm">Mit eBay vergleichen</button>
+                    <button id="ep-apply" onclick="pushPrices(false)" class="hidden bg-brand text-ink font-bold py-2 px-4 rounded text-sm">Jetzt an eBay senden</button>
+                </div>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="bulkPrice(true)" class="bg-slate-900 text-white font-semibold py-2 px-4 rounded text-sm">Vorschau</button>
+                <button id="bp-apply" onclick="bulkPrice(false)" class="hidden bg-brand text-ink font-bold py-2 px-4 rounded text-sm">Jetzt anwenden</button>
+                <button onclick="togglePricePanel()" class="text-slate-500 px-3 py-2 text-sm">Schließen</button>
+            </div>
+        </div>
+
         <div id="form-panel" class="hidden bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
             <h3 id="form-title" class="text-lg font-bold" data-i18n="products.formTitleNew">Neues Produkt</h3>
             <input type="hidden" id="product-id">
@@ -153,22 +318,22 @@
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.sku">SKU *</label>
                     <input type="text" id="field-sku"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.titleLabel">Titel *</label>
                     <input type="text" id="field-title"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.shelf">Regalplatz</label>
                     <input type="text" id="field-shelf" data-i18n-placeholder="products.shelfPlaceholder" placeholder="z.B. A3-14"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.imageUrl">Bild-URL</label>
                     <input type="text" id="field-image"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                     <div class="mt-2 flex items-center gap-3">
                         <label class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold py-1.5 px-3 rounded transition">
                             <span id="upload-label" data-i18n="products.uploadImage">Bild vom Gerät hochladen</span>
@@ -181,17 +346,34 @@
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.purchasePrice">Einkaufspreis (€)</label>
                     <input type="number" step="0.01" id="field-purchase"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                </div>
+                <div id="usd-product" class="sm:col-span-2"></div>
+                <div>
+                    <label class="block text-sm mb-1">Versandkosten vom Lieferanten pro Stück (€)</label>
+                    <input type="number" step="0.01" min="0" id="field-supplier-ship"
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-sm mb-1">Verpackungskosten pro Stück (€)</label>
+                    <input type="number" step="0.01" min="0" id="field-packaging"
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-sm mb-1">eBay-Verkaufsprovision dieser Kategorie (%)</label>
+                    <input type="number" step="0.01" min="0" max="99" id="field-fee-percent" placeholder="leer = automatisch"
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                    <p class="text-xs text-slate-400 mt-1">Für den Preisrechner. Leer: aus deinen bisherigen Verkäufen, sonst 11 %.</p>
                 </div>
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.sellingPrice">Verkaufspreis (€)</label>
                     <input type="number" step="0.01" id="field-selling"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.stock">Lagerbestand (Menge)</label>
                     <input type="number" step="1" min="0" id="field-stock"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                     <p class="text-xs text-slate-400 mt-1" data-i18n="products.stockHint">Nur für die Ersteinrichtung. Später bitte "+ Bestand" in der Tabelle verwenden, damit die Änderung im Verlauf protokolliert wird.</p>
                 </div>
             </div>
@@ -202,22 +384,22 @@
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.weight">Gewicht (kg)</label>
                     <input type="number" step="0.001" min="0" id="field-weight"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.length">Länge (cm)</label>
                     <input type="number" step="1" min="0" id="field-length"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.width">Breite (cm)</label>
                     <input type="number" step="1" min="0" id="field-width"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
                 <div>
                     <label class="block text-sm mb-1" data-i18n="products.height">Höhe (cm)</label>
                     <input type="number" step="1" min="0" id="field-height"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none">
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
             </div>
 
@@ -225,7 +407,7 @@
 
             <div class="flex gap-3">
                 <button onclick="saveProduct()"
-                        class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded transition">
+                        class="bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition">
                     <span data-i18n="products.save">Speichern</span>
                 </button>
                 <button onclick="closeForm()"
@@ -241,31 +423,34 @@
                 <h3 class="text-lg font-bold"><span data-i18n="products.historyTitle">Lagerbestand-Verlauf:</span> <span id="history-product-title"></span></h3>
                 <button onclick="closeHistory()" class="text-slate-500 hover:text-slate-900 hover:bg-slate-50 text-sm px-3 py-2 rounded-lg transition" data-i18n="products.close">Schließen</button>
             </div>
-            <div id="history-list" class="space-y-2 text-sm"></div>
+            <div id="history-list" data-numbered="list" class="space-y-2 text-sm"></div>
         </div>
 
         <!-- Empty state -->
         <div id="empty-state" class="hidden bg-white border border-slate-200 p-8 rounded-xl text-center space-y-3">
             <p class="text-slate-500" data-i18n="products.empty">Noch keine Produkte vorhanden.</p>
             <button onclick="openForm()"
-                    class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded transition">
+                    class="bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition">
                 <span data-i18n="products.createFirst">Erstes Produkt anlegen</span>
             </button>
         </div>
 
         <!-- Product table -->
         <div id="table-wrap" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
-            <table class="w-full text-sm">
+            <table data-numbered="table" class="w-full text-sm">
                 <thead>
                     <tr class="text-left text-slate-500 border-b border-slate-200">
+                        <th class="p-3"><input type="checkbox" id="select-all" onclick="toggleAll(this.checked)" title="Alle auswählen"></th>
                         <th class="p-3" data-i18n="products.colImage">Bild</th>
                         <th class="p-3" data-i18n="products.colSku">SKU</th>
-                        <th class="p-3" data-i18n="products.colTitle">Titel</th>
+                        <th class="p-3 min-w-[14rem]" data-i18n="products.colTitle">Titel</th>
                         <th class="p-3" data-i18n="products.colShelf">Regalplatz</th>
                         <th class="p-3" data-i18n="products.colQuantity">Menge</th>
+                        <th class="p-3 cursor-pointer select-none" onclick="toggleSoldSort()" title="Verkaufte Stückzahl (klicken zum Sortieren)">Verkauft</th>
                         <th class="p-3" data-i18n="products.colPurchase">EK</th>
+                        <th class="p-3" title="Einkauf + Lieferantenversand + Verpackung">Gesamtkosten</th>
                         <th class="p-3" data-i18n="products.colSelling">VK</th>
-                        <th class="p-3" data-i18n="products.colProfit">Gewinn</th>
+                        <th class="p-3" data-i18n="products.colProfit">Stückmarge</th>
                         <th class="p-3" data-i18n="products.colMargin">Marge</th>
                         <th class="p-3" data-i18n="products.colStatus">Status</th>
                         <th class="p-3" data-i18n="products.colActions">Aktionen</th>
@@ -279,7 +464,7 @@
     </div>
 
     <script>
-        const API_URL = "https://express-print-saas.onrender.com";
+        const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
         const token = localStorage.getItem("access_token");
 
         if (!token) {
@@ -326,7 +511,7 @@
 
                 const desktopLogout = document.querySelector('aside button[onclick="logout()"]');
                 const mobileLogout = document.querySelector('#mobile-menu button[onclick="logout()"]');
-                if (desktopLogout) desktopLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
+                if (desktopLogout) desktopLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
                 if (mobileLogout) mobileLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
             } catch (err) {
                 // Non-critical - sidebar profile info and the admin link just don't show.
@@ -346,6 +531,137 @@
             setTimeout(() => banner.classList.add("hidden"), 4000);
         }
 
+        // Two-step import: a dry run first (writes nothing), then the real run only after the user confirms.
+        async function importEbayCsv(input) {
+            const file = input.files[0];
+            input.value = "";
+            if (!file) return;
+
+            const send = async (dryRun) => {
+                const formData = new FormData();
+                formData.append("file", file);
+                const response = await fetch(`${API_URL}/products/import-ebay-csv?dry_run=${dryRun}`, {
+                    method: "POST", headers: authHeaders(), body: formData,
+                });
+                if (response.status === 401) { logout(); return null; }
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.detail || "Import fehlgeschlagen.");
+                return data;
+            };
+
+            try {
+                const preview = await send(true);
+                if (!preview) return;
+                const note = preview.warnings.length ? `\n\nHinweise (${preview.warnings.length}):\n${preview.warnings.slice(0, 5).join("\n")}` : "";
+                const ok = confirm(
+                    `Vorschau (noch nichts gespeichert):\n` +
+                    `• ${preview.created} neue Produkte\n• ${preview.updated} werden aktualisiert\n` +
+                    `• ${preview.unchanged} unverändert\n• ${preview.skipped} übersprungen${note}\n\n` +
+                    `Einkaufspreise bleiben unverändert. Jetzt importieren?`
+                );
+                if (!ok) return;
+                const result = await send(false);
+                if (!result) return;
+                showBanner(`Import fertig: ${result.created} neu, ${result.updated} aktualisiert.`, false);
+                loadProducts();
+            } catch (err) {
+                showBanner(err.message, true);
+            }
+        }
+
+        async function importFromEbay() {
+            const btn = document.getElementById("ebay-import-btn");
+            const label = document.getElementById("ebay-import-label");
+            const original = label.innerText;
+            btn.disabled = true;
+            label.innerText = "Importiere…";
+            try {
+                let found = 0, created = 0, known = 0, connected = 0;
+                const problems = [];
+                for (const path of ["ebay", "shopify", "amazon"]) {
+                    const response = await fetch(`${API_URL}/${path}/import-products`, { method: "POST", headers: authHeaders() });
+                    if (response.status === 401) { logout(); return; }
+                    const data = await response.json().catch(() => ({}));
+                    if (response.status === 400) continue;  // that channel is not connected
+                    connected++;
+                    if (!response.ok) { problems.push(data.detail || "Import fehlgeschlagen."); continue; }
+                    found += data.listings_found; created += data.products_created; known += data.already_known;
+                }
+                if (connected === 0) problems.push("Kein eBay-Konto, Shopify-Shop oder Amazon-Konto verbunden.");
+                if (problems.length && created === 0 && found === 0) { showBanner(problems.join(" | "), true); return; }
+                showBanner(`${found} Angebote gefunden: ${created} neue Produkte, ${known} schon vorhanden.` + (problems.length ? ` (${problems.join(" | ")})` : ""), problems.length > 0);
+                loadProducts();
+            } catch (err) {
+                showBanner("Serverfehler, bitte erneut versuchen.", true);
+            } finally {
+                btn.disabled = false;
+                label.innerText = original;
+            }
+        }
+
+        async function callPullStock(body) {
+            const response = await fetch(`${API_URL}/ebay/pull-stock`, { method: "POST", headers: authHeaders(true), body: JSON.stringify(body) });
+            if (response.status === 401) { logout(); return null; }
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "eBay-Fehler");
+            return data;
+        }
+
+        async function previewEbayStock() {
+            const btn = document.getElementById("ebay-stock-btn");
+            const box = document.getElementById("ebay-stock-preview");
+            document.getElementById("ebay-stock-panel").classList.remove("hidden");
+            document.getElementById("ebay-stock-panel").scrollIntoView({ behavior: "smooth", block: "nearest" });
+            document.getElementById("ebay-stock-apply").classList.add("hidden");
+            box.textContent = "Lade von eBay…";
+            btn.disabled = true;
+            try {
+                const data = await callPullStock({ dry_run: true });
+                if (!data) return;
+                showEbayStock(data);
+                if (data.new_orders) loadProducts();
+            } catch (err) {
+                box.textContent = err.message;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function showEbayStock(data) {
+            const text = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            const rows = data.items.map(i => `<tr class="border-t border-slate-100">
+                    <td class="py-1 pr-2"><input type="checkbox" class="es-check" checked value="${text(i.product_id)}" data-qty="${Number(i.ebay_quantity)}"></td>
+                    <td class="py-1 pr-3">${text(i.title)}<div class="text-xs text-slate-400">${text(i.sku)}</div></td>
+                    <td class="py-1 px-3 text-right">${Number(i.shipsync_quantity)}</td>
+                    <td class="py-1 px-3 text-right font-bold">${Number(i.ebay_quantity)}</td>
+                </tr>`).join("");
+            const notes = [`Schon gleich: ${data.equal}.`, `Ohne aktives eBay-Angebot (bleibt unverändert): ${data.without_listing}.`];
+            if (data.new_orders) notes.unshift(`Neu abgerufene Bestellungen: ${data.new_orders}.`);
+            const unclear = data.ambiguous.map(a => `<div class="text-amber-700">${text(a.title)}: mehrere Angebote (${a.item_ids.map(text).join(", ")}), wird nicht automatisch geändert.</div>`).join("");
+            document.getElementById("ebay-stock-preview").innerHTML = (data.items.length
+                ? `<div class="overflow-x-auto"><table class="min-w-full"><thead><tr class="text-left text-slate-500"><th></th><th>Produkt</th><th class="px-3 text-right">NettoDesk</th><th class="px-3 text-right">eBay</th></tr></thead><tbody>${rows}</tbody></table></div>`
+                : "<b>Keine Abweichungen.</b>") + unclear + `<div class="text-slate-500">${notes.join(" ")}</div>`;
+            document.getElementById("ebay-stock-apply").classList.toggle("hidden", data.items.length === 0);
+        }
+
+        async function applyEbayStock() {
+            const confirmed = Object.fromEntries([...document.querySelectorAll(".es-check:checked")].map(c => [c.value, Number(c.dataset.qty)]));
+            if (Object.keys(confirmed).length === 0) { showBanner("Bitte mindestens ein Produkt ankreuzen.", true); return; }
+            const apply = document.getElementById("ebay-stock-apply");
+            apply.disabled = true;
+            try {
+                const data = await callPullStock({ dry_run: false, confirmed });
+                if (!data) return;
+                document.getElementById("ebay-stock-panel").classList.add("hidden");
+                showBanner(`In NettoDesk gespeichert: ${data.updated}.` + (data.outdated.length ? ` Nicht geändert, weil sich die Zahlen inzwischen geändert haben: ${data.outdated.length}. Bitte neu holen.` : ""), data.outdated.length > 0);
+                loadProducts();
+            } catch (err) {
+                showBanner(err.message, true);
+            } finally {
+                apply.disabled = false;
+            }
+        }
+
         function euro(value) {
             return value === null || value === undefined ? "—" : `${Number(value).toFixed(2)} €`;
         }
@@ -354,6 +670,7 @@
             const map = {
                 order: t("products.reasonOrder"),
                 ebay_sync: t("products.reasonEbaySync"),
+                ebay_stock: t("products.reasonEbayStock"),
                 restock: t("products.reasonRestock"),
                 manual_correction: t("products.reasonCorrection"),
             };
@@ -364,6 +681,11 @@
             const d = new Date(isoString);
             return d.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
         }
+
+        const usdOptions = { apiUrl: API_URL, headers: () => authHeaders() };
+        const productUsd = UsdConverter.attach(document.getElementById("usd-product"),
+            { ...usdOptions, price: "field-purchase", shipping: "field-supplier-ship" });
+        let stockUsd = null;
 
         function openForm(product = null) {
             document.getElementById("form-panel").classList.remove("hidden");
@@ -376,13 +698,19 @@
             document.getElementById("field-shelf").value = product ? (product.shelf_location || "") : "";
             document.getElementById("field-image").value = product ? (product.image_url || "") : "";
             document.getElementById("field-purchase").value = product ? (product.purchase_price ?? "") : "";
+            document.getElementById("field-supplier-ship").value = product ? (product.supplier_shipping_cost ?? "") : "";
+            document.getElementById("field-packaging").value = product ? (product.packaging_cost ?? "") : "";
+            document.getElementById("field-fee-percent").value = product ? (product.ebay_fee_percent ?? "") : "";
             document.getElementById("field-selling").value = product ? (product.selling_price ?? "") : "";
+            originalSelling = product && product.selling_price != null ? Number(product.selling_price) : null;
             document.getElementById("field-stock").value = product ? (product.stock_quantity ?? 0) : 0;
+            originalStock = product ? (product.stock_quantity ?? 0) : null;
             document.getElementById("field-weight").value = product && product.weight_kg != null ? Number(product.weight_kg) : "";
             document.getElementById("field-length").value = product ? (product.length_cm ?? "") : "";
             document.getElementById("field-width").value = product ? (product.width_cm ?? "") : "";
             document.getElementById("field-height").value = product ? (product.height_cm ?? "") : "";
             document.getElementById("field-image-file").value = "";
+            productUsd.reset();
             const preview = document.getElementById("image-preview");
             if (product && product.image_url) {
                 preview.src = product.image_url;
@@ -440,6 +768,85 @@
             }
         }
 
+        let originalSelling = null;
+        let originalStock = null;
+
+        function confirmZero() {
+            return confirm("Menge 0 wird auch an eBay gesendet. Das Angebot ist dann ausverkauft und kann von eBay beendet werden. Fortfahren?");
+        }
+
+        async function pushOnePrice(productId) {
+            try {
+                const response = await fetch(`${API_URL}/ebay/push-prices`, {
+                    method: "POST", headers: authHeaders(true),
+                    body: JSON.stringify({ product_ids: [productId], dry_run: false }),
+                });
+                const data = await response.json();
+                if (!response.ok) { showBanner(data.detail || "eBay-Fehler", true); return; }
+                if (data.updated > 0) showBanner("Preis auch bei eBay geändert.", false);
+                else if (data.failed > 0) showBanner("eBay hat den Preis abgelehnt: " + (data.errors[0] || data.items[0]?.result || ""), true);
+                else showBanner("Kein passendes eBay-Angebot gefunden oder Preis schon gleich.", false);
+            } catch (err) {
+                showBanner("Preis konnte nicht an eBay gesendet werden.", true);
+            }
+        }
+
+        // Edit stock or price right in the list; saves in NettoDesk and sends the same value to eBay.
+        function inlineEdit(id, field) {
+            const p = (window.__products || []).find(x => x.id === id);
+            if (!p) return;
+            if (p.unlisted) { openForm(p); return; }
+            const isStock = field === "stock_quantity";
+            const cell = document.getElementById((isStock ? "cell-stock-" : "cell-price-") + id);
+            const value = isStock ? (p.stock_quantity ?? 0) : (p.selling_price ?? "");
+            cell.innerHTML = `
+                <input id="ie-${id}" type="number" ${isStock ? 'step="1" min="0"' : 'step="0.01" min="0"'} value="${value}" class="p-1 w-20 rounded border border-slate-300 text-sm">
+                <button onclick='inlineSave(${JSON.stringify(id)}, ${JSON.stringify(field)})' class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold py-1 px-2 rounded">Speichern + eBay</button>
+                <button onclick="loadProducts()" class="text-slate-500 text-xs ml-1">✕</button>`;
+            document.getElementById("ie-" + id).focus();
+        }
+
+        async function inlineSave(id, field) {
+            const raw = document.getElementById("ie-" + id).value;
+            if (raw === "") { showBanner("Bitte einen Wert eingeben.", true); return; }
+            const isStock = field === "stock_quantity";
+            const value = Number(raw);
+            const p = (window.__products || []).find(x => x.id === id) || {};
+            if (await editorIfVariations(id)) { loadProducts(); return; }
+            if (isStock && value === 0 && (p.stock_quantity ?? 0) !== 0 && !confirmZero()) return;
+            try {
+                const response = await fetch(`${API_URL}/products/${id}`, {
+                    method: "PATCH", headers: authHeaders(true),
+                    body: JSON.stringify(isStock ? { stock_quantity: value, stock_seen: p.stock_quantity ?? 0 } : { [field]: value }),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json();
+                if (!response.ok) { showBanner(data.detail || t("products.saveFailed"), true); return; }
+                if (isStock) {
+                    const sent = data.ebay_quantity_results || [];
+                    if (sent.some(r => r.status === "failed" && String(r.error).includes("Varianten"))) { openListingEditor(id); loadProducts(); return; }
+                    const note = ebayQuantityNote(sent);
+                    showBanner(note ? note.text : "Menge gespeichert.", note ? note.isError : false);
+                    loadProducts();
+                    return;
+                }
+                const push = await fetch(`${API_URL}/ebay/push-prices`, {
+                    method: "POST", headers: authHeaders(true),
+                    body: JSON.stringify({ product_ids: [id], dry_run: false, include_price: true, include_quantity: false }),
+                });
+                const result = await push.json();
+                const what = "Preis";
+                if (!push.ok) showBanner(`${what} in NettoDesk gespeichert, aber eBay: ` + (result.detail || "Fehler"), true);
+                else if (result.updated > 0) showBanner(`${what} in NettoDesk und bei eBay geändert.`, false);
+                else if (result.failed > 0) showBanner(`${what} in NettoDesk gespeichert, eBay lehnte ab: ` + (result.items[0]?.result || result.errors[0] || ""), true);
+                else if (result.no_ebay_match > 0) showBanner(`${what} in NettoDesk gespeichert – kein passendes eBay-Angebot gefunden.`, true);
+                else showBanner(`${what} gespeichert; bei eBay war er schon gleich.`, false);
+            } catch (err) {
+                showBanner(t("products.serverErrorRetry"), true);
+            }
+            loadProducts();
+        }
+
         async function saveProduct() {
             const errorBox = document.getElementById("form-error");
             errorBox.classList.add("hidden");
@@ -456,6 +863,9 @@
 
             const purchaseRaw = document.getElementById("field-purchase").value;
             const sellingRaw = document.getElementById("field-selling").value;
+            const shipRaw = document.getElementById("field-supplier-ship").value;
+            const packRaw = document.getElementById("field-packaging").value;
+            const feeRaw = document.getElementById("field-fee-percent").value;
             const stockRaw = document.getElementById("field-stock").value;
             const weightRaw = document.getElementById("field-weight").value;
             const lengthRaw = document.getElementById("field-length").value;
@@ -468,6 +878,9 @@
                 shelf_location: document.getElementById("field-shelf").value.trim() || null,
                 image_url: document.getElementById("field-image").value.trim() || null,
                 purchase_price: purchaseRaw === "" ? null : Number(purchaseRaw),
+                supplier_shipping_cost: shipRaw === "" ? null : Number(shipRaw),
+                packaging_cost: packRaw === "" ? null : Number(packRaw),
+                ebay_fee_percent: feeRaw === "" ? null : Number(feeRaw),
                 selling_price: sellingRaw === "" ? null : Number(sellingRaw),
                 stock_quantity: stockRaw === "" ? 0 : Number(stockRaw),
                 weight_kg: weightRaw === "" ? null : Number(weightRaw),
@@ -475,6 +888,13 @@
                 width_cm: widthRaw === "" ? null : Number(widthRaw),
                 height_cm: heightRaw === "" ? null : Number(heightRaw),
             };
+
+            if (id && originalStock !== null) {
+                // untouched: not sent, so a newer number from eBay stays
+                if (payload.stock_quantity === originalStock) delete payload.stock_quantity;
+                else if (payload.stock_quantity === 0 && !confirmZero()) return;
+                else payload.stock_seen = originalStock;
+            }
 
             try {
                 const response = await fetch(
@@ -497,8 +917,13 @@
                 }
 
                 closeForm();
-                showBanner(id ? t("products.updated") : t("products.created"), false);
+                const note = ebayQuantityNote(data.ebay_quantity_results);
+                showBanner((id ? t("products.updated") : t("products.created")) + (note ? " " + note.text : ""), note ? note.isError : false);
                 loadProducts();
+                if (id && payload.selling_price != null && payload.selling_price !== originalSelling
+                    && confirm("Der Preis wurde in NettoDesk geändert. Jetzt auch bei eBay ändern (sofort für Käufer sichtbar)?")) {
+                    await pushOnePrice(id);
+                }
             } catch (err) {
                 errorBox.innerText = t("products.serverErrorRetry");
                 errorBox.classList.remove("hidden");
@@ -547,7 +972,8 @@
                     showBanner(data.detail || t("products.restockFailed"), true);
                     return;
                 }
-                showBanner(`${quantity} ${t("products.restockSuccess")} "${title}".`, false);
+                const note = ebayQuantityNote(data.ebay_quantity_results);
+                showBanner(`${quantity} ${t("products.restockSuccess")} "${title}".` + (note ? " " + note.text : ""), note ? note.isError : false);
                 loadProducts();
             } catch (err) {
                 showBanner(t("products.serverError"), true);
@@ -593,13 +1019,174 @@
             document.getElementById("history-panel").classList.add("hidden");
         }
 
-        function renderProducts(products) {
+        let currentTab = "available";
+        let soldSort = "none"; // none | desc | asc
+
+        function setTab(tab) { currentTab = tab; applyView(); }
+
+        function toggleSoldSort() {
+            soldSort = soldSort === "none" ? "desc" : soldSort === "desc" ? "asc" : "none";
+            applyView();
+        }
+
+        const plain = s => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+        // What the unlisted goods cost: only what is known is added up, the rest is named.
+        function showStockValue(waiting) {
+            const box = document.getElementById("stock-value");
+            box.classList.toggle("hidden", currentTab !== "stock");
+            const known = waiting.filter(p => p.purchase_price !== null);
+            const value = known.reduce((sum, p) => sum + p.stock_quantity * (Number(p.purchase_price) + Number(p.supplier_shipping_cost || 0)), 0);
+            const pieces = waiting.reduce((sum, p) => sum + (p.stock_quantity || 0), 0);
+            const unknown = waiting.filter(p => p.purchase_price === null);
+            box.innerHTML = `<p class="font-bold">Gebundenes Kapital (nicht angeboten): ${value.toFixed(2).replace(".", ",")} € · ${pieces} Stück in ${waiting.length} Produkt(en)</p>`
+                + (unknown.length ? `<p class="text-amber-700">Unvollständig: Bei ${unknown.length} Produkt(en) fehlt der Einkaufspreis; sie sind in der Summe nicht enthalten.</p>` : "")
+                + `<p class="text-slate-500">Einkaufspreis plus Lieferantenversand. Nur zur Übersicht, keine steuerliche Bewertung.</p>`;
+        }
+
+        function openStockForm() {
+            const form = document.getElementById("stock-form");
+            form.reset();
+            stockUsd = stockUsd || UsdConverter.attach(document.getElementById("usd-stock"), { ...usdOptions, price: "st-price" });
+            stockUsd.reset();
+            form.classList.remove("hidden");
+            form.scrollIntoView({ block: "nearest" });
+        }
+
+        async function saveStock(event) {
+            event.preventDefault();
+            const value = id => document.getElementById(id).value.trim();
+            try {
+                let image_url = null;
+                const file = document.getElementById("st-image").files[0];
+                if (file) {
+                    const data = new FormData();
+                    data.append("file", file);
+                    const upload = await fetch(`${API_URL}/uploads/product-image`, { method: "POST", headers: authHeaders(), body: data });
+                    const result = await upload.json().catch(() => ({}));
+                    if (!upload.ok) { showBanner("Das Bild wurde nicht hochgeladen: " + (result.detail || upload.status), true); return; }
+                    image_url = result.url || result.image_url;
+                }
+                const body = { title: value("st-title"), sku: value("st-sku") || "LAGER-" + Date.now().toString().slice(-8),
+                    stock_quantity: Number(value("st-quantity")), purchase_price: value("st-price") === "" ? null : value("st-price"),
+                    acquired_on: value("st-date") || null, image_url, unlisted: true };
+                const response = await fetch(`${API_URL}/products`, { method: "POST", headers: authHeaders(true), body: JSON.stringify(body) });
+                const result = await response.json().catch(() => ({}));
+                if (response.status === 401) { logout(); return; }
+                if (!response.ok) { showBanner(result.detail || "Speichern fehlgeschlagen.", true); return; }
+                document.getElementById("stock-form").classList.add("hidden");
+                currentTab = "stock";
+                showBanner("Ware im Lager gespeichert.", false);
+                await loadProducts();
+            } catch (err) { showBanner(t("products.serverErrorRetry"), true); }
+        }
+
+        const nameWords = s => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+
+        function openLinkPanel(id) {
+            const all = window.__products || [];
+            const stock = all.find(p => p.id === id);
+            if (!stock) return;
+            const own = nameWords(stock.title);
+            const shared = p => [...nameWords(p.title)].filter(w => own.has(w)).length;
+            // similar names come first, but nothing is preselected
+            const listed = all.filter(p => p.active && !p.unlisted && p.id !== id).sort((a, b) => shared(b) - shared(a));
+            const panel = document.getElementById("link-panel");
+            panel.innerHTML = `<h3 class="font-bold text-base">„${plain(stock.title)}“ mit einem Angebot verknüpfen</h3>
+                <p class="text-slate-500">Es bleibt ein Produkt: SKU, Titel und Bild des Angebots, dazu Kosten, Einkäufe und Verlauf der Lagerware. Prüfe Farbe, Länge und Variante. Das lässt sich hier nicht rückgängig machen.</p>
+                <label class="block">Angebotenes Produkt <select id="ln-target" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="">— wählen —</option>${listed.map(p => `<option value="${plain(p.id)}">${plain(p.title)} (SKU ${plain(p.sku)})</option>`).join("")}</select></label>
+                <div id="ln-details" class="space-y-2"></div>
+                <div class="flex gap-2"><button type="button" onclick="saveLink('${plain(id)}')" class="bg-sky-700 text-white font-bold px-4 py-2 rounded">Verknüpfen</button><button type="button" onclick="document.getElementById('link-panel').classList.add('hidden')" class="border border-slate-300 rounded px-4 py-2">Abbrechen</button></div>`;
+            panel.classList.remove("hidden");
+            panel.scrollIntoView({ block: "nearest" });
+            document.getElementById("ln-target").onchange = event => {
+                const target = all.find(p => p.id === event.target.value);
+                const details = document.getElementById("ln-details");
+                if (!target) { details.innerHTML = ""; return; }
+                const costs = p => p.unit_cost === null ? "unbekannt" : euro(p.unit_cost);
+                const differ = stock.unit_cost !== null && target.unit_cost !== null && ["purchase_price", "supplier_shipping_cost", "packaging_cost"].some(f => Number(stock[f] || 0) !== Number(target[f] || 0));
+                details.innerHTML = `<p>Im Lager: <b>${stock.stock_quantity}</b> Stück, Kosten je Stück ${costs(stock)} · Beim Angebot: <b>${target.stock_quantity}</b> Stück, Kosten ${costs(target)}</p>
+                    <label class="block">Wie viele Stück hast du wirklich insgesamt? <input id="ln-quantity" type="number" min="0" step="1" class="mt-1 w-32 p-2 border border-slate-300 rounded"></label>
+                    <p class="text-slate-500">Nicht einfach addieren, wenn das Angebot dieselben Stücke schon zählt. Die Zahl wird nur in NettoDesk gespeichert, nicht an den Shop gesendet.</p>
+                    ${differ ? `<fieldset class="space-y-1"><legend>Welche Kosten gelten?</legend><label class="block"><input type="radio" name="ln-cost" value="stock"> die der Lagerware (${costs(stock)})</label><label class="block"><input type="radio" name="ln-cost" value="listing"> die des Angebots (${costs(target)})</label></fieldset>` : ""}`;
+            };
+        }
+
+        async function saveLink(id) {
+            const target = document.getElementById("ln-target").value;
+            const quantity = document.getElementById("ln-quantity");
+            if (!target || !quantity || quantity.value === "") { showBanner("Bitte das Produkt wählen und die richtige Stückzahl eingeben.", true); return; }
+            const chosen = document.querySelector('input[name="ln-cost"]:checked');
+            if (document.querySelector('input[name="ln-cost"]') && !chosen) { showBanner("Bitte wählen, welche Kosten gelten.", true); return; }
+            if (!confirm("Jetzt verknüpfen? Aus beiden wird ein Produkt.")) return;
+            try {
+                const response = await fetch(`${API_URL}/products/${id}/link`, { method: "POST", headers: authHeaders(true),
+                    body: JSON.stringify({ listing_product_id: target, stock_quantity: Number(quantity.value), cost_from: chosen ? chosen.value : null }) });
+                const result = await response.json().catch(() => ({}));
+                if (response.status === 401) { logout(); return; }
+                if (!response.ok) { showBanner(result.detail || "Verknüpfen fehlgeschlagen.", true); return; }
+                document.getElementById("link-panel").classList.add("hidden");
+                currentTab = "available";
+                const note = ebayQuantityNote(result.ebay_quantity_results);
+                showBanner("Verknüpft." + (note ? " " + note.text : ""), note ? note.isError : false);
+                await loadProducts();
+            } catch (err) { showBanner(t("products.serverErrorRetry"), true); }
+        }
+
+        function applyView() {
+            const all = window.__products || [];
+            const waiting = all.filter(p => p.unlisted && p.active);
+            // A deactivated ("deleted") product is only listed under its own tab.
+            const inactive = all.filter(p => !p.active);
+            const offered = all.filter(p => p.active && !p.unlisted);
+            if (currentTab === "inactive" && !inactive.length) currentTab = "available";
+            let list = currentTab === "stock" ? waiting : currentTab === "inactive" ? inactive
+                : offered.filter(p => currentTab === "soldout" ? (p.stock_quantity ?? 0) === 0 : (p.stock_quantity ?? 0) > 0);
+            showStockValue(waiting);
+            if (soldSort !== "none") {
+                list = [...list].sort((a, b) => soldSort === "desc"
+                    ? (b.sold_quantity ?? 0) - (a.sold_quantity ?? 0)
+                    : (a.sold_quantity ?? 0) - (b.sold_quantity ?? 0));
+            }
+            const soldoutCount = offered.filter(p => (p.stock_quantity ?? 0) === 0).length;
+            const on = "bg-brand-soft border-brand";
+            document.getElementById("tab-available").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "available" ? on : "border-slate-300");
+            document.getElementById("tab-soldout").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "soldout" ? on : "border-slate-300");
+            document.getElementById("tab-stock").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "stock" ? on : "border-slate-300");
+            document.getElementById("tab-inactive").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "inactive" ? on : "border-slate-300") + (inactive.length ? "" : " hidden");
+            document.getElementById("tab-inactive").innerText = `Deaktiviert (${inactive.length})`;
+            document.getElementById("tab-stock").innerText = `Im Lager, nicht angeboten (${waiting.length})`;
+            document.getElementById("tab-available").innerText = `Verfügbar (${offered.length - soldoutCount})`;
+            document.getElementById("tab-soldout").innerText = `Ausverkauft (${soldoutCount})`;
+            document.getElementById("sort-sold").innerText = soldSort === "desc" ? "Verkauft: meiste zuerst ▼" : soldSort === "asc" ? "Verkauft: wenigste zuerst ▲" : "Verkauft: Standard";
+            renderProducts(list, all.length === 0);
+        }
+
+        const ROW_ICONS = {
+            pictures: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/>',
+            send: '<path d="M22 2 11 13"/><path d="m22 2-7 20-4-9-9-4z"/>',
+            link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+            edit: '<path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/>',
+            restock: '<path d="M21 10V8a2 2 0 0 0-1-1.7l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.7l7 4a2 2 0 0 0 2 0l1-.6"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/><path d="M16 17h6"/><path d="M19 14v6"/>',
+            history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+            deactivate: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
+            postage: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m2 7 10 7 10-7"/>'
+        };
+
+        // Icon-only table action; the label stays available as tooltip and for screen readers.
+        function rowAction(icon, label, onclick, colors) {
+            const esc = v => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;");
+            return `<button type="button" onclick="${esc(onclick)}" class="inline-flex items-center justify-center w-8 h-8 rounded-md ${colors}" title="${esc(label)}" aria-label="${esc(label)}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ROW_ICONS[icon]}</svg></button>`;
+        }
+
+        function renderProducts(products, noProductsAtAll) {
             const tbody = document.getElementById("products-tbody");
             const emptyState = document.getElementById("empty-state");
             const tableWrap = document.getElementById("table-wrap");
 
             if (products.length === 0) {
-                emptyState.classList.remove("hidden");
+                if (noProductsAtAll) emptyState.classList.remove("hidden");
+                else emptyState.classList.add("hidden");
                 tableWrap.classList.add("hidden");
                 return;
             }
@@ -608,32 +1195,145 @@
 
             tbody.innerHTML = products.map(p => `
                 <tr class="border-b border-slate-200 ${p.active ? "" : "opacity-50"}">
-                    <td class="p-3">
+                    <td class="px-3 py-1"><input type="checkbox" class="row-check" value="${p.id}" onchange="resetPreview()"></td>
+                    <td class="px-3 py-1">
                         ${p.image_url
-                            ? `<img src="${p.image_url}" class="w-10 h-10 object-cover rounded" onerror="this.style.display='none'">`
-                            : `<div class="w-10 h-10 bg-slate-100 rounded"></div>`}
+                            ? `<a href="${p.image_url}" target="_blank" rel="noopener"><img src="${p.image_url}" class="w-16 h-16 min-w-[4rem] max-w-none object-cover rounded" onerror="this.style.display='none'"></a>`
+                            : `<div class="w-16 h-16 min-w-[4rem] bg-slate-100 rounded"></div>`}
                     </td>
-                    <td class="p-3 font-mono text-xs">${p.sku}</td>
-                    <td class="p-3">${p.title}</td>
-                    <td class="p-3 text-slate-500">${p.shelf_location || "—"}</td>
-                    <td class="p-3 ${p.stock_quantity === 0 ? "text-red-600 font-semibold" : ""}">${p.stock_quantity ?? 0}</td>
-                    <td class="p-3">${euro(p.purchase_price)}</td>
-                    <td class="p-3">${euro(p.selling_price)}</td>
-                    <td class="p-3 ${p.profit_per_unit >= 0 ? "text-emerald-600" : "text-red-600"}">${euro(p.profit_per_unit)}</td>
-                    <td class="p-3">${p.margin_percent !== null && p.margin_percent !== undefined ? p.margin_percent + " %" : "—"}</td>
-                    <td class="p-3">
-                        <span class="px-2 py-1 rounded text-xs ${p.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}">
-                            ${p.active ? t("products.statusActive") : t("products.statusInactive")}
+                    <td class="px-3 py-1 font-mono text-xs">${p.sku}</td>
+                    <td class="px-3 py-1"><div class="w-44 2xl:w-72 truncate" title="${String(p.title).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">${p.title}</div></td>
+                    <td class="px-3 py-1 text-slate-500">${p.shelf_location || "—"}</td>
+                    <td class="px-3 py-1 whitespace-nowrap ${p.stock_quantity === 0 ? "text-red-600 font-semibold" : ""}" id="cell-stock-${p.id}">${p.stock_quantity ?? 0} <button onclick='inlineEdit(${JSON.stringify(p.id)}, "stock_quantity")' class="text-blue-600 hover:text-blue-700 text-xs ml-1" title="Menge ändern (auch bei eBay)">✎</button></td>
+                    <td class="px-3 py-1 font-semibold">${p.sold_quantity ?? 0}</td>
+                    <td class="px-3 py-1">${euro(p.purchase_price)}</td>
+                    <td class="px-3 py-1">${euro(p.unit_cost)}</td>
+                    <td class="px-3 py-1 whitespace-nowrap" id="cell-price-${p.id}">${euro(p.selling_price)} <button onclick='inlineEdit(${JSON.stringify(p.id)}, "selling_price")' class="text-blue-600 hover:text-blue-700 text-xs ml-1" title="Preis ändern (auch bei eBay)">✎</button></td>
+                    <td class="px-3 py-1 ${p.profit_per_unit >= 0 ? "text-emerald-600" : "text-red-600"}">${euro(p.profit_per_unit)}</td>
+                    <td class="px-3 py-1">${p.margin_percent !== null && p.margin_percent !== undefined ? p.margin_percent + " %" : "—"}</td>
+                    <td class="px-3 py-1">
+                        <span class="px-2 py-1 rounded text-xs ${p.unlisted && p.active ? "bg-amber-100 text-amber-800" : p.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}">
+                            ${p.unlisted && p.active ? "Nicht angeboten" : p.active ? t("products.statusActive") : t("products.statusInactive")}
                         </span>
                     </td>
-                    <td class="p-3 whitespace-nowrap space-x-2">
-                        <button onclick='openForm(${JSON.stringify(p)})' class="text-blue-600 hover:text-blue-700 text-xs">${t("products.edit")}</button>
-                        <button onclick='restockProduct(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})' class="text-blue-600 hover:text-blue-700 text-xs">${t("products.restock")}</button>
-                        <button onclick='showHistory(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})' class="text-slate-500 hover:text-slate-600 text-xs">${t("products.history")}</button>
-                        ${p.active ? `<button onclick='deactivateProduct(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})' class="text-red-600 hover:text-red-700 text-xs">${t("products.deactivate")}</button>` : ""}
+                    <td class="px-3 py-1 whitespace-nowrap">
+                        <div class="flex items-center gap-1">
+                        ${!p.unlisted && p.active ? rowAction("pictures", "eBay-Angebot bearbeiten (Bilder, Varianten, Preise, Mengen)", `openListingEditor(${JSON.stringify(p.id)})`, "text-amber-700 hover:bg-amber-50") : ""}
+                        ${p.unlisted && p.active ? rowAction("link", "Mit Angebot verknüpfen", `openLinkPanel(${JSON.stringify(p.id)})`, "text-sky-700 hover:bg-sky-50") : ""}
+                        ${p.active ? rowAction("send", "Anbieten (eBay, Shopify, Amazon)", `openSendTo(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})`, "text-emerald-700 hover:bg-emerald-50") : ""}
+                        ${rowAction("postage", "Porto (Briefmarke) nach Stückzahl einrichten", `Internetmarke.openTiers(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})`, "text-violet-700 hover:bg-violet-50")}
+                        ${rowAction("edit", t("products.edit"), `openForm(${JSON.stringify(p)})`, "text-blue-600 hover:bg-blue-50")}
+                        ${rowAction("restock", t("products.restock"), `restockProduct(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})`, "text-blue-600 hover:bg-blue-50")}
+                        ${rowAction("history", t("products.history"), `showHistory(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})`, "text-slate-500 hover:bg-slate-100")}
+                        ${p.active ? rowAction("deactivate", t("products.deactivate"), `deactivateProduct(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})`, "text-red-600 hover:bg-red-50") : ""}
+                        </div>
                     </td>
                 </tr>
             `).join("");
+        }
+
+        function togglePricePanel() {
+            const panel = document.getElementById("price-panel");
+            panel.classList.toggle("hidden");
+            if (!panel.classList.contains("hidden")) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+        function toggleAll(on) {
+            document.querySelectorAll(".row-check").forEach(c => c.checked = on);
+            resetPreview();
+        }
+        function resetPreview() {
+            document.getElementById("bp-preview").innerHTML = "";
+            document.getElementById("bp-apply").classList.add("hidden");
+        }
+        async function bulkPrice(dryRun) {
+            const raw = parseFloat(document.getElementById("bp-value").value);
+            if (!raw || raw <= 0) { showBanner("Bitte einen Wert größer als 0 eingeben.", true); return; }
+            const scope = document.getElementById("bp-scope").value;
+            const ids = [...document.querySelectorAll(".row-check:checked")].map(c => c.value);
+            if (scope === "selected" && ids.length === 0) { showBanner("Bitte zuerst Produkte in der Tabelle auswählen.", true); return; }
+            const body = {
+                product_ids: scope === "all" ? null : ids,
+                mode: document.getElementById("bp-mode").value,
+                value: raw * parseInt(document.getElementById("bp-dir").value),
+                round_to_99: document.getElementById("bp-round").checked,
+                dry_run: dryRun,
+            };
+            try {
+                const response = await fetch(`${API_URL}/products/bulk-price`, { method: "POST", headers: authHeaders(true), body: JSON.stringify(body) });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json();
+                if (!response.ok) { showBanner(data.detail || "Fehler", true); return; }
+                if (dryRun) {
+                    const rows = data.items.slice(0, 8).map(i => `<div>${i.sku}: ${i.old_price} € → <b>${i.new_price} €</b></div>`).join("");
+                    document.getElementById("bp-preview").innerHTML = `<b>${data.changed} Produkte werden geändert</b> (${data.skipped_no_price} ohne Preis übersprungen)${rows}${data.changed > 8 ? "<div>…</div>" : ""}`;
+                    document.getElementById("bp-apply").classList.toggle("hidden", data.changed === 0);
+                } else {
+                    showBanner(`${data.changed} Preise in NettoDesk geändert.`, false);
+                    resetPreview();
+                    await loadProducts();
+                    if (document.getElementById("bp-ebay").checked) {
+                        await pushPrices(false, data.items.map(i => i.id));
+                    }
+                }
+            } catch (err) {
+                showBanner("Serverfehler, bitte erneut versuchen.", true);
+            }
+        }
+
+        let shopifyPlanned = 0;
+        async function loadShopifyPush() {
+            try {
+                const r = await fetch(`${API_URL}/shopify/accounts`, { headers: authHeaders() });
+                if (r.ok && (await r.json()).some(a => a.status === "CONNECTED")) document.getElementById("shopify-push").classList.remove("hidden");
+            } catch (e) {}
+        }
+        async function pushShopify(dryRun) {
+            const box = document.getElementById("shopify-push-result");
+            const body = { dry_run: dryRun, include_price: document.getElementById("sp-price").checked, include_quantity: document.getElementById("sp-qty").checked };
+            if (!dryRun && !confirm(`${shopifyPlanned} Änderung(en) jetzt in deinen Shopify-Shop schreiben?`)) return;
+            box.textContent = "Lade…";
+            try {
+                const r = await fetch(`${API_URL}/shopify/push-listings`, { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok) { box.textContent = typeof d.detail === "string" ? d.detail : "Fehlgeschlagen."; return; }
+                const lines = d.items.map(i => `${i.sku}: ${i.new_price !== null ? `Preis ${i.shop_price} → ${i.new_price} ` : ""}${i.new_quantity !== null ? `Menge ${i.shop_quantity} → ${i.new_quantity} ` : ""}${i.errors.join("; ")}`);
+                const head = d.applied ? `${d.updated} geändert, ${d.failed} fehlgeschlagen.` : `${d.to_change} Abweichung(en).`;
+                box.textContent = [head, ...d.errors, ...lines].join("\n");
+                shopifyPlanned = d.to_change;
+                document.getElementById("sp-apply").classList.toggle("hidden", d.applied || !d.to_change);
+            } catch (e) { box.textContent = "Keine Verbindung. Bitte im Shop prüfen, bevor du erneut sendest."; }
+        }
+        loadShopifyPush();
+
+        async function pushPrices(dryRun, explicitIds) {
+            const scope = explicitIds ? "selected" : document.getElementById("bp-scope").value;
+            const ids = explicitIds || [...document.querySelectorAll(".row-check:checked")].map(c => c.value);
+            if (scope === "selected" && ids.length === 0) { showBanner("Bitte zuerst Produkte in der Tabelle auswählen.", true); return; }
+            if (!dryRun && !confirm("Die Preise werden jetzt bei eBay geändert und sind sofort für Käufer sichtbar. Fortfahren?")) return;
+            const box = document.getElementById("ep-preview");
+            box.innerHTML = "Bitte warten…";
+            try {
+                const response = await fetch(`${API_URL}/ebay/push-prices`, {
+                    method: "POST", headers: authHeaders(true),
+                    body: JSON.stringify({ product_ids: scope === "all" ? null : ids, dry_run: dryRun }),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json();
+                if (!response.ok) { box.innerHTML = ""; showBanner(data.detail || "Fehler", true); return; }
+                const errs = data.errors.length ? `<div class="text-red-600">${data.errors.join("<br>")}</div>` : "";
+                if (dryRun) {
+                    const rows = data.items.slice(0, 8).map(i => `<div>${i.sku}: eBay ${i.ebay_price} € → <b>${i.new_price} €</b></div>`).join("");
+                    box.innerHTML = `<b>${data.to_change} Angebote würden geändert</b> (${data.no_ebay_match} Produkte ohne eBay-Angebot)${rows}${data.to_change > 8 ? "<div>…</div>" : ""}${errs}`;
+                    document.getElementById("ep-apply").classList.toggle("hidden", data.to_change === 0);
+                } else {
+                    const failed = data.items.filter(i => i.result && i.result !== "ok").map(i => `<div class="text-red-600">${i.sku}: ${i.result}</div>`).join("");
+                    box.innerHTML = `<b>${data.updated} Preise bei eBay geändert, ${data.failed} fehlgeschlagen.</b>${failed}${errs}`;
+                    document.getElementById("ep-apply").classList.add("hidden");
+                }
+            } catch (err) {
+                box.innerHTML = "";
+                showBanner("Serverfehler, bitte erneut versuchen.", true);
+            }
         }
 
         async function loadProducts() {
@@ -645,7 +1345,8 @@
                 const response = await fetch(url, { headers: authHeaders() });
                 if (response.status === 401) { logout(); return; }
                 const data = await response.json();
-                renderProducts(data);
+                window.__products = data;
+                applyView();
             } catch (err) {
                 showBanner(t("products.serverErrorReload"), true);
             }
@@ -660,6 +1361,25 @@
         }
 
         loadProducts();
+        startAutoSync(loadProducts);
+        // Drag the table left/right with the mouse to reach columns off screen.
+        (function () {
+            const wrap = document.getElementById("table-wrap");
+            let down = false, startX = 0, startLeft = 0, moved = false;
+            wrap.style.cursor = "grab";
+            wrap.addEventListener("mousedown", e => {
+                if (["INPUT", "BUTTON", "SELECT", "TEXTAREA", "A"].includes(e.target.tagName)) return;
+                down = true; moved = false; startX = e.pageX; startLeft = wrap.scrollLeft;
+            });
+            window.addEventListener("mousemove", e => {
+                if (!down) return;
+                const dx = e.pageX - startX;
+                if (Math.abs(dx) > 3) moved = true;
+                wrap.scrollLeft = startLeft - dx;
+            });
+            window.addEventListener("mouseup", () => { down = false; });
+            wrap.addEventListener("dragstart", e => e.preventDefault());
+        })();
     </script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from pydantic import BaseModel, Field
 class ProductCreate(BaseModel):
@@ -8,8 +8,13 @@ class ProductCreate(BaseModel):
     image_url: str | None = None
     shelf_location: str | None = None
     purchase_price: Decimal | None = None
+    supplier_shipping_cost: Decimal | None = Field(None, ge=0)
+    packaging_cost: Decimal | None = Field(None, ge=0)
+    ebay_fee_percent: Decimal | None = Field(None, ge=0, lt=100)
     selling_price: Decimal | None = None
     stock_quantity: int = 0
+    unlisted: bool = False
+    acquired_on: date | None = None
     weight_kg: Decimal | None = Field(None, gt=0)
     length_cm: int | None = Field(None, gt=0)
     width_cm: int | None = Field(None, gt=0)
@@ -21,9 +26,17 @@ class ProductUpdate(BaseModel):
     image_url: str | None = None
     shelf_location: str | None = None
     purchase_price: Decimal | None = None
+    supplier_shipping_cost: Decimal | None = Field(None, ge=0)
+    packaging_cost: Decimal | None = Field(None, ge=0)
+    ebay_fee_percent: Decimal | None = Field(None, ge=0, lt=100)
     selling_price: Decimal | None = None
     active: bool | None = None
     stock_quantity: int | None = None
+    # The quantity the seller saw when editing. Only with it is a change sent to eBay,
+    # and an untouched field cannot overwrite a newer number.
+    stock_seen: int | None = None
+    unlisted: bool | None = None
+    acquired_on: date | None = None
     weight_kg: Decimal | None = Field(None, gt=0)
     length_cm: int | None = Field(None, gt=0)
     width_cm: int | None = Field(None, gt=0)
@@ -35,9 +48,15 @@ class ProductOut(BaseModel):
     image_url: str | None
     shelf_location: str | None
     purchase_price: Decimal | None
+    supplier_shipping_cost: Decimal | None = None
+    packaging_cost: Decimal | None = None
+    ebay_fee_percent: Decimal | None = None
+    unit_cost: Decimal | None = None
     selling_price: Decimal | None
     active: bool
     stock_quantity: int
+    unlisted: bool = False
+    acquired_on: date | None = None
     weight_kg: Decimal | None
     length_cm: int | None
     width_cm: int | None
@@ -46,6 +65,10 @@ class ProductOut(BaseModel):
     # above so it can never drift out of sync with them.
     profit_per_unit: Decimal | None = None
     margin_percent: Decimal | None = None
+    # Units sold so far (non-canceled orders); filled by the list endpoint.
+    sold_quantity: int = 0
+    # After a quantity change: what happened at eBay (see services/ebay_quantity_push).
+    ebay_quantity_results: list[dict] | None = None
     class Config:
         from_attributes = True
 class RestockCreate(BaseModel):

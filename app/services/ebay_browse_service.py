@@ -30,6 +30,16 @@ from app.config import settings
 # daily Browse API call quota on a single search.
 ENRICH_LIMIT = 15
 
+# Listings read per call when filtering by listing date (Browse API maximum).
+DATE_WINDOW = 200
+# With a date filter, up to this many windows are read at once (5 x 200 = 1000
+# listings), so a seller's recent listings are not lost among older ones.
+DATE_PAGES = 5
+# Browse API: offset + limit must stay within 10,000.
+MAX_BROWSE_OFFSET = 10000
+
+SELLER_ONLY_QUERY = "(für,mit,und,set,usb,kabel,the,for,with,and,neu,new,pro,stück,x,1,2,3)"
+
 EBAY_TOKEN_URLS = {
     "SANDBOX": "https://api.sandbox.ebay.com/identity/v1/oauth2/token",
     "PRODUCTION": "https://api.ebay.com/identity/v1/oauth2/token",
@@ -101,7 +111,47 @@ def _fetch_availability(item_id: str, token: str, marketplace: str, base_url: st
         return {}
 
 
-def search_active_listings(query: str, limit: int = 30, marketplace: str = "EBAY_DE") -> list[dict]:
+def _parse_created(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def fetch_variation_image(legacy_item_id: str, legacy_variation_id: str, marketplace: str = "EBAY_DE") -> str | None:
+    """
+    Photo of one specific variation (e.g. the colour that was ordered) via
+    getItemByLegacyId. Returns None (never raises) on any failure - a missing
+    photo must never block an order import.
+    """
+    try:
+        token = _get_app_token()
+        base_url = EBAY_BROWSE_BASE[settings.ebay_environment]
+        resp = httpx.get(
+            f"{base_url}/buy/browse/v1/item/get_item_by_legacy_id",
+            headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": marketplace},
+            params={"legacy_item_id": legacy_item_id, "legacy_variation_id": legacy_variation_id},
+            timeout=10.0,
+        )
+        if resp.status_code != 200:
+            return None
+        return (resp.json().get("image") or {}).get("imageUrl")
+    except (httpx.HTTPError, ValueError, KeyError):
+        return None
+
+
+def search_active_listings(
+    query: str,
+    limit: int = 30,
+    marketplace: str = "EBAY_DE",
+    seller: str | None = None,
+    created_after: datetime | None = None,
+    offset: int = 0,
+    enrich_all: bool = False,
+    stats: dict | None = None,
+) -> list[dict]:
     """
     Returns a list of plain dicts (already picked down to the fields the
     frontend needs) for active listings matching `query`. Raises ValueError
@@ -110,27 +160,109 @@ def search_active_listings(query: str, limit: int = 30, marketplace: str = "EBAY
     token = _get_app_token()
     base_url = EBAY_BROWSE_BASE[settings.ebay_environment]
 
-    resp = httpx.get(
-        f"{base_url}/buy/browse/v1/item_summary/search",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "X-EBAY-C-MARKETPLACE-ID": marketplace,
-        },
-        params={"q": query, "limit": min(limit, 50)},
-        timeout=20.0,
-    )
-    if resp.status_code != 200:
-        raise ValueError(f"ebay_browse_search_failed: {resp.text}")
+    # Browse API needs a keyword. "*" is rejected for big sellers ("response too
+    # large"), so a seller-only search uses an OR list of very common words.
+    # With a date filter we read a wider window (200, the API maximum) and keep
+    # only listings whose creation date is new enough. eBay's own itemStartDate
+    # filter does not match itemCreationDate (tested live 06.12.2026: a listing
+    # created 24.02.2026 was missing from "last 365 days"), so it is not used.
+    params = {"q": query or SELLER_ONLY_QUERY, "limit": DATE_WINDOW if created_after else min(limit, 50)}
+    filters = []
+    if seller:
+        # Browse API: only active listings of exactly this seller username.
+        filters.append(f"sellers:{{{seller}}}")
+    if filters:
+        params["filter"] = ",".join(filters)
+    # No eBay-side sort on the main pages: "newlyListed" changes which listings
+    # match (tested live 06.12.2026: "Gentronix" 8 results without it, 0 with
+    # it). The page sorts. It is only used as an extra pass, see below.
 
-    items = resp.json().get("itemSummaries", [])
+    def fetch_page(page_offset: int, sort: str | None = None) -> list[dict]:
+        page_params = dict(params)
+        if page_offset:
+            page_params["offset"] = page_offset
+        if sort:
+            page_params["sort"] = sort
+        resp = httpx.get(
+            f"{base_url}/buy/browse/v1/item_summary/search",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-EBAY-C-MARKETPLACE-ID": marketplace,
+            },
+            params=page_params,
+            timeout=20.0,
+        )
+        if resp.status_code != 200:
+            raise ValueError(f"ebay_browse_search_failed: {resp.text}")
+        return resp.json().get("itemSummaries", []) or []
+
+    def fetch_newest() -> list[dict]:
+        # Extra pass, newest first. Never breaks the search: on any error the
+        # normal pages alone are used.
+        try:
+            return fetch_page(0, sort="newlyListed")
+        except (ValueError, httpx.HTTPError):
+            return []
+
+    newest: list[dict] = []
+    if not created_after:
+        items = fetch_page(offset)
+        window = params["limit"]
+    else:
+        # A date filter needs the newest listings, but eBay returns listings in
+        # relevance order, so one window of 200 can miss all recent ones of a
+        # seller with many listings (date changed -> results vanished). Read up
+        # to DATE_PAGES windows plus one newest-first pass, then filter by date.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            newest_future = pool.submit(fetch_newest) if offset == 0 else None
+            items = fetch_page(offset)
+            window = DATE_WINDOW
+            if len(items) >= DATE_WINDOW:
+                more_offsets = [
+                    offset + DATE_WINDOW * n for n in range(1, DATE_PAGES)
+                    if offset + DATE_WINDOW * (n + 1) <= MAX_BROWSE_OFFSET
+                ]
+                with ThreadPoolExecutor(max_workers=max(len(more_offsets), 1)) as pages_pool:
+                    pages = list(pages_pool.map(fetch_page, more_offsets))
+                for page_items in pages:
+                    window += DATE_WINDOW
+                    items.extend(page_items)
+                    if len(page_items) < DATE_WINDOW:
+                        break
+            if newest_future is not None:
+                newest = newest_future.result()
+
+    if stats is not None:
+        # How many listings eBay returned before our own filters, and how many
+        # were asked for: the page uses this to page on ("Mehr laden").
+        stats["raw_count"] = len(items)
+        stats["window"] = window
+
+    if newest:
+        seen_ids = {i.get("itemId") for i in items}
+        items = items + [i for i in newest if i.get("itemId") not in seen_ids]
+    if seller:
+        # eBay silently ignores the sellers filter when the name is not an
+        # exact username (tested live 06.12.2026: "rebuy" returned 46 other
+        # sellers). Keep only listings of exactly this seller.
+        wanted = seller.strip().lower()
+        items = [i for i in items if (i.get("seller") or {}).get("username", "").lower() == wanted]
+    if created_after:
+        cutoff = created_after.astimezone(timezone.utc)
+        items = [
+            i for i in items
+            if (_parse_created(i.get("itemCreationDate")) or cutoff) >= cutoff
+        ]
+        # Newest first, so the sales numbers (first ENRICH_LIMIT) go to them.
+        items.sort(key=lambda i: i.get("itemCreationDate") or "", reverse=True)
 
     # Fetch estimated availability/sold quantity for the first ENRICH_LIMIT
     # items in parallel, so total latency stays close to one round-trip
     # instead of one-per-item.
     availabilities: dict[str, dict] = {}
-    to_enrich = [item["itemId"] for item in items[:ENRICH_LIMIT] if item.get("itemId")]
+    to_enrich = [item["itemId"] for item in items[: (50 if enrich_all else ENRICH_LIMIT)] if item.get("itemId")]
     if to_enrich:
-        with ThreadPoolExecutor(max_workers=len(to_enrich)) as pool:
+        with ThreadPoolExecutor(max_workers=min(len(to_enrich), 10)) as pool:
             futures = {
                 pool.submit(_fetch_availability, item_id, token, marketplace, base_url): item_id
                 for item_id in to_enrich
@@ -142,7 +274,7 @@ def search_active_listings(query: str, limit: int = 30, marketplace: str = "EBAY
     for item in items:
         availability = availabilities.get(item.get("itemId"), {})
         price = item.get("price", {})
-        seller = item.get("seller", {})
+        seller_info = item.get("seller", {})
         image = item.get("image", {})
 
         results.append({
@@ -152,9 +284,10 @@ def search_active_listings(query: str, limit: int = 30, marketplace: str = "EBAY
             "condition": item.get("condition"),
             "image_url": image.get("imageUrl"),
             "item_web_url": item.get("itemWebUrl"),
-            "seller_username": seller.get("username"),
-            "seller_feedback_percentage": seller.get("feedbackPercentage"),
-            "seller_feedback_score": seller.get("feedbackScore"),
+            "item_creation_date": item.get("itemCreationDate"),
+            "seller_username": seller_info.get("username"),
+            "seller_feedback_percentage": seller_info.get("feedbackPercentage"),
+            "seller_feedback_score": seller_info.get("feedbackScore"),
             "estimated_available_quantity": availability.get("estimatedAvailableQuantity"),
             "estimated_sold_quantity": availability.get("estimatedSoldQuantity"),
         })

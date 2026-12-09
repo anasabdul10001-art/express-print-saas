@@ -9,6 +9,11 @@ class Settings(BaseSettings):
     ebay_client_secret: str = ""
     ebay_ru_name: str = ""  # the "RuName" eBay generates for your redirect URL, not a raw URL
     ebay_environment: str = "SANDBOX"  # SANDBOX or PRODUCTION
+    # Marketplace Account Deletion notifications. The token and the endpoint
+    # must match what's saved on eBay's Alerts & Notifications page exactly,
+    # because both are part of the challenge hash.
+    ebay_deletion_verification_token: str = ""
+    ebay_deletion_endpoint: str = "https://express-print-saas.onrender.com/ebay/account-deletion"
     # Fernet key used to encrypt eBay tokens at rest. Generate with:
     # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     token_encryption_key: str = ""
@@ -23,14 +28,22 @@ class Settings(BaseSettings):
     # Resend's own onboarding@resend.dev sandbox address (which only
     # delivers to the Resend account's own verified email until a real
     # domain is verified).
-    resend_from_email: str = "ShipSync <onboarding@resend.dev>"
+    resend_from_email: str = "NettoDesk <onboarding@resend.dev>"
     # --- Scheduled market-research snapshots ---
     # Shared secret checked on POST /market-research/tracked/run-snapshots,
     # so only our own daily scheduler (not the public internet) can trigger
     # it - it fans out to many eBay API calls and writes to the database.
     cron_secret: str = ""
+    # --- Deutsche Post INTERNETMARKE API ---
+    # App-level key and secret from developer.dhl.com; each seller connects
+    # their own Portokasse (app/models/internetmarke.py).
+    internetmarke_client_id: str = ""
+    internetmarke_client_secret: str = ""
+    # Where the print program fetches a label from, when no request is at hand (automatic stamps).
+    public_base_url: str = "https://express-print-saas.onrender.com"
+
     # --- DHL Parcel DE Shipping API ---
-    # App-level key from developer.dhl.com (one per ShipSync, required on
+    # App-level key from developer.dhl.com (one per NettoDesk, required on
     # every call regardless of which tenant's own DHL account is billed).
     # Each tenant's own billing_number/username/password (per
     # app/models/dhl_account.py) identifies whose shipping contract
@@ -53,5 +66,75 @@ class Settings(BaseSettings):
     # See app/routers/billing.py.
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
+    # --- PayPal (one payment per month, Orders v2) ---
+    # Empty = the PayPal button stays hidden and its endpoints answer 503.
+    # Sandbox: PAYPAL_API_BASE=https://api-m.sandbox.paypal.com
+    paypal_client_id: str = ""
+    paypal_client_secret: str = ""
+    paypal_api_base: str = "https://api-m.paypal.com"
+    # --- Shopify OAuth (Dev Dashboard app, authorization-code grant) ---
+    shopify_client_id: str = ""
+    shopify_client_secret: str = ""
+    shopify_redirect_uri: str = "https://express-print-saas.onrender.com/shopify/callback"
+    shopify_api_version: str = "2026-07"
+    shopify_scopes: str = (
+        "read_products,write_products,read_inventory,write_inventory,read_orders,"
+        "read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders"
+    )
+    # --- Amazon SP-API (Login with Amazon app; the SP-API needs no AWS signing any more) ---
+    amazon_lwa_client_id: str = ""
+    amazon_lwa_client_secret: str = ""
+    amazon_application_id: str = ""  # the app's id from Seller Central > Develop Apps (consent flow only)
+    amazon_redirect_uri: str = "https://express-print-saas.onrender.com/amazon/callback"
+    amazon_draft_app: bool = True  # adds version=beta to the consent URL while the app is in Draft
+    amazon_seller_central_url: str = "https://sellercentral-europe.amazon.com"
+    amazon_sp_api_host: str = "https://sellingpartnerapi-eu.amazon.com"
+    amazon_marketplace_id: str = "A1PA6795UKMFR9"  # Amazon.de
+    # --- Extra eBay scopes (messages, analytics, account policies, disputes, push) ---
+    # Space-separated. Set to an empty value to fall back to the core scopes
+    # if eBay rejects the consent screen for one of them.
+    ebay_extra_scopes: str = (
+        "https://api.ebay.com/oauth/api_scope/sell.account "
+        "https://api.ebay.com/oauth/api_scope/sell.analytics.readonly "
+        "https://api.ebay.com/oauth/api_scope/commerce.message "
+        "https://api.ebay.com/oauth/api_scope/sell.payment.dispute "
+        "https://api.ebay.com/oauth/api_scope/commerce.notification.subscription"
+    )
+    # --- AI reply suggestions and invoice reading (Groq, OpenRouter) ---
+    groq_api_key: str = ""
+    openrouter_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
+    openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
+    # --- Reading supplier invoices (free tiers, tried in this order: Groq, Mistral,
+    # OpenRouter; Groq and OpenRouter use the keys above) ---
+    mistral_api_key: str = ""
+    groq_vision_model: str = "qwen/qwen3.8-27b"
+    mistral_vision_model: str = "mistral-small-latest"
+    openrouter_vision_model: str = "google/gemma-4-31b-it:free"
+    # Public sign-up. Closed unless switched on (REGISTRATION_OPEN=true), until the
+    # legal pages and contracts for offering NettoDesk to others are complete.
+    registration_open: bool = False
+    # --- Who runs this installation (shown on Impressum, privacy page, terms) ---
+    # Set on the server; deliberately not part of the public repository.
+    operator_name: str = ""
+    operator_street: str = ""
+    operator_city: str = ""  # postcode and town
+    operator_country: str = "Deutschland"
+    operator_email: str = ""  # empty: the address already on the stored Impressum
+    operator_phone: str = ""
+    operator_vat_id: str = ""
+    # § 19 UStG: no VAT on the subscription invoices and prices. Set to false when VAT-liable.
+    operator_small_business: bool = True
+    # Daily removal of personal data that is no longer needed (services/retention_service.py)
+    retention_enabled: bool = True
+    # AI safeguards. Reply drafts send buyer messages (eBay content) to AI services, so
+    # they stay off until eBay's licence and the provider's data terms are checked.
+    ai_reply_enabled: bool = False
+    # Mistral's free tier trains on requests unless switched off in its admin panel;
+    # it is only used after that has been done and confirmed here.
+    mistral_training_disabled: bool = False
+    # Background order sync every N minutes (0 = off). The orders page also
+    # syncs by itself while it is open.
+    auto_sync_minutes: int = 0
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=False)
 settings = Settings()

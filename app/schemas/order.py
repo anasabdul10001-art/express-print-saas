@@ -1,5 +1,5 @@
 import uuid
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from pydantic import BaseModel, Field
 class OrderItemCreate(BaseModel):
@@ -10,6 +10,8 @@ class OrderCreate(BaseModel):
     items: list[OrderItemCreate] = Field(..., min_length=1)
 class OrderItemOut(BaseModel):
     id: uuid.UUID
+    # None once the product itself no longer exists; the orders page filters by it.
+    product_id: uuid.UUID | None = None
     product_title: str
     quantity: int
     unit_price: Decimal | None
@@ -49,6 +51,25 @@ class OrderOut(BaseModel):
     # Set once a real DHL shipment has been created for this order (see
     # app/services/dhl_service.py) - null otherwise.
     tracking_number: str | None = None
+    # Real eBay fees for this sale; None until fetched (needs the finances scope).
+    ebay_fees: Decimal | None = None
+    # Username of the eBay account the order came from (None for manual orders).
+    ebay_account_name: str | None = None
+    # Name of the Shopify store the order came from, and where it came from overall.
+    shopify_account_name: str | None = None
+    amazon_account_name: str | None = None
+    source: str = "manual"  # ebay / shopify / amazon / manual
+    # When the sale happened (eBay creation date, else import time); the list is newest first.
+    ordered_at: datetime | None = None
+    shipping_label_cost: Decimal | None = None
+    # Return handling (see models/order.py).
+    refund_amount: Decimal | None = None
+    item_returned_to_stock: bool = False
+    return_shipping_cost: Decimal | None = None
+    fully_refunded: bool = False
+    can_delete: bool = False  # typed in by the seller, so it may be removed again
+    ebay_quantity_results: list[dict] | None = None
+
     class Config:
         from_attributes = True
 class OrderSummaryOut(BaseModel):
@@ -61,3 +82,11 @@ class OrderSummaryOut(BaseModel):
 class ProfitHistoryPoint(BaseModel):
     date: date
     profit: Decimal
+    revenue: Decimal = Decimal("0")  # what buyers paid, minus refunds
+    orders: int = 0
+
+
+class RefundUpdate(BaseModel):
+    refund_amount: Decimal | None = Field(None, ge=0)
+    item_returned_to_stock: bool | None = None
+    return_shipping_cost: Decimal | None = Field(None, ge=0)

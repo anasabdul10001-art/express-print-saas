@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, String, DateTime, Integer, DECIMAL, ForeignKey, CheckConstraint
+from sqlalchemy import Column, Date, String, DateTime, Integer, DECIMAL, ForeignKey, CheckConstraint, Boolean, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
@@ -16,6 +16,11 @@ class Order(Base):
 
     external_order_ref = Column(String(100))  # e.g. eBay order ID, once that integration exists
     status = Column(String(20), nullable=False, default="new")
+
+    # The eBay buyer behind an imported order. It's how an account-deletion
+    # notification from eBay finds this buyer's data (see
+    # app/services/ebay_deletion_service.py).
+    buyer_username = Column(String(255), index=True)
 
     # Recipient shipping address - needed to actually create a DHL shipment
     # label later (see app/routers/dhl.py). Null for orders created manually
@@ -35,6 +40,46 @@ class Order(Base):
     # shipped through the DHL integration at all.
     tracking_number = Column(String(50), nullable=True)
 
+    # Total marketplace/payment fees for this sale (eBay Finances API, or the
+    # Shopify Payments fees on the order's transactions); null until known.
+    ebay_fees = Column(DECIMAL(10, 2), nullable=True)
+
+    # Returns / refunds. refund_amount is what was paid back to the buyer
+    # (taken from eBay's payment summary on sync, or edited by hand). By
+    # default the goods are treated as LOST (the buyer keeps them), so their
+    # cost still counts; item_returned_to_stock=True means the item came back
+    # and is resellable, so its cost is not a loss. return_shipping_cost is
+    # what the seller paid to get it back.
+    refund_amount = Column(DECIMAL(10, 2), nullable=True)
+    # Day of a refund eBay reported no transaction for; typed in for the VAT return.
+    refund_date = Column(Date, nullable=True)
+    item_returned_to_stock = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    return_shipping_cost = Column(DECIMAL(10, 2), nullable=True)
+
+    # What eBay itself reports for the sale (Fulfillment API): the amount the buyer paid
+    # (items - multi-buy discount + shipping), what is due to the seller after fees and
+    # refunds, and the payment status (PAID / PARTIALLY_REFUNDED / FULLY_REFUNDED ...).
+    ebay_buyer_total = Column(DECIMAL(10, 2), nullable=True)
+    ebay_payout = Column(DECIMAL(10, 2), nullable=True)
+    ebay_payment_status = Column(String(30), nullable=True)
+
+    # From eBay's Finances API: what the seller paid for the shipping label of this order,
+    # and the part of the fees eBay gave back when the order was (partly) refunded.
+    shipping_label_cost = Column(DECIMAL(10, 2), nullable=True)
+    ebay_fee_credit = Column(DECIMAL(10, 2), nullable=True)
+
+    # Which connected eBay account this order came from (null for manual orders).
+    ebay_account_id = Column(UUID(as_uuid=True), ForeignKey("ebay_accounts.id", ondelete="SET NULL"), nullable=True)
+
+    # Which connected Shopify store this order came from (null otherwise).
+    shopify_account_id = Column(UUID(as_uuid=True), ForeignKey("shopify_accounts.id", ondelete="SET NULL"), nullable=True)
+
+    # Which connected Amazon seller account this order came from (null otherwise).
+    amazon_account_id = Column(UUID(as_uuid=True), ForeignKey("amazon_accounts.id", ondelete="SET NULL"), nullable=True)
+
+    # When the sale happened at eBay (created_at is only when we imported it).
+    ordered_at = Column(DateTime(timezone=True), nullable=True)
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
@@ -45,6 +90,9 @@ class Order(Base):
     )
 
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
+    ebay_account = relationship("EbayAccount", foreign_keys=[ebay_account_id])
+    shopify_account = relationship("ShopifyAccount", foreign_keys=[shopify_account_id])
+    amazon_account = relationship("AmazonAccount", foreign_keys=[amazon_account_id])
 
 
 class OrderItem(Base):
@@ -73,6 +121,11 @@ class OrderItem(Base):
     # comes in but before it's picked, showing the live location prevents
     # sending someone to an empty shelf.
     shelf_location = Column(String(50))
+
+    # Photo of the exact VARIATION that was ordered (e.g. the black cable of
+    # a black/white listing). The product only keeps the listing's main
+    # photo, which can show a different colour; when this is set it wins.
+    image_url = Column(String(1000))
 
     order = relationship("Order", back_populates="items")
     product = relationship("Product")

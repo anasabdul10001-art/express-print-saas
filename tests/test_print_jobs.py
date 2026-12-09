@@ -3,7 +3,7 @@ Print job creation, including the DHL branch in
 app/routers/print_jobs.py::trigger_print_for_order - the DHL API call
 itself is mocked (see app/services/dhl_service.py's own docstring: its
 request/response shape is unverified against a live sandbox), so these
-tests cover ShipSync's own branching logic, not DHL's actual API.
+tests cover NettoDesk's own branching logic, not DHL's actual API.
 """
 
 from decimal import Decimal
@@ -24,6 +24,14 @@ DHL_CONNECT_PAYLOAD = {
     "sender_city": "Berlin",
     "sender_country": "DE",
 }
+
+
+def _connect_production(client, headers):
+    """Only a production connection is used for orders."""
+    assert client.post("/dhl/connect", headers=headers, json=DHL_CONNECT_PAYLOAD).status_code == 200
+    engine = create_engine(settings.database_url)
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE dhl_accounts SET environment='PRODUCTION'"))
 
 
 def _make_product(client, headers, **overrides):
@@ -50,18 +58,37 @@ def _set_recipient_address(order_id):
         """), {"id": order_id})
 
 
-def test_print_without_dhl_connected_uses_placeholder(client, register):
+def test_print_without_dhl_and_without_label_is_refused(client, register):
     headers, _ = register()
     product = _make_product(client, headers)
     _make_agent(client, headers)
     order = _make_order(client, headers, product)
 
     response = client.post(f"/print-jobs/order/{order['id']}", headers=headers)
-    assert response.status_code == 201
-    assert response.json()["status"] == "pending"
+    assert response.status_code == 400
+    assert "Versandetikett" in response.json()["detail"]
 
-    orders_after = client.get("/orders", headers=headers).json()
-    assert orders_after[0]["tracking_number"] is None
+
+def test_uploaded_label_is_queued_and_reprint_reuses_it(client, register):
+    headers, _ = register()
+    product = _make_product(client, headers)
+    _make_agent(client, headers)
+    order = _make_order(client, headers, product)
+    pdf = b"%PDF-1.4 fake label"
+
+    bad = client.post(f"/print-jobs/order/{order['id']}/upload-label", headers=headers,
+                      files={"file": ("x.txt", b"hello", "text/plain")})
+    assert bad.status_code == 400
+
+    ok = client.post(f"/print-jobs/order/{order['id']}/upload-label", headers=headers,
+                     files={"file": ("label.pdf", pdf, "application/pdf")}, data={"tracking_number": "JJD123"})
+    assert ok.status_code == 201
+    assert client.get(f"/print-jobs/{ok.json()['id']}/label").content == pdf
+    assert client.get("/orders", headers=headers).json()[0]["tracking_number"] == "JJD123"
+
+    again = client.post(f"/print-jobs/order/{order['id']}", headers=headers)
+    assert again.status_code == 201
+    assert client.get(f"/print-jobs/{again.json()['id']}/label").content == pdf
 
 
 def test_print_with_no_active_agent_fails(client, register):
@@ -78,7 +105,7 @@ def test_print_with_dhl_connected_but_no_address_returns_400(client, register):
     product = _make_product(client, headers)
     _make_agent(client, headers)
     order = _make_order(client, headers, product)
-    client.post("/dhl/connect", headers=headers, json=DHL_CONNECT_PAYLOAD)
+    _connect_production(client, headers)
 
     response = client.post(f"/print-jobs/order/{order['id']}", headers=headers)
     assert response.status_code == 400
@@ -91,7 +118,7 @@ def test_print_with_dhl_success_stores_label_and_tracking_number(client, registe
     _make_agent(client, headers)
     order = _make_order(client, headers, product, quantity=3)
     _set_recipient_address(order["id"])
-    client.post("/dhl/connect", headers=headers, json=DHL_CONNECT_PAYLOAD)
+    _connect_production(client, headers)
 
     fake_label = b"%PDF-1.4 fake label"
     with patch("app.routers.print_jobs.dhl_service.create_shipment_label") as mock_create:
@@ -121,7 +148,7 @@ def test_print_with_dhl_rejection_returns_502_and_leaves_order_untouched(client,
     _make_agent(client, headers)
     order = _make_order(client, headers, product)
     _set_recipient_address(order["id"])
-    client.post("/dhl/connect", headers=headers, json=DHL_CONNECT_PAYLOAD)
+    _connect_production(client, headers)
 
     with patch("app.routers.print_jobs.dhl_service.create_shipment_label") as mock_create:
         mock_create.side_effect = DhlShipmentError("DHL hat die Anfrage abgelehnt (Status 400): invalid billing number")
@@ -157,3 +184,20 @@ def test_resolve_package_falls_back_to_tenant_default_when_weight_unknown():
     weight, length, width, height = _resolve_package(order, tenant)
     assert weight == Decimal("1.0")  # fell back, not 1.0kg (2*0.5) partial sum
     assert (length, width, height) == (20, 15, 10)
+
+
+def test_a_printed_job_moves_its_order_out_of_the_not_printed_list(client, register):
+    headers, _ = register()
+    product = _make_product(client, headers)
+    agent = _make_agent(client, headers)
+    order = _make_order(client, headers, product)
+    pdf = b"%PDF-1.4 fake label"
+    job = client.post(f"/print-jobs/order/{order['id']}/upload-label", headers=headers,
+                      files={"file": ("label.pdf", pdf, "application/pdf")}).json()
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    failed = client.patch(f"/print-jobs/{job['id']}/status", headers=agent_headers, json={"status": "failed"})
+    assert failed.status_code == 200
+    assert client.get("/orders", headers=headers).json()[0]["status"] == "ready_to_print"
+    done = client.patch(f"/print-jobs/{job['id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert done.status_code == 200
+    assert client.get("/orders", headers=headers).json()[0]["status"] == "printed"

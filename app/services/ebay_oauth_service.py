@@ -41,12 +41,33 @@ EBAY_URLS = {
 # Keep this list to exactly what the platform actually uses today.
 # Adding scopes later just means re-running the consent flow, it's not a
 # breaking change - so there's no reason to over-ask up front.
-SCOPES = " ".join(
+CORE_SCOPES = " ".join(
+    [
+        "https://api.ebay.com/oauth/api_scope/sell.fulfillment",
+        "https://api.ebay.com/oauth/api_scope/sell.inventory",
+        # Lets us show which eBay account is connected next to "Connected".
+        "https://api.ebay.com/oauth/api_scope/commerce.identity.readonly",
+        # Real eBay fees per sale, so the profit shown is net of fees.
+        "https://api.ebay.com/oauth/api_scope/sell.finances",
+    ]
+)
+# Core + the optional extras (messages, analytics, policies, disputes, push).
+SCOPES = " ".join([CORE_SCOPES, settings.ebay_extra_scopes]).strip()
+
+# Accounts connected before the identity scope existed hold refresh tokens
+# that eBay rejects with invalid_scope when asked for SCOPES above. Refreshing
+# with this narrower list keeps them working until they reconnect.
+LEGACY_SCOPES = " ".join(
     [
         "https://api.ebay.com/oauth/api_scope/sell.fulfillment",
         "https://api.ebay.com/oauth/api_scope/sell.inventory",
     ]
 )
+
+IDENTITY_USER_URLS = {
+    "SANDBOX": "https://apiz.sandbox.ebay.com/commerce/identity/v1/user/",
+    "PRODUCTION": "https://apiz.ebay.com/commerce/identity/v1/user/",
+}
 
 STATE_TTL_MINUTES = 10
 
@@ -68,6 +89,9 @@ def build_authorize_url(tenant_id: UUID, db: Session) -> str:
         "response_type": "code",
         "state": state,
         "scope": SCOPES,
+        # Always show eBay's sign-in, so a second account can be chosen
+        # instead of silently re-using the browser's current eBay session.
+        "prompt": "login",
     }
     base_url = EBAY_URLS[settings.ebay_environment]["authorize"]
     return f"{base_url}?{urlencode(params)}"
@@ -89,7 +113,13 @@ def handle_callback(code: str, state: str, db: Session) -> EbayAccount:
         raise ValueError("authorization_request_expired")
 
     payload = _exchange_code_for_tokens(code)
-    return _store_tokens(tenant_id, payload, db)
+    username, immutable_id = _fetch_identity(payload["access_token"], settings.ebay_environment)
+    account = _store_tokens(tenant_id, payload, db, username, immutable_id)
+
+    account.ebay_user_id, account.ebay_immutable_id = username, immutable_id
+    db.commit()
+    db.refresh(account)
+    return account
 
 
 def get_valid_access_token(account: EbayAccount, db: Session) -> str:
@@ -141,8 +171,54 @@ def _exchange_code_for_tokens(code: str) -> dict:
     return resp.json()
 
 
-def _store_tokens(tenant_id: UUID, payload: dict, db: Session) -> EbayAccount:
-    account = db.query(EbayAccount).filter(EbayAccount.tenant_id == tenant_id).first()
+def _fetch_identity(access_token: str, environment: str) -> tuple[str | None, str | None]:
+    """
+    The connected account's (username, permanent user id), or Nones if eBay
+    won't say. Showing the name is informational and the deletion flow can
+    still match on what sync fills in, so a failure must never fail the
+    connection itself.
+    """
+    try:
+        resp = httpx.get(
+            IDENTITY_USER_URLS[environment],
+            headers={"Authorization": f"Bearer {access_token}"},
+            timeout=10.0,
+        )
+        if resp.status_code != 200:
+            return None, None
+        body = resp.json()
+        return body.get("username"), body.get("userId")
+    except (httpx.HTTPError, ValueError):
+        return None, None
+
+
+def _find_account_for_identity(
+    tenant_id: UUID, username: str | None, immutable_id: str | None, db: Session
+) -> EbayAccount | None:
+    """
+    The tenant's existing row for this eBay account, so reconnecting the same
+    account refreshes it instead of adding a duplicate, while a different
+    account gets its own row. A row from before identities were stored
+    (no username/id) is adopted when it is the tenant's only such row.
+    """
+    rows = db.query(EbayAccount).filter(EbayAccount.tenant_id == tenant_id).all()
+    for row in rows:
+        if immutable_id and row.ebay_immutable_id == immutable_id:
+            return row
+        if username and row.ebay_user_id == username:
+            return row
+    unnamed = [r for r in rows if not r.ebay_user_id and not r.ebay_immutable_id]
+    if (username or immutable_id) and len(unnamed) == 1 and len(rows) == 1:
+        return unnamed[0]
+    if not (username or immutable_id) and len(rows) == 1:
+        return rows[0]  # eBay would not tell who this is; keep the single-account behaviour
+    return None
+
+
+def _store_tokens(
+    tenant_id: UUID, payload: dict, db: Session, username: str | None = None, immutable_id: str | None = None
+) -> EbayAccount:
+    account = _find_account_for_identity(tenant_id, username, immutable_id, db)
     if not account:
         account = EbayAccount(tenant_id=tenant_id)
         db.add(account)
@@ -174,16 +250,25 @@ def _refresh_access_token(account: EbayAccount, db: Session) -> str:
 
     refresh_token = decrypt_token(account.refresh_token_encrypted)
     token_url = EBAY_URLS[account.environment]["token"]
-    resp = httpx.post(
-        token_url,
-        headers={**_basic_auth_header(), "Content-Type": "application/x-www-form-urlencoded"},
-        data={
-            "grant_type": "refresh_token",
-            "refresh_token": refresh_token,
-            "scope": SCOPES,
-        },
-        timeout=15.0,
-    )
+
+    def request_refresh(scopes: str) -> httpx.Response:
+        return httpx.post(
+            token_url,
+            headers={**_basic_auth_header(), "Content-Type": "application/x-www-form-urlencoded"},
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "scope": scopes,
+            },
+            timeout=15.0,
+        )
+
+    # Newest scope set first; older connections only hold fewer scopes and
+    # eBay answers invalid_scope for anything they were not granted.
+    resp = request_refresh(SCOPES)
+    for fallback in (CORE_SCOPES, LEGACY_SCOPES):
+        if resp.status_code != 200 and "invalid_scope" in resp.text:
+            resp = request_refresh(fallback)
     if resp.status_code != 200:
         account.status = "ERROR"
         db.commit()

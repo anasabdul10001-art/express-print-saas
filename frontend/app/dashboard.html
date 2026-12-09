@@ -3,49 +3,59 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23E11D48'/%3E%3Cpath d='M9 21V11h6a4 4 0 0 1 0 8h-3' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
-    <title>Dashboard — ShipSync</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+    <title>Dashboard — NettoDesk</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
     <script src="trial-guard.js"></script>
+    <script src="layout.js"></script>
+    <script src="days-left.js"></script>
+    <script src="auto-sync.js"></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
     <script src="../i18n.js"></script>
+    <script src="../list-numbers.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-900">
     <div class="flex min-h-screen">
     <aside class="hidden md:flex md:flex-col md:w-60 bg-white border-r border-slate-200 flex-shrink-0">
         <a href="dashboard.html" class="flex items-center gap-2 p-5 border-b border-slate-100">
-            <svg class="brand-logo" width="28" height="28" viewBox="0 0 32 32" fill="none">
-                <rect width="32" height="32" rx="9" fill="#E11D48"/>
-                <path d="M9 21V11h6a4 4 0 0 1 0 8h-3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
+            <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:28px;width:auto" />
         </a>
         <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
-                <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-red-50 text-red-600">
+                <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                     <span data-i18n="nav.dashboard">Dashboard</span>
                 </a>
-                <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
                     <span data-i18n="nav.products">Produkte</span>
                 </a>
-                <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>
                     <span data-i18n="nav.orders">Bestellungen</span>
                 </a>
-                <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
                     <span data-i18n="nav.expenses">Ausgaben</span>
                 </a>
-                <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
+                <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                     <span data-i18n="nav.marketResearch">Marktrecherche</span>
                 </a>
-                <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                    <span data-i18n="nav.labelPrint">Etikett drucken</span>
+                </a>
+                <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
                     <span data-i18n="nav.printAgents">Print-Agents</span>
                 </a>
-                <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition">
+                <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                     <span data-i18n="nav.settings">Einstellungen</span>
                 </a>
@@ -71,10 +81,7 @@
     <div class="flex-1 min-w-0">
         <header class="md:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
             <a href="dashboard.html" class="flex items-center gap-2">
-                <svg class="brand-logo" width="24" height="24" viewBox="0 0 32 32" fill="none">
-                    <rect width="32" height="32" rx="9" fill="#E11D48"/>
-                    <path d="M9 21V11h6a4 4 0 0 1 0 8h-3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
+                <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:24px;width:auto" />
             </a>
             <div class="flex items-center gap-3">
                 <div class="flex items-center gap-1 text-xs font-semibold">
@@ -89,7 +96,7 @@
             </div>
         </header>
         <div id="mobile-menu" class="hidden md:hidden bg-white border-b border-slate-200 p-3 space-y-1">
-            <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-red-50 text-red-600">
+            <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
                 <span data-i18n="nav.dashboard">Dashboard</span>
             </a>
@@ -105,9 +112,17 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
                 <span data-i18n="nav.expenses">Ausgaben</span>
             </a>
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
             <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
                 <span data-i18n="nav.marketResearch">Marktrecherche</span>
+            </a>
+            <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                <span data-i18n="nav.labelPrint">Etikett drucken</span>
             </a>
             <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
@@ -132,49 +147,117 @@
     <main class="max-w-4xl mx-auto p-6 space-y-6">
         <div id="banner" class="hidden p-3 rounded text-sm text-center"></div>
 
+        <div data-days-left class="hidden bg-brand-soft border border-brand rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+            <p data-days-left-text class="text-sm font-semibold text-ink"></p>
+            <a href="settings.html" class="text-sm font-bold text-brand-deep hover:underline" data-i18n="daysLeft.manage">Abonnement ansehen</a>
+        </div>
+
+        <section id="alerts-box" class="hidden bg-white border border-slate-200 rounded-xl p-4">
+            <h2 class="text-lg font-bold mb-3">Hinweise</h2>
+            <ul id="alerts-list" data-numbered="list" class="space-y-2"></ul>
+        </section>
+
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div class="bg-red-50 p-4 rounded-xl">
+            <div class="bg-brand-soft p-4 rounded-xl">
                 <p class="text-slate-500 text-xs mb-1" data-i18n="dashboard.ordersToday">Bestellungen heute</p>
-                <p class="text-2xl font-bold text-red-600" id="summary-orders-today">—</p>
+                <p class="text-2xl font-bold text-brand-deep" id="summary-orders-today">—</p>
             </div>
             <div class="bg-emerald-50 p-4 rounded-xl">
-                <p class="text-slate-500 text-xs mb-1" data-i18n="dashboard.profitToday">Gewinn heute</p>
+                <p class="text-slate-500 text-xs mb-1" data-i18n="dashboard.profitToday">Verkaufsmarge heute</p>
                 <p class="text-2xl font-bold text-emerald-600" id="summary-profit-today">—</p>
             </div>
-            <div class="bg-red-50 p-4 rounded-xl">
+            <div class="bg-brand-soft p-4 rounded-xl">
                 <p class="text-slate-500 text-xs mb-1" data-i18n="dashboard.ordersMonth">Bestellungen diesen Monat</p>
-                <p class="text-2xl font-bold text-red-600" id="summary-orders-month">—</p>
+                <p class="text-2xl font-bold text-brand-deep" id="summary-orders-month">—</p>
             </div>
             <div class="bg-emerald-50 p-4 rounded-xl">
-                <p class="text-slate-500 text-xs mb-1" data-i18n="dashboard.profitMonth">Gewinn diesen Monat</p>
+                <p class="text-slate-500 text-xs mb-1" data-i18n="dashboard.profitMonth">Verkaufsmarge diesen Monat</p>
                 <p class="text-2xl font-bold text-emerald-600" id="summary-profit-month">—</p>
             </div>
         </div>
 
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm">
-            <h2 class="text-lg font-bold mb-4" data-i18n="dashboard.chartTitle">Gewinnverlauf (letzte 14 Tage)</h2>
-            <div id="profit-chart"></div>
+            <div class="flex flex-wrap items-center gap-3 mb-2">
+                <h2 class="sr-only" data-i18n="dashboard.chartTitle">Verkaufsdiagramm</h2>
+                <select id="chart-metric" aria-label="Kennzahl" class="border border-slate-300 rounded-lg px-3 py-1.5 text-lg font-bold bg-white">
+                    <option value="revenue" selected data-i18n="dashboard.chartRevenue">Umsatz</option>
+                    <option value="profit" data-i18n="dashboard.chartMargin">Verkaufsmarge</option>
+                </select>
+                <select id="chart-period" class="border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-semibold bg-white">
+                    <option value="2d" data-i18n="dashboard.period.d2">Letzte 2 Tage</option>
+                    <option value="7d" data-i18n="dashboard.period.w1">Letzte Woche</option>
+                    <option value="14d" selected data-i18n="dashboard.period.w2">Letzte 2 Wochen</option>
+                    <option value="1m" data-i18n="dashboard.period.m1">Letzter Monat</option>
+                    <option value="2m" data-i18n="dashboard.period.m2">Letzte 2 Monate</option>
+                    <option value="3m" data-i18n="dashboard.period.m3">Letzte 3 Monate</option>
+                    <option value="6m" data-i18n="dashboard.period.m6">Letzte 6 Monate</option>
+                    <option value="12m" data-i18n="dashboard.period.y1">Letzte 12 Monate</option>
+                    <option value="custom" data-i18n="dashboard.period.custom">Eigener Zeitraum</option>
+                </select>
+                <div id="chart-custom" class="hidden flex flex-wrap items-center gap-2 text-sm">
+                    <label for="chart-from" data-i18n="dashboard.chartFrom">Von</label>
+                    <input type="date" id="chart-from" class="border border-slate-300 rounded-lg px-2 py-1" />
+                    <label for="chart-to" data-i18n="dashboard.chartTo">Bis</label>
+                    <input type="date" id="chart-to" class="border border-slate-300 rounded-lg px-2 py-1" />
+                </div>
+            </div>
+            <p id="chart-totals" class="text-sm text-slate-500 mb-3 whitespace-pre-wrap"></p>
+            <div id="profit-chart" class="relative" style="min-height:300px"></div>
         </div>
 
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm">
             <h2 class="text-xl font-bold mb-2" data-i18n="dashboard.ebayTitle">eBay-Konto</h2>
             <p class="text-slate-500 text-sm mb-4" id="ebay-desc" data-i18n="dashboard.ebayLoading">Status wird geladen...</p>
 
+            <ul id="ebay-accounts" data-numbered="list" class="mb-4 space-y-2"></ul>
+
             <button id="ebay-connect-btn" onclick="connectEbay()"
-                    class="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded transition hidden">
-                <span data-i18n="dashboard.ebayConnect">Mit eBay verbinden</span>
+                    class="bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition hidden">
+                <span id="ebay-connect-label" data-i18n="dashboard.ebayConnect">Mit eBay verbinden</span>
             </button>
-            <button id="ebay-disconnect-btn" onclick="disconnectEbay()"
-                    class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-2 px-4 rounded transition hidden">
-                <span data-i18n="dashboard.ebayDisconnect">eBay-Verbindung trennen</span>
-            </button>
+            <a href="ebay-tools.html" class="inline-block mt-3 text-sm font-semibold text-brand-deep hover:underline">eBay-Zentrale: Nachrichten, Rückgaben, Statistik →</a>
+            <p id="ebay-add-hint" class="hidden text-xs text-slate-400 mt-2" data-i18n="dashboard.ebayAddHint">eBay fragt beim Verbinden nach der Anmeldung - melde dich dort mit dem weiteren Konto an.</p>
+        </div>
+
+        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm">
+            <h2 class="text-xl font-bold mb-2">Shopify-Shop</h2>
+            <p class="text-slate-500 text-sm mb-4" id="shopify-desc">Status wird geladen...</p>
+            <ul id="shopify-accounts" data-numbered="list" class="mb-4 space-y-2"></ul>
+            <div id="shopify-connect" class="hidden flex flex-wrap gap-2 items-center">
+                <input id="shopify-shop" type="text" placeholder="dein-shop.myshopify.com"
+                       class="border border-slate-300 rounded px-3 py-2 text-sm w-64" />
+                <button onclick="connectShopify()" class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded transition">
+                    Mit Shopify verbinden
+                </button>
+            </div>
+            <p id="shopify-hint" class="hidden text-xs text-slate-400 mt-2"></p>
+        </div>
+
+        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm">
+            <h2 class="text-xl font-bold mb-2">Amazon-Konto</h2>
+            <p class="text-slate-500 text-sm mb-4" id="amazon-desc">Status wird geladen...</p>
+            <ul id="amazon-accounts" data-numbered="list" class="mb-4 space-y-2"></ul>
+            <div id="amazon-connect" class="hidden space-y-3">
+                <button id="amazon-consent-btn" onclick="connectAmazon()" class="hidden bg-orange-500 hover:bg-orange-600 text-white font-bold py-2 px-4 rounded transition">
+                    Mit Amazon verbinden
+                </button>
+                <details class="text-sm">
+                    <summary class="cursor-pointer text-slate-600 font-semibold">Eigenes Konto per Token verbinden (Selbstautorisierung)</summary>
+                    <div class="mt-2 flex flex-wrap gap-2 items-center">
+                        <input id="amazon-seller-id" type="text" placeholder="Seller-ID (A1B2C3...)" class="border border-slate-300 rounded px-3 py-2 text-sm w-48" />
+                        <input id="amazon-refresh-token" type="password" placeholder="Refresh-Token (Atzr|...)" autocomplete="off" class="border border-slate-300 rounded px-3 py-2 text-sm w-64" />
+                        <button onclick="connectAmazonToken()" class="bg-slate-800 hover:bg-slate-900 text-white font-bold py-2 px-4 rounded transition">Verbinden</button>
+                    </div>
+                </details>
+            </div>
+            <p id="amazon-hint" class="hidden text-xs text-slate-400 mt-2"></p>
         </div>
     </main>
     </div>
     </div>
 
     <script>
-        const API_URL = "https://express-print-saas.onrender.com";
+        const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
         const token = localStorage.getItem("access_token");
 
         if (!token) {
@@ -219,7 +302,7 @@
 
                 const desktopLogout = document.querySelector('aside button[onclick="logout()"]');
                 const mobileLogout = document.querySelector('#mobile-menu button[onclick="logout()"]');
-                if (desktopLogout) desktopLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-red-600 transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
+                if (desktopLogout) desktopLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
                 if (mobileLogout) mobileLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
             } catch (err) {
                 // Non-critical - sidebar profile info and the admin link just don't show.
@@ -254,20 +337,24 @@
             if (ebayStatus === undefined) return;
             const descEl = document.getElementById("ebay-desc");
             descEl.removeAttribute("data-i18n");
-            if (ebayStatus) {
-                descEl.innerText = `${t("dashboard.ebayConnectedAs")} ${ebayStatus.ebay_username || t("dashboard.ebaySeller")}.`;
-            } else {
-                descEl.innerText = t("dashboard.ebayNotConnected");
-            }
+            const list = document.getElementById("ebay-accounts");
+            const accounts = ebayStatus || [];
+            descEl.innerText = accounts.length ? `${t("dashboard.ebayConnectedCount")} ${accounts.length}` : t("dashboard.ebayNotConnected");
+            list.innerHTML = accounts.map(a => `
+                <li class="flex items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm">
+                    <span class="font-semibold">${a.ebay_user_id || t("dashboard.ebaySeller")}</span>
+                    <button onclick='disconnectEbay(${JSON.stringify(a.id)})' class="text-slate-500 hover:text-red-600 text-xs font-semibold">${t("dashboard.ebayDisconnect")}</button>
+                </li>`).join("");
+            document.getElementById("ebay-connect-label").innerText = accounts.length ? t("dashboard.ebayAddAnother") : t("dashboard.ebayConnect");
+            document.getElementById("ebay-add-hint").classList.toggle("hidden", accounts.length === 0);
         }
         document.addEventListener("langchange", renderEbayStatus);
 
         async function loadEbayStatus() {
             const connectBtn = document.getElementById("ebay-connect-btn");
-            const disconnectBtn = document.getElementById("ebay-disconnect-btn");
 
             try {
-                const response = await fetch(`${API_URL}/ebay/status`, { headers: authHeaders() });
+                const response = await fetch(`${API_URL}/ebay/accounts`, { headers: authHeaders() });
 
                 if (response.status === 401) {
                     logout();
@@ -278,11 +365,7 @@
                 ebayStatus = data;
                 renderEbayStatus();
 
-                if (data) {
-                    disconnectBtn.classList.remove("hidden");
-                } else {
-                    connectBtn.classList.remove("hidden");
-                }
+                connectBtn.classList.remove("hidden");
             } catch (err) {
                 document.getElementById("ebay-desc").removeAttribute("data-i18n");
                 document.getElementById("ebay-desc").innerText = t("dashboard.serverErrorReload");
@@ -299,9 +382,9 @@
             }
         }
 
-        async function disconnectEbay() {
+        async function disconnectEbay(accountId) {
             try {
-                await fetch(`${API_URL}/ebay/disconnect`, { method: "POST", headers: authHeaders() });
+                await fetch(`${API_URL}/ebay/disconnect?account_id=${encodeURIComponent(accountId)}`, { method: "POST", headers: authHeaders() });
                 window.location.reload();
             } catch (err) {
                 showBanner(t("dashboard.ebayDisconnectError"), true);
@@ -328,74 +411,183 @@
             }
         }
 
-        let profitHistory = null;
 
-        function renderProfitChart() {
-            if (!profitHistory) return;
-            const container = document.getElementById("profit-chart");
+        loadEbayStatus();
 
-            const svgWidth = 600;
-            const svgHeight = 180;
-            const padding = { top: 10, right: 10, bottom: 24, left: 12 };
-            const chartWidth = svgWidth - padding.left - padding.right;
-            const chartHeight = svgHeight - padding.top - padding.bottom;
+        // ---- Shopify ----
+        (function () {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get("shopify_connected")) showBanner(`Shopify verbunden: ${params.get("shopify_connected")}`, false);
+            else if (params.get("shopify_error")) showBanner(`Shopify-Verbindung fehlgeschlagen: ${params.get("shopify_error")}`, true);
+        })();
 
-            const values = profitHistory.map(p => Number(p.profit));
-            const maxValue = Math.max(...values, 1);
-            const minValue = Math.min(...values, 0);
-            const range = maxValue - minValue || 1;
-
-            const stepX = profitHistory.length > 1 ? chartWidth / (profitHistory.length - 1) : 0;
-            const coords = profitHistory.map((p, i) => ({
-                x: padding.left + i * stepX,
-                y: padding.top + chartHeight - ((Number(p.profit) - minValue) / range) * chartHeight,
-                value: Number(p.profit),
-                date: p.date,
-            }));
-
-            const linePath = coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
-            const floorY = (padding.top + chartHeight).toFixed(1);
-            const areaPath = `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${floorY} L ${coords[0].x.toFixed(1)} ${floorY} Z`;
-            const zeroY = (padding.top + chartHeight - ((0 - minValue) / range) * chartHeight).toFixed(1);
-
-            const labelEvery = Math.max(1, Math.ceil(profitHistory.length / 6));
-            const locale = getLang() === "de" ? "de-DE" : "en-US";
-            const labels = coords.map((c, i) => {
-                if (i % labelEvery !== 0 && i !== coords.length - 1) return "";
-                const d = new Date(c.date + "T00:00:00");
-                const label = d.toLocaleDateString(locale, { day: "2-digit", month: "2-digit" });
-                return `<text x="${c.x.toFixed(1)}" y="${svgHeight - 4}" font-size="10" fill="#94a3b8" text-anchor="middle">${label}</text>`;
-            }).join("");
-
-            const dots = coords.map(c => `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3" fill="#dc2626"/>`).join("");
-
-            container.innerHTML = `
-                <svg viewBox="0 0 ${svgWidth} ${svgHeight}" class="w-full">
-                    <line x1="${padding.left}" y1="${zeroY}" x2="${svgWidth - padding.right}" y2="${zeroY}" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 3"/>
-                    <path d="${areaPath}" fill="#fee2e2" stroke="none"/>
-                    <path d="${linePath}" fill="none" stroke="#dc2626" stroke-width="2"/>
-                    ${dots}
-                    ${labels}
-                </svg>
-            `;
-        }
-
-        async function loadProfitHistory() {
+        async function loadShopifyStatus() {
+            const desc = document.getElementById("shopify-desc");
             try {
-                const response = await fetch(`${API_URL}/orders/profit-history?days=14`, { headers: authHeaders() });
-                if (response.status === 401) { logout(); return; }
-                profitHistory = await response.json();
-                renderProfitChart();
+                const [accRes, stRes] = await Promise.all([
+                    fetch(`${API_URL}/shopify/accounts`, { headers: authHeaders() }),
+                    fetch(`${API_URL}/shopify/status`, { headers: authHeaders() }),
+                ]);
+                if (accRes.status === 401) { logout(); return; }
+                const accounts = await accRes.json();
+                const status = await stRes.json();
+                desc.innerText = accounts.length ? `Verbundene Shops: ${accounts.length}` : "Noch kein Shop verbunden.";
+                document.getElementById("shopify-accounts").innerHTML = accounts.map(a => `
+                    <li class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded px-3 py-2 text-sm">
+                        <span class="font-semibold">${a.shop_name || a.shop_domain}</span>
+                        <button onclick='disconnectShopify(${JSON.stringify(a.id)})' class="text-slate-500 hover:text-red-600 text-xs font-semibold">Trennen</button>
+                    </li>`).join("");
+                const hint = document.getElementById("shopify-hint");
+                if (status.configured) {
+                    document.getElementById("shopify-connect").classList.remove("hidden");
+                } else {
+                    hint.innerText = "Shopify ist serverseitig noch nicht eingerichtet (SHOPIFY_CLIENT_ID / SHOPIFY_CLIENT_SECRET).";
+                    hint.classList.remove("hidden");
+                }
             } catch (err) {
-                // Non-critical - the stat cards and eBay section above are the important part of this page.
+                desc.innerText = "Server nicht erreichbar, bitte Seite neu laden.";
             }
         }
 
-        document.addEventListener("langchange", renderProfitChart);
+        async function connectShopify() {
+            const shop = document.getElementById("shopify-shop").value.trim();
+            if (!shop) { showBanner("Bitte die Shop-Adresse eingeben (dein-shop.myshopify.com).", true); return; }
+            try {
+                const response = await fetch(`${API_URL}/shopify/authorize-url?shop=${encodeURIComponent(shop)}`, { headers: authHeaders() });
+                const data = await response.json();
+                if (!response.ok) { showBanner(data.detail || "Verbindung konnte nicht gestartet werden.", true); return; }
+                window.location.href = data.authorize_url;
+            } catch (err) {
+                showBanner("Verbindung konnte nicht gestartet werden.", true);
+            }
+        }
 
-        loadEbayStatus();
+        async function disconnectShopify(accountId) {
+            try {
+                await fetch(`${API_URL}/shopify/disconnect?account_id=${encodeURIComponent(accountId)}`, { method: "POST", headers: authHeaders() });
+                loadShopifyStatus();
+            } catch (err) {
+                showBanner("Trennen fehlgeschlagen.", true);
+            }
+        }
+
+        loadShopifyStatus();
+
+        // ---- Amazon ----
+        (function () {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get("amazon_connected")) showBanner(`Amazon verbunden: ${params.get("amazon_connected")}`, false);
+            else if (params.get("amazon_error")) showBanner(`Amazon-Verbindung fehlgeschlagen: ${params.get("amazon_error")}`, true);
+        })();
+
+        async function loadAmazonStatus() {
+            const desc = document.getElementById("amazon-desc");
+            try {
+                const [accRes, stRes] = await Promise.all([
+                    fetch(`${API_URL}/amazon/accounts`, { headers: authHeaders() }),
+                    fetch(`${API_URL}/amazon/status`, { headers: authHeaders() }),
+                ]);
+                if (accRes.status === 401) { logout(); return; }
+                const accounts = await accRes.json();
+                const status = await stRes.json();
+                desc.innerText = accounts.length ? `Verbundene Konten: ${accounts.length}` : "Noch kein Amazon-Konto verbunden.";
+                document.getElementById("amazon-accounts").innerHTML = accounts.map(a => `
+                    <li class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded px-3 py-2 text-sm">
+                        <span class="font-semibold">Seller ${a.seller_id}</span>
+                        <button onclick='disconnectAmazon(${JSON.stringify(a.id)})' class="text-slate-500 hover:text-red-600 text-xs font-semibold">Trennen</button>
+                    </li>`).join("");
+                const hint = document.getElementById("amazon-hint");
+                if (status.configured) {
+                    document.getElementById("amazon-connect").classList.remove("hidden");
+                    document.getElementById("amazon-consent-btn").classList.toggle("hidden", !status.consent_flow);
+                } else {
+                    hint.innerText = "Amazon ist serverseitig noch nicht eingerichtet (AMAZON_LWA_CLIENT_ID / AMAZON_LWA_CLIENT_SECRET).";
+                    hint.classList.remove("hidden");
+                }
+            } catch (err) {
+                desc.innerText = "Server nicht erreichbar, bitte Seite neu laden.";
+            }
+        }
+
+        async function connectAmazon() {
+            try {
+                const response = await fetch(`${API_URL}/amazon/authorize-url`, { headers: authHeaders() });
+                const data = await response.json();
+                if (!response.ok) { showBanner(data.detail || "Verbindung konnte nicht gestartet werden.", true); return; }
+                window.location.href = data.authorize_url;
+            } catch (err) {
+                showBanner("Verbindung konnte nicht gestartet werden.", true);
+            }
+        }
+
+        async function connectAmazonToken() {
+            const seller = document.getElementById("amazon-seller-id").value.trim();
+            const token = document.getElementById("amazon-refresh-token").value.trim();
+            if (!seller || !token) { showBanner("Bitte Seller-ID und Refresh-Token eingeben.", true); return; }
+            try {
+                const response = await fetch(`${API_URL}/amazon/connect-token`, {
+                    method: "POST",
+                    headers: { ...authHeaders(), "Content-Type": "application/json" },
+                    body: JSON.stringify({ seller_id: seller, refresh_token: token }),
+                });
+                const data = await response.json();
+                if (!response.ok) { showBanner(data.detail || "Verbindung fehlgeschlagen.", true); return; }
+                document.getElementById("amazon-refresh-token").value = "";
+                showBanner(`Amazon verbunden: ${data.seller_id}`, false);
+                loadAmazonStatus();
+            } catch (err) {
+                showBanner("Verbindung fehlgeschlagen.", true);
+            }
+        }
+
+        async function disconnectAmazon(accountId) {
+            try {
+                await fetch(`${API_URL}/amazon/disconnect?account_id=${encodeURIComponent(accountId)}`, { method: "POST", headers: authHeaders() });
+                loadAmazonStatus();
+            } catch (err) {
+                showBanner("Trennen fehlgeschlagen.", true);
+            }
+        }
+
+        const ALERT_STYLE = {
+            critical: "border-red-500 bg-red-50",
+            warning: "border-amber-400 bg-amber-50",
+            info: "border-sky-400 bg-sky-50",
+        };
+
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        }
+
+        async function loadAlerts() {
+            try {
+                const response = await fetch(`${API_URL}/alerts`, { headers: authHeaders() });
+                if (!response.ok) return;
+                const alerts = await response.json();
+                document.getElementById("alerts-box").classList.toggle("hidden", alerts.length === 0);
+                document.getElementById("alerts-list").innerHTML = alerts.map(a => `
+                    <li class="border-l-4 rounded p-3 text-sm ${ALERT_STYLE[a.severity] || ALERT_STYLE.info}">
+                        <details>
+                            <summary class="cursor-pointer font-semibold">${escapeHtml(a.title)} (${a.count})</summary>
+                            <ul class="mt-2 list-decimal pl-6 text-slate-600">
+                                ${a.items.map(item => `<li>${escapeHtml(item)}</li>`).join("")}
+                                ${a.count > a.items.length ? `<li>… und ${a.count - a.items.length} weitere</li>` : ""}
+                            </ul>
+                            <a href="${escapeHtml(a.link)}" class="inline-block mt-2 font-semibold underline">Ansehen</a>
+                        </details>
+                    </li>`).join("");
+            } catch (err) {}
+        }
+
+        loadAlerts();
+        loadAmazonStatus();
         loadSummary();
-        loadProfitHistory();
+        startAutoSync(() => {
+            loadSummary();
+            loadAlerts();
+            document.dispatchEvent(new Event("datachanged"));  // the sales chart
+        });
     </script>
+    <script src="profit-chart.js"></script>
 </body>
 </html>

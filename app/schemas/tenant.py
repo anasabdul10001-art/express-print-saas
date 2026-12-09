@@ -1,15 +1,30 @@
+import math
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 PrintMode = Literal["INSTANT", "DASHBOARD_MANUAL", "INTEGRATED"]
 
 
 class PrintModeUpdate(BaseModel):
     print_mode: PrintMode
+
+
+def _days_left(end: datetime | None) -> int | None:
+    """Started days until `end` (a 14-day trial shows 14 right after sign-up); 0 once it has passed."""
+    if end is None:
+        return None
+    return max(math.ceil((end - datetime.now(timezone.utc)).total_seconds() / 86400), 0)
+
+
+LabelPaper = Literal["100x150", "105x148", "100x200", "original"]
+
+
+class LabelPaperUpdate(BaseModel):
+    label_paper: LabelPaper
 
 
 class TenantUpdate(BaseModel):
@@ -21,11 +36,34 @@ class TenantUpdate(BaseModel):
     default_package_height_cm: int | None = Field(None, gt=0)
 
 
+class BillingProfile(BaseModel):
+    """Recipient on the subscription invoices. Only German addresses for now: other
+    countries need different tax wording, which has not been confirmed."""
+
+    billing_name: str = Field(..., max_length=255)
+    billing_street: str = Field(..., max_length=255)
+    billing_zip: str = Field(..., max_length=20)
+    billing_city: str = Field(..., max_length=100)
+    billing_country: str = Field("DE", max_length=2)
+    billing_vat_id: str | None = Field(None, max_length=30)
+
+
+class BillingProfileOut(BaseModel):
+    billing_name: str | None = None
+    billing_street: str | None = None
+    billing_zip: str | None = None
+    billing_city: str | None = None
+    billing_country: str | None = None
+    billing_vat_id: str | None = None
+    complete: bool = False
+
+
 class TenantOut(BaseModel):
     id: uuid.UUID
     company_name: str
     country_code: str
     print_mode: PrintMode
+    label_paper: LabelPaper
     default_package_weight_kg: Decimal
     default_package_length_cm: int
     default_package_width_cm: int
@@ -36,6 +74,19 @@ class TenantOut(BaseModel):
     plan_name: str | None = None
     trial_ends_at: datetime | None = None
     subscription_status: str | None = None
+    current_period_end: datetime | None = None
+    has_stripe_subscription: bool = False
+
+    @computed_field
+    @property
+    def trial_days_left(self) -> int | None:
+        # a paid subscription replaces the trial
+        return None if self.subscription_status == "active" else _days_left(self.trial_ends_at)
+
+    @computed_field
+    @property
+    def period_days_left(self) -> int | None:
+        return _days_left(self.current_period_end) if self.subscription_status == "active" else None
 
     class Config:
         from_attributes = True

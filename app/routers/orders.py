@@ -1,16 +1,32 @@
-from datetime import datetime, timedelta, timezone
+import uuid
+from zoneinfo import ZoneInfo
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from app.core.deps import get_current_user, get_db
+from app.models.internetmarke import InternetmarkePurchase
 from app.models.order import Order, OrderItem
+from app.models.sales_invoice import SalesInvoice
 from app.models.product import Product
 from app.models.stock_movement import StockMovement
 from app.models.user import User
-from app.schemas.order import OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, ProfitHistoryPoint, RecipientAddressOut
+from app.services import ebay_quantity_push, order_money
+from app.schemas.order import OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate
 router = APIRouter(prefix="/orders", tags=["orders"])
+def _is_manual(order: Order) -> bool:
+    """Typed in by the seller, not imported. The account links alone are not enough: they are
+    emptied when an account row is removed, so anything a sales channel sends counts as imported too."""
+    from_channel = (
+        order.ebay_account_id, order.shopify_account_id, order.amazon_account_id, order.buyer_username,
+        order.ordered_at, order.ebay_buyer_total, order.ebay_payment_status, order.recipient_name,
+    )
+    return all(value is None for value in from_channel)
+
+
 def _serialize_order(order: Order) -> OrderOut:
     """
     Builds OrderItemOut manually rather than relying on automatic ORM->schema
@@ -23,6 +39,7 @@ def _serialize_order(order: Order) -> OrderOut:
     items_out = []
     total_profit = Decimal("0")
     profit_known = True
+    goods_cost = Decimal("0")
 
     for item in order.items:
         product = item.product
@@ -35,14 +52,16 @@ def _serialize_order(order: Order) -> OrderOut:
 
         if profit is not None:
             total_profit += profit
+            goods_cost += item.purchase_price * item.quantity
 
         items_out.append(
             OrderItemOut(
                 id=item.id,
+                product_id=item.product_id,
                 product_title=product.title if product else "Produkt nicht mehr vorhanden",
                 quantity=item.quantity,
                 unit_price=item.unit_price,
-                image_url=product.image_url if product else None,
+                image_url=item.image_url or (product.image_url if product else None),
                 # Prefer the product's CURRENT shelf location; fall back to
                 # the order_item's snapshot only if the product was removed.
                 shelf_location=(product.shelf_location if product else None) or item.shelf_location,
@@ -62,12 +81,29 @@ def _serialize_order(order: Order) -> OrderOut:
             phone=order.recipient_phone,
         )
 
+    # Same rules as the accounting page (app/services/order_money.py): what the buyer
+    # actually paid, minus refund, fees, goods cost and return shipping.
+    if profit_known:
+        total_profit = order_money.profit(order)
+
     return OrderOut(
         id=order.id,
         external_order_ref=order.external_order_ref,
         status=order.status,
         items=items_out,
         total_profit=total_profit if profit_known else None,
+        ebay_fees=order_money.fees(order),
+        shipping_label_cost=order.shipping_label_cost,
+        ordered_at=order.ordered_at or order.created_at,
+        refund_amount=order.refund_amount,
+        fully_refunded=order_money.fully_refunded(order),
+        can_delete=_is_manual(order),
+        item_returned_to_stock=bool(order.item_returned_to_stock),
+        return_shipping_cost=order.return_shipping_cost,
+        ebay_account_name=order.ebay_account.ebay_user_id if order.ebay_account else None,
+        shopify_account_name=(order.shopify_account.shop_name or order.shopify_account.shop_domain) if order.shopify_account else None,
+        amazon_account_name=order.amazon_account.seller_id if order.amazon_account else None,
+        source="amazon" if order.amazon_account_id else ("shopify" if order.shopify_account_id else ("ebay" if order.ebay_account_id else "manual")),
         recipient_address=recipient_address,
         tracking_number=order.tracking_number,
     )
@@ -77,84 +113,104 @@ def list_orders(current_user: User = Depends(get_current_user), db: Session = De
     orders = (
         db.query(Order)
         .filter(Order.tenant_id == current_user.tenant_id)
-        .options(joinedload(Order.items).joinedload(OrderItem.product))
-        .order_by(Order.created_at.desc())
+        .options(joinedload(Order.items).joinedload(OrderItem.product), joinedload(Order.ebay_account), joinedload(Order.shopify_account), joinedload(Order.amazon_account))
+        .order_by(func.coalesce(Order.ordered_at, Order.created_at).desc(), Order.created_at.desc())
         .all()
     )
     return [_serialize_order(o) for o in orders]
 
 
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def _order_profit(order: Order) -> Decimal:
+    """Profit of one order by the same rules as the accounting page (fees, refunds, returns)."""
+    return order_money.profit(order)
+
+
+def _sale_day(order: Order):
+    return (order.ordered_at or order.created_at).astimezone(BERLIN).date()
+
+
+def _recent_orders(db: Session, tenant_id, since_day):
+    """Non-canceled orders sold on or after since_day (Berlin date), with their items."""
+    lo = datetime.combine(since_day - timedelta(days=1), datetime.min.time()).replace(tzinfo=BERLIN)
+    orders = (
+        db.query(Order)
+        .options(joinedload(Order.items))
+        .filter(
+            Order.tenant_id == tenant_id,
+            Order.status != "canceled",
+            func.coalesce(Order.ordered_at, Order.created_at) >= lo,
+        )
+        .all()
+    )
+    return [o for o in orders if _sale_day(o) >= since_day]
+
+
 @router.get("/summary", response_model=OrderSummaryOut)
 def order_summary(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """
-    Powers the dashboard's quick numbers. Boundaries are UTC calendar days/
-    months (not the seller's local timezone) - fine for a rough at-a-glance
-    figure, but worth knowing if "today" ever looks off by a few hours
-    around midnight. Profit here simply skips items with unknown cost data
-    rather than voiding the whole total (unlike a single order's
-    total_profit, which goes to None if ANY item is unknown) - a dashboard
-    estimate is more useful approximate than blank.
+    Powers the dashboard's quick numbers, by the Berlin calendar day/month of the sale. Profit
+    follows the accounting page's rules (eBay's real amounts, fees, refunds, returns); items
+    with unknown cost simply count as 0 cost - an estimate is more useful than blank.
     """
-    now = datetime.now(timezone.utc)
-    start_of_today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    start_of_month = start_of_today.replace(day=1)
-
-    def counts_and_profit(since: datetime) -> tuple[int, Decimal]:
-        orders_count = (
-            db.query(func.count(Order.id))
-            .filter(Order.tenant_id == current_user.tenant_id, Order.created_at >= since)
-            .scalar()
-        ) or 0
-        profit = (
-            db.query(func.sum((OrderItem.unit_price - OrderItem.purchase_price) * OrderItem.quantity))
-            .join(Order, Order.id == OrderItem.order_id)
-            .filter(Order.tenant_id == current_user.tenant_id, Order.created_at >= since)
-            .scalar()
-        ) or Decimal("0")
-        return orders_count, profit
-
-    orders_today, profit_today = counts_and_profit(start_of_today)
-    orders_month, profit_month = counts_and_profit(start_of_month)
-
+    today = datetime.now(BERLIN).date()
+    orders = _recent_orders(db, current_user.tenant_id, today.replace(day=1))
+    todays = [o for o in orders if _sale_day(o) == today]
     return OrderSummaryOut(
-        orders_today=orders_today,
-        profit_today=profit_today,
-        orders_month=orders_month,
-        profit_month=profit_month,
+        orders_today=len(todays),
+        profit_today=sum((_order_profit(o) for o in todays), Decimal("0")),
+        orders_month=len(orders),
+        profit_month=sum((_order_profit(o) for o in orders), Decimal("0")),
     )
+
+
+MAX_HISTORY_DAYS = 3660
 
 
 @router.get("/profit-history", response_model=list[ProfitHistoryPoint])
 def profit_history(
     days: int = 14,
+    start: date | None = None,
+    end: date | None = None,
+    group: Literal["day", "month"] = "day",
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    Daily profit totals for the last `days` days (including today), powering
-    the dashboard's trend chart. Days with no orders come back as 0 rather
-    than being omitted, so the chart's x-axis stays evenly spaced.
+    Totals per day or per month for the dashboard's trend chart. Without start/end it covers
+    the last `days` days including today. Days (months) with no orders come back as 0 so the
+    x-axis stays evenly spaced. With group=month each point is dated on the 1st of its month,
+    but only sales inside start..end are counted.
     """
-    days = max(1, min(days, 90))
-    start_date = (datetime.now(timezone.utc) - timedelta(days=days - 1)).date()
+    today = datetime.now(BERLIN).date()
+    end = min(end or today, today)
+    if start is None:
+        start = end - timedelta(days=max(1, min(days, MAX_HISTORY_DAYS)) - 1)
+    if start > end:
+        raise HTTPException(status_code=400, detail="Das Startdatum liegt nach dem Enddatum oder in der Zukunft.")
+    if (end - start).days >= MAX_HISTORY_DAYS:
+        raise HTTPException(status_code=400, detail="Der Zeitraum darf höchstens 10 Jahre umfassen.")
 
-    day_col = func.date(Order.created_at)
-    rows = (
-        db.query(
-            day_col.label("day"),
-            func.sum((OrderItem.unit_price - OrderItem.purchase_price) * OrderItem.quantity).label("profit"),
-        )
-        .join(OrderItem, OrderItem.order_id == Order.id)
-        .filter(Order.tenant_id == current_user.tenant_id, day_col >= start_date)
-        .group_by(day_col)
-        .all()
-    )
-    profit_by_day = {row.day: (row.profit or Decimal("0")) for row in rows}
+    def bucket(day: date) -> date:
+        return day.replace(day=1) if group == "month" else day
 
-    return [
-        ProfitHistoryPoint(date=start_date + timedelta(days=i), profit=profit_by_day.get(start_date + timedelta(days=i), Decimal("0")))
-        for i in range(days)
-    ]
+    points: dict = {}
+    for offset in range((end - start).days + 1):
+        key = bucket(start + timedelta(days=offset))
+        if key not in points:
+            points[key] = ProfitHistoryPoint(date=key, profit=Decimal("0"))
+
+    for order in _recent_orders(db, current_user.tenant_id, start):
+        day = _sale_day(order)
+        if day > end:
+            continue
+        point = points[bucket(day)]
+        point.profit += _order_profit(order)
+        point.revenue += order_money.revenue(order) - order_money.refund(order)
+        point.orders += 1
+    return list(points.values())
 
 
 @router.post("", response_model=OrderOut, status_code=201)
@@ -208,7 +264,7 @@ def create_order(
             product_id=product.id,
             quantity=item_in.quantity,
             unit_price=product.selling_price,
-            purchase_price=product.purchase_price,
+            purchase_price=product.unit_cost,
             shelf_location=product.shelf_location,
         ))
         product.stock_quantity -= item_in.quantity
@@ -222,10 +278,97 @@ def create_order(
         ))
 
     db.commit()
+    sent = ebay_quantity_push.send(db, current_user.tenant_id, [
+        ebay_quantity_push.add(item_in.product_id, -item_in.quantity) for item_in in payload.items])
     order = (
         db.query(Order)
         .options(joinedload(Order.items).joinedload(OrderItem.product))
         .filter(Order.id == order.id)
         .first()
     )
-    return _serialize_order(order)
+    out = _serialize_order(order)
+    out.ebay_quantity_results = sent
+    return out
+
+
+@router.patch("/{order_id}/refund", response_model=OrderOut)
+def update_refund(
+    order_id: uuid.UUID,
+    payload: RefundUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Sets the return details of an order (refund amount, item back in stock, return shipping)."""
+    order = (
+        db.query(Order)
+        .options(joinedload(Order.items).joinedload(OrderItem.product), joinedload(Order.ebay_account), joinedload(Order.shopify_account), joinedload(Order.amazon_account))
+        .filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id)
+        .first()
+    )
+    if not order:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    was_returned = bool(order.item_returned_to_stock)
+    for field in payload.model_fields_set:
+        setattr(order, field, getattr(payload, field))
+    # Marking the item as back (and resellable) puts it on the shelf again; unmarking takes it off.
+    stock_changes = []
+    now_returned = bool(order.item_returned_to_stock)
+    if now_returned != was_returned:
+        sign = 1 if now_returned else -1
+        for item in order.items:
+            if item.product is None:
+                continue
+            item.product.stock_quantity = max(0, item.product.stock_quantity + sign * item.quantity)
+            stock_changes.append(ebay_quantity_push.add(item.product.id, sign * item.quantity))
+            db.add(StockMovement(
+                tenant_id=order.tenant_id, product_id=item.product.id, quantity_change=sign * item.quantity,
+                reason="manual_correction", reference=f"return {order.external_order_ref or order.id}",
+            ))
+    db.commit()
+    sent = ebay_quantity_push.send(db, current_user.tenant_id, stock_changes)
+    db.refresh(order)
+    out = _serialize_order(order)
+    out.ebay_quantity_results = sent
+    return out
+
+
+@router.delete("/{order_id}")
+def delete_order(
+    order_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Deletes an order the seller typed in (e.g. a test) and puts its pieces back into stock.
+    Imported orders are real sales and stay."""
+    order = (
+        db.query(Order)
+        .filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id)
+        .with_for_update()  # two clicks must not give the stock back twice
+        .first()
+    )
+    if not order:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    if not _is_manual(order):
+        raise HTTPException(status_code=400, detail="Nur selbst angelegte Bestellungen können gelöscht werden.")
+    invoices = db.query(SalesInvoice).filter(SalesInvoice.order_id == order.id).all()
+    cancelled = {invoice.cancels_id for invoice in invoices}
+    if any(invoice.kind == "invoice" and invoice.id not in cancelled for invoice in invoices):
+        raise HTTPException(status_code=409, detail="Zu dieser Bestellung gibt es eine Rechnung. Bitte zuerst stornieren.")
+    if db.query(InternetmarkePurchase).filter(
+            InternetmarkePurchase.order_id == order.id, InternetmarkePurchase.status != "FAILED").first():
+        raise HTTPException(status_code=409, detail="Für diese Bestellung wurde Porto gekauft, sie bleibt erhalten.")
+
+    stock_changes = []
+    if not order.item_returned_to_stock:  # otherwise the pieces are back already
+        for item in order.items:
+            if item.product is None:
+                continue
+            item.product.stock_quantity += item.quantity
+            stock_changes.append(ebay_quantity_push.add(item.product.id, item.quantity))
+            db.add(StockMovement(
+                tenant_id=order.tenant_id, product_id=item.product.id, quantity_change=item.quantity,
+                reason="order_deleted", reference=order.external_order_ref,
+            ))
+    db.delete(order)
+    db.commit()
+    return {"deleted": True, "ebay_quantity_results": ebay_quantity_push.send(db, current_user.tenant_id, stock_changes)}

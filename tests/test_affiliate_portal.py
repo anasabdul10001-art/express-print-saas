@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import create_engine, text
 
 from app.config import settings
+from conftest import complete_billing_profiles
 from app.core.security import hash_api_key
 
 
@@ -29,7 +30,7 @@ def _make_superadmin(headers, client):
 
 def _set_billing_details(client, admin_headers):
     response = client.patch("/admin/settings", headers=admin_headers, json={
-        "company_legal_name": "ShipSync Test GmbH",
+        "company_legal_name": "NettoDesk Test GmbH",
         "company_address": "Teststraße 1, 10115 Berlin",
         "company_tax_id": "DE123456789",
         "company_email": "billing@example.com",
@@ -38,6 +39,7 @@ def _set_billing_details(client, admin_headers):
 
 
 def _confirm_payment(client, admin_headers, tenant_id, amount):
+    complete_billing_profiles()
     return client.post(f"/admin/tenants/{tenant_id}/confirm-payment", headers=admin_headers, json={"amount": amount})
 
 
@@ -248,7 +250,7 @@ def test_affiliate_sees_only_own_commissions_and_payouts(client, register):
 
     referred_response = client.post("/auth/register", json={
         "email": "referredbya2@example.com", "password": "testpass123", "company_name": "Referred by A",
-        "early_service_consent": True, "referral_code": affiliate_a["referral_code"],
+        "business_confirmed": True, "terms_accepted": True, "referral_code": affiliate_a["referral_code"],
     })
     assert referred_response.status_code == 201
 

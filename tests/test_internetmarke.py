@@ -1,0 +1,569 @@
+"""Buying a letter stamp spends the seller's money: never twice, and never silently."""
+
+import time
+import io
+import uuid
+from datetime import date, datetime, timedelta, timezone
+
+import httpx
+import pytest
+from pypdf import PdfReader
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import engine
+from app.models.order import Order
+from app.services import agent_idle_cache, ebay_deletion_service, internetmarke_products, internetmarke_service, label_paper_service, retention_service
+from tests.test_print_jobs import _make_agent, _make_order, _make_product, _set_recipient_address
+
+PDF = b"%PDF-1.4 stamp"
+CONNECT = {"username": "kasse@example.com", "password": "geheim-123", "sender_name": "LamarConnect",
+           "sender_street": "Teststr. 1", "sender_zip": "04720", "sender_city": "Döbeln", "accept_terms": True}
+# An invented product: real codes and prices come from Deutsche Post's list.
+PRODUCT = internetmarke_products.Product(999, "Testbrief", 100, date(2000, 1, 1), date(2999, 1, 1))
+BUY = {"product_code": 999, "price_cents": 100, "accept_terms": True}
+
+
+class Post:
+    """Stands in for Deutsche Post."""
+
+    def __init__(self, monkeypatch):
+        self.checkouts = []
+        self.checkout_error = None
+        self.download_error = None
+        self.wallet = 10_000
+        monkeypatch.setattr(settings, "internetmarke_client_id", "id")
+        monkeypatch.setattr(settings, "internetmarke_client_secret", "secret")
+        monkeypatch.setattr(internetmarke_products, "PRODUCTS", (PRODUCT,))
+        monkeypatch.setattr(internetmarke_service, "login",
+                            lambda u, p: internetmarke_service.Session("token", self.wallet))
+        monkeypatch.setattr(internetmarke_service, "create_cart", lambda session: "1234567")
+        monkeypatch.setattr(internetmarke_service, "checkout", self.checkout)
+        monkeypatch.setattr(internetmarke_service, "download_label", self.download)
+
+    def checkout(self, *args):
+        self.checkouts.append(args)
+        if self.checkout_error:
+            raise self.checkout_error
+        return internetmarke_service.Checkout("https://internetmarke.deutschepost.de/x.pdf", "A001", None, 9_900)
+
+    def download(self, link):
+        if self.download_error:
+            raise self.download_error
+        return PDF
+
+
+def _ready(client, register, agent=True):
+    headers, _ = register()
+    assert client.post("/internetmarke/connect", headers=headers, json=CONNECT).status_code == 200
+    assert client.put("/internetmarke/page-format", headers=headers, json={"page_format_id": 1}).status_code == 200
+    if agent:
+        created = _make_agent(client, headers)
+        if agent != "not running":
+            agent_idle_cache.touch(created["id"])
+    order = _make_order(client, headers, _make_product(client, headers))
+    _set_recipient_address(order["id"])
+    return headers, order["id"]
+
+
+def _rows(sql):
+    with create_engine(settings.database_url).connect() as conn:
+        return conn.execute(text(sql)).fetchall()
+
+
+def _buy(client, headers, order_id, **changes):
+    return client.post(f"/internetmarke/orders/{order_id}/buy", headers=headers, json={**BUY, **changes})
+
+
+def test_buying_pays_once_stores_the_label_and_prints_it(client, register, monkeypatch):
+    post = Post(monkeypatch)
+    headers, order_id = _ready(client, register)
+    response = _buy(client, headers, order_id)
+    assert response.status_code == 201, response.text
+    assert response.json()["status"] == "BOUGHT" and response.json()["print_job_id"]
+    assert _buy(client, headers, order_id).status_code == 409
+    assert len(post.checkouts) == 1
+    label = client.get(f"/internetmarke/purchases/{response.json()['id']}/label", headers=headers)
+    assert label.content == PDF
+
+
+@pytest.mark.parametrize("changes,expected", [
+    ({"accept_terms": False}, 400), ({"price_cents": 99}, 409), ({"product_code": 1}, 400)])
+def test_nothing_is_bought_without_terms_the_shown_price_or_a_known_product(client, register, monkeypatch,
+                                                                            changes, expected):
+    post = Post(monkeypatch)
+    headers, order_id = _ready(client, register)
+    assert _buy(client, headers, order_id, **changes).status_code == expected
+    assert post.checkouts == []
+
+
+def test_too_little_money_buys_nothing(client, register, monkeypatch):
+    post = Post(monkeypatch)
+    headers, order_id = _ready(client, register)
+    post.wallet = 50
+    assert _buy(client, headers, order_id).status_code == 502
+    assert post.checkouts == []
+
+
+def test_a_rejected_purchase_can_be_tried_again(client, register, monkeypatch):
+    post = Post(monkeypatch)
+    headers, order_id = _ready(client, register)
+    post.checkout_error = internetmarke_service.InternetmarkeError("abgelehnt")
+    assert _buy(client, headers, order_id).status_code == 502
+    post.checkout_error = None
+    assert _buy(client, headers, order_id).status_code == 201
+
+
+def test_an_unclear_purchase_blocks_until_the_seller_confirms(client, register, monkeypatch):
+    post = Post(monkeypatch)
+    headers, order_id = _ready(client, register)
+    post.checkout_error = internetmarke_service.InternetmarkeOutcomeUnknown("Abbruch.")
+    response = _buy(client, headers, order_id)
+    assert response.status_code == 502 and "1234567" in response.json()["detail"]
+    post.checkout_error = None
+    assert _buy(client, headers, order_id).status_code == 409
+    purchase = client.get("/internetmarke/purchases", headers=headers).json()[0]
+    assert purchase["status"] == "UNKNOWN"
+    assert client.post(f"/internetmarke/purchases/{purchase['id']}/not-charged", headers=headers).status_code == 200
+    assert _buy(client, headers, order_id).status_code == 201
+
+
+def test_a_failed_download_never_pays_again(client, register, monkeypatch):
+    post = Post(monkeypatch)
+    headers, order_id = _ready(client, register)
+    post.download_error = internetmarke_service.InternetmarkeError("Download kaputt.")
+    response = _buy(client, headers, order_id)
+    assert response.status_code == 201 and response.json()["status"] == "BOUGHT"
+    assert response.json()["has_label"] is False
+    assert _buy(client, headers, order_id).status_code == 409
+    post.download_error = None
+    again = client.post(f"/internetmarke/purchases/{response.json()['id']}/fetch-label", headers=headers)
+    assert again.json()["has_label"] is True and len(post.checkouts) == 1
+
+
+def test_without_a_printer_the_label_is_kept_for_download(client, register, monkeypatch):
+    Post(monkeypatch)
+    headers, order_id = _ready(client, register, agent=False)
+    response = _buy(client, headers, order_id).json()
+    assert response["has_label"] is True and response["print_job_id"] is None
+
+
+def test_a_printer_program_that_is_not_running_gets_no_job(client, register, monkeypatch):
+    Post(monkeypatch)
+    headers, order_id = _ready(client, register, agent="not running")
+    agent_id = client.get("/print-agents", headers=headers).json()[0]["id"]
+    agent_idle_cache._polled[agent_id] = time.monotonic() - 600
+    response = _buy(client, headers, order_id).json()
+    assert response["has_label"] is True and response["print_job_id"] is None
+    assert "läuft nicht" in response["message"]
+
+
+def test_credentials_are_encrypted_and_never_returned(client, register, monkeypatch):
+    Post(monkeypatch)
+    headers, _ = _ready(client, register)
+    status = client.get("/internetmarke/status", headers=headers).text
+    assert "geheim-123" not in status and "kasse@example.com" not in status
+    stored = _rows("SELECT username_encrypted, password_encrypted FROM internetmarke_accounts")[0]
+    assert "geheim-123" not in stored[1] and "kasse@example.com" not in stored[0]
+
+
+def test_another_seller_cannot_see_or_buy_for_the_order(client, register, monkeypatch):
+    post = Post(monkeypatch)
+    headers, order_id = _ready(client, register)
+    purchase = _buy(client, headers, order_id).json()
+    other, _ = register()
+    assert client.post("/internetmarke/connect", headers=other, json=CONNECT).status_code == 200
+    client.put("/internetmarke/page-format", headers=other, json={"page_format_id": 1})
+    assert _buy(client, other, order_id).status_code == 404
+    assert client.get(f"/internetmarke/purchases/{purchase['id']}/label", headers=other).status_code == 404
+    assert len(post.checkouts) == 1
+
+
+@pytest.mark.parametrize("answer,unknown", [
+    (httpx.Response(400, json={"detail": "x"}), False),
+    (httpx.Response(500), True),
+    (httpx.Response(200, text="not json"), True),
+    (httpx.ReadTimeout("slow"), True),
+    (httpx.ConnectError("down"), False),
+])
+def test_only_a_clear_rejection_counts_as_not_charged(monkeypatch, answer, unknown):
+    def post(*args, **kwargs):
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(httpx, "post", post)
+    with pytest.raises(internetmarke_service.InternetmarkeError) as caught:
+        internetmarke_service.checkout(internetmarke_service.Session("t", None), "1", 1, 1, 1, {}, {})
+    assert isinstance(caught.value, internetmarke_service.InternetmarkeOutcomeUnknown) is unknown
+
+
+@pytest.mark.parametrize("link", ["http://internetmarke.deutschepost.de/a.pdf", "https://evil.example/a.pdf",
+                                  "https://deutschepost.de.evil.example/a.pdf", ""])
+def test_the_label_is_only_loaded_from_deutsche_post(monkeypatch, link):
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: pytest.fail("must not be requested"))
+    with pytest.raises(internetmarke_service.InternetmarkeError):
+        internetmarke_service.download_label(link)
+
+
+def test_the_list_is_complete_with_kompaktbrief_first():
+    offered = internetmarke_products.available(date(2026, 11, 28))
+    assert len(offered) == 51 and sum(p.international for p in offered) == 14
+    assert [(p.code, p.price_cents) for p in offered[:2]] == [(11, 110), (21, 180)]
+    assert all(p.max_length_mm and p.max_width_mm and p.max_height_mm for p in offered)
+    assert internetmarke_products.available(date(2027, 1, 1)) == []
+
+
+@pytest.mark.parametrize("country,international,expected", [
+    ("DE", True, 400), ("AT", False, 400), ("AT", True, 201), ("ZZ", True, 400)])
+def test_postage_must_match_the_destination(client, register, monkeypatch, country, international, expected):
+    post = Post(monkeypatch)
+    product = internetmarke_products.Product(999, "Testbrief", 100, date(2000, 1, 1), date(2999, 1, 1),
+                                             international=international)
+    monkeypatch.setattr(internetmarke_products, "PRODUCTS", (product,))
+    headers, order_id = _ready(client, register)
+    with create_engine(settings.database_url).begin() as conn:
+        conn.execute(text("UPDATE orders SET recipient_country_code = :c"), {"c": country})
+    assert _buy(client, headers, order_id).status_code == expected
+    assert len(post.checkouts) == (1 if expected == 201 else 0)
+    if expected == 201:
+        assert post.checkouts[0][-1]["country"] == "AUT"
+
+
+@pytest.mark.parametrize("cleanup", ["retention", "ebay_deletion"])
+def test_the_buyer_is_removed_from_bought_stamps_but_the_cost_stays(client, register, monkeypatch, cleanup):
+    Post(monkeypatch)
+    headers, order_id = _ready(client, register)
+    assert _buy(client, headers, order_id).status_code == 201
+    with Session(engine) as db:
+        if cleanup == "retention":
+            retention_service.run(db, now=datetime.now(timezone.utc) + timedelta(days=91))
+        else:
+            ebay_deletion_service._wipe_order(db.get(Order, uuid.UUID(order_id)), db)
+            db.commit()
+    purchase = client.get("/internetmarke/purchases", headers=headers).json()[0]
+    assert purchase["status"] == "BOUGHT" and purchase["price_cents"] == 100
+    assert purchase["has_label"] is False and purchase["can_fetch_label"] is False
+    assert _rows("SELECT label_pdf, label_link, voucher_id, track_id FROM internetmarke_purchases")[0] == (None,) * 4
+    assert _buy(client, headers, order_id).status_code in (400, 409)  # never paid twice
+    assert client.post(f"/internetmarke/purchases/{purchase['id']}/fetch-label", headers=headers).status_code == 400
+
+
+def test_a_refused_login_asks_for_the_approval_without_logging_the_user_out(client, register, monkeypatch):
+    Post(monkeypatch)
+
+    def refuse(username, password):
+        raise internetmarke_service.InternetmarkeError("Anmeldung abgelehnt.", 401)
+
+    monkeypatch.setattr(internetmarke_service, "login", refuse)
+    headers, _ = register()
+
+    assert client.post("/internetmarke/connect", headers=headers, json=CONNECT).status_code == 409
+    assert client.get("/internetmarke/status", headers=headers).json()["connected"] is False
+
+
+def test_the_preview_never_buys_anything(client, register, monkeypatch):
+    real_preview = internetmarke_service.preview
+    post = Post(monkeypatch)
+    sent = []
+
+    def call(method, path, **kwargs):
+        sent.append((method, path, kwargs))
+        return {"link": "https://internetmarke.deutschepost.de/sample.pdf"}
+
+    monkeypatch.setattr(internetmarke_service, "preview", real_preview)
+    monkeypatch.setattr(internetmarke_service, "_call", call)
+    headers, _ = register()
+    assert client.post("/internetmarke/connect", headers=headers, json=CONNECT).status_code == 200
+
+    response = client.get("/internetmarke/preview?page_format_id=81", headers=headers)
+
+    assert response.status_code == 200 and response.content == PDF
+    [(method, path, kwargs)] = sent
+    assert (method, path, kwargs["params"]) == ("POST", "/app/shoppingcart/pdf", {"validate": "true"})
+    assert kwargs["json"]["type"] == "AppShoppingCartPreviewPDFRequest" and kwargs["json"]["pageFormatId"] == 81
+    assert post.checkouts == []
+    assert _rows("select count(*) from internetmarke_purchases where status = 'BOUGHT'")[0][0] == 0
+
+
+def _stamp_pdf():
+    """A page like Deutsche Post's 70 x 100 mm one, with a 40 x 12 mm mark on it."""
+    from PIL import Image, ImageDraw
+
+    image = Image.new("L", (700, 1000), 255)
+    ImageDraw.Draw(image).rectangle((100, 100, 499, 219), fill=0)
+    out = io.BytesIO()
+    image.save(out, format="PDF", resolution=254)
+    return out.getvalue()
+
+
+def _page_mm(pdf):
+    box = PdfReader(io.BytesIO(pdf)).pages[0].mediabox
+    return round(float(box.width) * 25.4 / 72), round(float(box.height) * 25.4 / 72)
+
+
+def test_zoom_is_kept_and_only_reduced_when_it_would_not_fit():
+    pdf = _stamp_pdf()
+    assert label_paper_service.place_pdf(pdf, (100, 150), 1.0)[1] == 1.0
+    assert label_paper_service.place_pdf(pdf, (100, 150), 2.0)[1] == 2.0
+    # 40 mm turned along the 150 mm side fits twice; across a 62 mm paper it cannot.
+    fitted, applied = label_paper_service.place_pdf(pdf, (62, 40), 2.0)
+    assert applied < 1.5 and _page_mm(fitted) == (62, 40)
+
+
+def test_saved_paper_settings_shape_what_is_printed(client, register, monkeypatch):
+    Post(monkeypatch)
+    stamp = _stamp_pdf()
+    asked = []
+    monkeypatch.setattr(internetmarke_service, "preview", lambda *args: asked.append(args) or stamp)
+    monkeypatch.setattr(internetmarke_service, "download_label", lambda link: stamp)
+    headers, order_id = _ready(client, register)
+
+    first = client.get("/internetmarke/print-preview?paper_width_mm=100&paper_height_mm=150&zoom_percent=200",
+                       headers=headers)
+    assert first.status_code == 200 and first.json()["applied_percent"] == 200 and first.json()["image"]
+    client.get("/internetmarke/print-preview?paper_width_mm=100&paper_height_mm=150", headers=headers)
+    assert len(asked) == 1  # the sample is fetched once, not for every change
+
+    saved = client.put("/internetmarke/print-settings", headers=headers,
+                       json={"paper_width_mm": 100, "paper_height_mm": 150, "zoom_percent": 150})
+    assert saved.status_code == 200
+    assert client.get("/internetmarke/status", headers=headers).json()["print_settings"]["zoom_percent"] == 150
+
+    bought = _buy(client, headers, order_id).json()
+    [(printed,)] = _rows(f"select label_pdf_data from print_jobs where id = '{bought['print_job_id']}'")
+    [(stored,)] = _rows("select label_pdf from internetmarke_purchases")
+    assert _page_mm(bytes(printed)) == (100, 150) and bytes(stored) == stamp
+
+
+def test_half_a_paper_size_is_refused(client, register, monkeypatch):
+    Post(monkeypatch)
+    headers, _ = _ready(client, register)
+    response = client.put("/internetmarke/print-settings", headers=headers, json={"paper_width_mm": 100})
+    assert response.status_code == 400
+
+
+# ---- one click, automatic, and the tiers of a product ----
+
+def _setup(client, register, monkeypatch):
+    post = Post(monkeypatch)
+    headers, _ = register()
+    assert client.post("/internetmarke/connect", headers=headers, json=CONNECT).status_code == 200
+    client.put("/internetmarke/page-format", headers=headers, json={"page_format_id": 1})
+    created = _make_agent(client, headers)
+    agent_idle_cache.touch(created["id"])
+    post.agent = created
+    return post, headers
+
+
+def _order_of(client, headers, items):
+    order = client.post("/orders", headers=headers,
+                        json={"items": [{"product_id": p["id"], "quantity": q} for p, q in items]}).json()
+    _set_recipient_address(order["id"])
+    return order["id"]
+
+
+def _tiers(client, headers, product, tiers):
+    return client.put(f"/internetmarke/products/{product['id']}/tiers", headers=headers, json={"tiers": tiers})
+
+
+def test_one_click_buys_the_stamp_for_the_ordered_quantity_and_prints(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    big = internetmarke_products.Product(998, "Grossbrief", 250, date(2000, 1, 1), date(2999, 1, 1))
+    monkeypatch.setattr(internetmarke_products, "PRODUCTS", (PRODUCT, big))
+    assert _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999},
+                                             {"min_quantity": 3, "product_code": 998}]).status_code == 200
+    small_order = _order_of(client, headers, [(product, 2)])
+    big_order = _order_of(client, headers, [(product, 3)])
+    plans = client.get("/internetmarke/orders-plan", headers=headers).json()
+    assert plans[small_order]["name"] == "Testbrief" and plans[big_order]["name"] == "Grossbrief"
+    for order_id, price in ((small_order, 100), (big_order, 250)):
+        response = client.post(f"/internetmarke/orders/{order_id}/print-stamp", headers=headers)
+        assert response.status_code == 201, response.text
+        assert response.json()["price_cents"] == price and response.json()["print_job_id"]
+    assert len(post.checkouts) == 2
+
+
+def test_mixed_products_or_missing_tiers_need_the_sellers_choice(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    first = _make_product(client, headers)
+    second = _make_product(client, headers, sku="PJ-2", title="Second")
+    _tiers(client, headers, first, [{"min_quantity": 1, "product_code": 999}])
+    _tiers(client, headers, second, [{"min_quantity": 1, "product_code": 999}])
+    mixed = _order_of(client, headers, [(first, 1), (second, 1)])
+    assert client.post(f"/internetmarke/orders/{mixed}/print-stamp", headers=headers).status_code == 422
+    third = _make_product(client, headers, sku="PJ-3", title="Third")
+    no_tier = _order_of(client, headers, [(third, 1)])
+    assert client.post(f"/internetmarke/orders/{no_tier}/print-stamp", headers=headers).status_code == 422
+    assert post.checkouts == []
+
+
+def test_automatic_mode_buys_new_orders_but_not_the_ones_needing_a_choice(client, register, monkeypatch):
+    from app.database import SessionLocal
+    from app.routers import internetmarke as stamps
+    post, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    other = _make_product(client, headers, sku="PJ-2", title="Other")
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}])
+    easy, mixed = _order_of(client, headers, [(product, 1)]), _order_of(client, headers, [(product, 1), (other, 1)])
+    tenant_id = _rows("SELECT tenant_id FROM orders WHERE id = '%s'" % easy)[0][0]
+    with SessionLocal() as db:
+        stamps.auto_print_orders(db, tenant_id, [uuid.UUID(easy)])
+    assert post.checkouts == []  # still manual
+    assert client.put("/internetmarke/print-mode", headers=headers, json={"mode": "auto"}).status_code == 200
+    with SessionLocal() as db:
+        stamps.auto_print_orders(db, tenant_id, [uuid.UUID(easy), uuid.UUID(mixed)])
+        stamps.auto_print_orders(db, tenant_id, [uuid.UUID(easy)])  # twice: never pays twice
+    assert len(post.checkouts) == 1
+    assert [p["order_id"] for p in client.get("/internetmarke/purchases", headers=headers).json()] == [easy]
+
+
+def test_tiers_accept_only_matching_stamps_and_unique_quantities(client, register, monkeypatch):
+    _, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    assert _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 12345}]).status_code == 400
+    assert _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999},
+                                             {"min_quantity": 1, "product_code": 999}]).status_code == 400
+    assert _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}]).json()["tiers"]
+    assert _tiers(client, headers, product, []).json()["tiers"] == []
+
+
+# ---- after printing: tell eBay ----
+
+class _Ebay:
+    """Stands in for eBay."""
+
+    def __init__(self, monkeypatch, fulfilled=True, post_code=201):
+        from app.services import ebay_order_service, stamp_ship_service
+        self.sent = []
+        self.fulfilled = fulfilled
+        self.post_code = post_code
+        monkeypatch.setattr(ebay_order_service.ebay_oauth_service, "get_valid_access_token", lambda a, d: "t")
+        monkeypatch.setattr(ebay_order_service.httpx, "get", lambda *a, **k: type("R", (), {
+            "status_code": 200, "text": "", "json": lambda self: {"lineItems": [{"lineItemId": "L1", "quantity": 1}]}})())
+        monkeypatch.setattr(ebay_order_service.httpx, "post", self.post)
+        monkeypatch.setattr(stamp_ship_service, "_ebay_says_fulfilled", lambda account, order, db: self.fulfilled)
+
+    def post(self, url, **kw):
+        self.sent.append(kw["json"])
+        return type("R", (), {"status_code": self.post_code, "text": "err"})()
+
+
+def _printed_stamp_order(client, register, monkeypatch):
+    import uuid as _uuid
+    from app.database import SessionLocal
+    from app.models.ebay_account import EbayAccount
+    post, headers = _setup(client, register, monkeypatch)
+    created = post.agent
+    product = _make_product(client, headers)
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}])
+    order_id = _order_of(client, headers, [(product, 1)])
+    tenant_id = _rows("SELECT tenant_id FROM orders WHERE id = '%s'" % order_id)[0][0]
+    with SessionLocal() as db:
+        account = EbayAccount(id=_uuid.uuid4(), tenant_id=tenant_id, environment="PRODUCTION", status="CONNECTED")
+        db.add(account)
+        db.commit()
+        db.execute(text("UPDATE orders SET external_order_ref='12-34567-89012', ebay_account_id=:a WHERE id=:o"),
+                   {"a": account.id, "o": order_id})
+        db.commit()
+    response = client.post(f"/internetmarke/orders/{order_id}/print-stamp", headers=headers).json()
+    return headers, order_id, response, created
+
+
+def _status_of(order_id):
+    return _rows("SELECT status FROM orders WHERE id = '%s'" % order_id)[0][0]
+
+
+def test_after_printing_the_order_is_reported_to_ebay_with_the_stamp_number(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    assert bought["print_job_id"] and _status_of(order_id) == "ready_to_print"
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    done = client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert done.status_code == 200
+    assert ebay.sent[0]["trackingNumber"] == "A001" and ebay.sent[0]["shippingCarrierCode"] == "DEUTSCHE_POST"
+    assert _status_of(order_id) == "shipped"
+
+
+def test_a_failed_print_is_not_reported_to_ebay(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "failed"})
+    assert ebay.sent == [] and _status_of(order_id) == "ready_to_print"
+
+
+def test_when_ebay_does_not_show_it_as_shipped_the_order_stays_printed(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch, fulfilled=False)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert len(ebay.sent) == 1 and _status_of(order_id) == "printed"
+
+
+def test_when_ebay_refuses_the_order_stays_printed(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch, post_code=400)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert _status_of(order_id) == "printed"
+
+
+def test_without_the_stamp_number_option_ebay_is_told_only_that_it_shipped(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    r = client.put("/internetmarke/send-stamp-number", headers=headers, json={"send": False})
+    assert r.status_code == 200 and client.get("/internetmarke/status", headers=headers).json()["send_stamp_number"] is False
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert "trackingNumber" not in ebay.sent[0] and "shippingCarrierCode" not in ebay.sent[0]
+    assert "shippedDate" in ebay.sent[0] and _status_of(order_id) == "shipped"
+
+
+def test_a_stamp_with_a_real_tracking_number_sends_that_number_even_without_the_stamp_number_option(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    monkeypatch.setattr(Post, "checkout", lambda self, *a: internetmarke_service.Checkout(
+        "https://internetmarke.deutschepost.de/x.pdf", "A001", "RT123456789DE", 9_900))
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    client.put("/internetmarke/send-stamp-number", headers=headers, json={"send": False})
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert ebay.sent[0]["trackingNumber"] == "RT123456789DE" and ebay.sent[0]["shippingCarrierCode"] == "DEUTSCHE_POST"
+
+
+def test_the_stamp_chosen_next_to_the_order_is_bought_instead_of_the_tier(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    big = internetmarke_products.Product(998, "Grossbrief", 250, date(2000, 1, 1), date(2999, 1, 1))
+    monkeypatch.setattr(internetmarke_products, "PRODUCTS", (PRODUCT, big))
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}])
+    order_id = _order_of(client, headers, [(product, 1)])
+    plan = client.get("/internetmarke/orders-plan", headers=headers).json()[order_id]
+    assert plan["code"] == 999 and plan["price_cents"] == 100
+    # a price the seller did not see is refused, nothing is bought
+    stale = client.post(f"/internetmarke/orders/{order_id}/print-stamp", headers=headers,
+                        json={"product_code": 998, "price_cents": 200})
+    assert stale.status_code == 409 and post.checkouts == []
+    response = client.post(f"/internetmarke/orders/{order_id}/print-stamp", headers=headers,
+                           json={"product_code": 998, "price_cents": 250})
+    assert response.status_code == 201, response.text
+    assert response.json()["price_cents"] == 250 and response.json()["print_job_id"]
+    assert len(post.checkouts) == 1
+
+
+def test_a_chosen_stamp_works_without_tiers_but_must_fit_the_country(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    abroad = internetmarke_products.Product(997, "Brief International", 180, date(2000, 1, 1), date(2999, 1, 1),
+                                            international=True)
+    monkeypatch.setattr(internetmarke_products, "PRODUCTS", (PRODUCT, abroad))
+    first = _make_product(client, headers)
+    second = _make_product(client, headers, sku="PJ-2", title="Second")
+    mixed = _order_of(client, headers, [(first, 1), (second, 1)])
+    wrong = client.post(f"/internetmarke/orders/{mixed}/print-stamp", headers=headers,
+                        json={"product_code": 997, "price_cents": 180})
+    assert wrong.status_code == 400 and post.checkouts == []
+    response = client.post(f"/internetmarke/orders/{mixed}/print-stamp", headers=headers,
+                           json={"product_code": 999, "price_cents": 100})
+    assert response.status_code == 201, response.text

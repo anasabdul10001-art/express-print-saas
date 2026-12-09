@@ -9,6 +9,9 @@ class ExpenseCreate(BaseModel):
     description: str = Field(..., min_length=1, max_length=255)
     amount: Decimal = Field(..., gt=0)
     expense_date: date
+    category: str | None = Field(None, max_length=50)
+    supplier: str | None = Field(None, max_length=255)
+    invoice_number: str | None = Field(None, max_length=100)
 
 
 class ExpenseUpdate(BaseModel):
@@ -16,6 +19,17 @@ class ExpenseUpdate(BaseModel):
     description: str | None = Field(None, min_length=1, max_length=255)
     amount: Decimal | None = Field(None, gt=0)
     expense_date: date | None = None
+    category: str | None = Field(None, max_length=50)
+    supplier: str | None = Field(None, max_length=255)
+    invoice_number: str | None = Field(None, max_length=100)
+
+
+class ReceiptOut(BaseModel):
+    id: uuid.UUID
+    file_name: str
+
+    class Config:
+        from_attributes = True
 
 
 class ExpenseOut(BaseModel):
@@ -23,6 +37,10 @@ class ExpenseOut(BaseModel):
     description: str
     amount: Decimal
     expense_date: date
+    category: str | None = None
+    supplier: str | None = None
+    invoice_number: str | None = None
+    receipts: list[ReceiptOut] = []
 
     class Config:
         from_attributes = True

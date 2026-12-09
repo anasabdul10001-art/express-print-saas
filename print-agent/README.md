@@ -1,7 +1,7 @@
-# ShipSync Agent
+# NettoDesk Agent
 
 The small Windows program that runs on a seller's own PC, next to their
-label printer. It checks the ShipSync backend every few seconds for
+label printer. It checks the NettoDesk backend every few seconds for
 new print jobs and prints them automatically - no manual clicking, no print
 dialog.
 
@@ -24,6 +24,7 @@ dialog.
 | `main.py`          | Entry point - wizard on first run, tray app after that |
 | `setup_wizard.py`  | The first-run / "change settings" window |
 | `agent_core.py`    | Polling loop + backend HTTP calls |
+| `label_fit.py`     | Crops a label PDF to the label and fits it to the printer's paper |
 | `printing.py`      | Printer list + silent PDF printing (via SumatraPDF) + rotation |
 | `tray_icon.py`     | The system tray icon and its menu |
 | `autostart.py`     | Registers the program to start with Windows |
