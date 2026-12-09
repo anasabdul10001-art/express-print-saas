@@ -24,6 +24,7 @@ os.environ.setdefault("TOKEN_ENCRYPTION_KEY", Fernet.generate_key().decode())
 os.environ.setdefault("DHL_API_KEY", "test-dhl-api-key")
 os.environ.setdefault("DHL_ENVIRONMENT", "SANDBOX")
 os.environ.setdefault("OPERATOR_SMALL_BUSINESS", "false")  # billing tests use the 19 % case; the app default is true
+os.environ.setdefault("SELLER_WATCH_ENABLED", "false")  # tests run the nightly read themselves
 os.environ.setdefault("RETENTION_ENABLED", "false")  # tests call the clean-up themselves
 os.environ.setdefault("REGISTRATION_OPEN", "true")  # sign-up is closed by default
 

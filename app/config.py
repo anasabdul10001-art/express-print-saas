@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     # so only our own daily scheduler (not the public internet) can trigger
     # it - it fans out to many eBay API calls and writes to the database.
     cron_secret: str = ""
+    # --- Seller watch (app/services/seller_watch_service.py) ---
+    # Background loop that reads every watched seller once a night, shortly
+    # after midnight Berlin time. Off in tests.
+    seller_watch_enabled: bool = True
+    # Most sellers one tenant can watch, and most listings read per seller.
+    seller_watch_max_per_tenant: int = 20
+    seller_watch_max_listings: int = 3000
     # --- Deutsche Post INTERNETMARKE API ---
     # App-level key and secret from developer.dhl.com; each seller connects
     # their own Portokasse (app/models/internetmarke.py).
