@@ -32,6 +32,10 @@ class InternetmarkeBuy(BaseModel):
     accept_terms: bool = False
 
 
+class InternetmarkeSendStampNumber(BaseModel):
+    send: bool
+
+
 class InternetmarkePrintMode(BaseModel):
     mode: str = Field(..., pattern="^(manual|auto)$")
 

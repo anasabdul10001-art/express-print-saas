@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.models.ebay_account import EbayAccount
-from app.models.internetmarke import InternetmarkePurchase
+from app.models.internetmarke import InternetmarkeAccount, InternetmarkePurchase
 from app.models.order import Order
 from app.services import ebay_oauth_service, ebay_order_service
 
@@ -43,14 +43,16 @@ def ship_printed_order(order_id, db: Session | None = None) -> str:
         purchase = (db.query(InternetmarkePurchase)
                     .filter(InternetmarkePurchase.order_id == order.id, InternetmarkePurchase.status == "BOUGHT")
                     .order_by(InternetmarkePurchase.created_at.desc()).first())
-        number = purchase and (purchase.track_id or purchase.voucher_id)
-        if not number:
-            return "skipped:no stamp number"
+        if not purchase:
+            return "skipped:no stamp"
         account = db.get(EbayAccount, order.ebay_account_id)
         if not account:
             return "skipped:no eBay account"
+        im = db.query(InternetmarkeAccount).filter(InternetmarkeAccount.tenant_id == order.tenant_id).first()
+        # A real tracking number is always sent; the stamp number only if the seller wants it.
+        number = purchase.track_id or (purchase.voucher_id if im is None or im.send_stamp_number else None)
         try:
-            ebay_order_service.mark_order_shipped(account, order, number, CARRIER, db)
+            ebay_order_service.mark_order_shipped(account, order, number or "", CARRIER if number else "", db)
         except Exception as exc:  # noqa: BLE001 - the print is done; the seller can still report manually
             db.rollback()
             log.warning("eBay shipping report for order %s failed: %s", order_id, exc)

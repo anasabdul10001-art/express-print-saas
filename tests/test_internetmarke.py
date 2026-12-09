@@ -509,3 +509,14 @@ def test_when_ebay_refuses_the_order_stays_printed(client, register, monkeypatch
     agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
     client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
     assert _status_of(order_id) == "printed"
+
+
+def test_without_the_stamp_number_option_ebay_is_told_only_that_it_shipped(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    r = client.put("/internetmarke/send-stamp-number", headers=headers, json={"send": False})
+    assert r.status_code == 200 and client.get("/internetmarke/status", headers=headers).json()["send_stamp_number"] is False
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert "trackingNumber" not in ebay.sent[0] and "shippingCarrierCode" not in ebay.sent[0]
+    assert "shippedDate" in ebay.sent[0] and _status_of(order_id) == "shipped"

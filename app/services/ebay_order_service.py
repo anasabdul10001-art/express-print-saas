@@ -586,8 +586,8 @@ def mark_order_shipped(
     eBay needs the order's line item ids, so the order is fetched first.
     Raises ValueError with eBay's message on any failure.
     """
-    tracking_number = "".join(tracking_number.split()).replace("-", "")
-    if not tracking_number:
+    tracking_number = "".join((tracking_number or "").split()).replace("-", "")
+    if not tracking_number and carrier:
         raise ValueError("Sendungsnummer fehlt.")
     if not order.external_order_ref or order.external_order_ref.startswith("deleted:"):
         raise ValueError("Diese Bestellung stammt nicht von eBay.")
@@ -613,14 +613,14 @@ def mark_order_shipped(
         json={
             "lineItems": line_items,
             "shippedDate": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-            "shippingCarrierCode": carrier,
-            "trackingNumber": tracking_number,
+            # Without a number only the shipped date is sent: the order is marked shipped, no tracking shown.
+            **({"shippingCarrierCode": carrier, "trackingNumber": tracking_number} if tracking_number else {}),
         },
         timeout=20.0,
     )
     if posted.status_code not in (200, 201):
         raise ValueError(f"ebay_shipping_fulfillment_failed: {posted.text}")
 
-    order.tracking_number = tracking_number[:50]
+    order.tracking_number = tracking_number[:50] or None
     order.status = "shipped"
     db.commit()

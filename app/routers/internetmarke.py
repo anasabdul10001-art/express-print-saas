@@ -23,7 +23,8 @@ from app.models.print_job import PrintJob
 from app.services import agent_idle_cache
 from app.models.user import User
 from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeConnect, InternetmarkePageFormat,
-                                       InternetmarkePrintMode, InternetmarkePrintSettings, PostageTiers)
+                                       InternetmarkePrintMode, InternetmarkePrintSettings,
+                                       InternetmarkeSendStampNumber, PostageTiers)
 from app.services import internetmarke_products, internetmarke_service, label_paper_service
 from app.services.dhl_service import _to_alpha3
 from app.services.internetmarke_service import InternetmarkeError, InternetmarkeOutcomeUnknown
@@ -112,6 +113,7 @@ def get_status(current_user: User = Depends(get_current_user), db: Session = Dep
         "page_format_id": account.page_format_id if account else None,
         "print_settings": _print_settings(account) if account else None,
         "print_mode": account.print_mode if account else "manual",
+        "send_stamp_number": account.send_stamp_number if account else True,
         "sender": None if not account else {
             "name": account.sender_name, "street": account.sender_street,
             "zip": account.sender_zip, "city": account.sender_city},
@@ -411,6 +413,15 @@ def orders_plan(current_user: User = Depends(get_current_user), db: Session = De
         result[str(order.id)] = ({"ok": True, "name": plan["product"].name, "price_cents": plan["product"].price_cents}
                                  if plan["ok"] else {"ok": False, "reason": plan["reason"]})
     return result
+
+
+@router.put("/send-stamp-number")
+def set_send_stamp_number(payload: InternetmarkeSendStampNumber,
+                          current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _require_account(db, current_user.tenant_id)
+    account.send_stamp_number = payload.send
+    db.commit()
+    return {"send_stamp_number": account.send_stamp_number}
 
 
 @router.put("/print-mode")
