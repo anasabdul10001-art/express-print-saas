@@ -531,3 +531,39 @@ def test_a_stamp_with_a_real_tracking_number_sends_that_number_even_without_the_
     agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
     client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
     assert ebay.sent[0]["trackingNumber"] == "RT123456789DE" and ebay.sent[0]["shippingCarrierCode"] == "DEUTSCHE_POST"
+
+
+def test_the_stamp_chosen_next_to_the_order_is_bought_instead_of_the_tier(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    big = internetmarke_products.Product(998, "Grossbrief", 250, date(2000, 1, 1), date(2999, 1, 1))
+    monkeypatch.setattr(internetmarke_products, "PRODUCTS", (PRODUCT, big))
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}])
+    order_id = _order_of(client, headers, [(product, 1)])
+    plan = client.get("/internetmarke/orders-plan", headers=headers).json()[order_id]
+    assert plan["code"] == 999 and plan["price_cents"] == 100
+    # a price the seller did not see is refused, nothing is bought
+    stale = client.post(f"/internetmarke/orders/{order_id}/print-stamp", headers=headers,
+                        json={"product_code": 998, "price_cents": 200})
+    assert stale.status_code == 409 and post.checkouts == []
+    response = client.post(f"/internetmarke/orders/{order_id}/print-stamp", headers=headers,
+                           json={"product_code": 998, "price_cents": 250})
+    assert response.status_code == 201, response.text
+    assert response.json()["price_cents"] == 250 and response.json()["print_job_id"]
+    assert len(post.checkouts) == 1
+
+
+def test_a_chosen_stamp_works_without_tiers_but_must_fit_the_country(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    abroad = internetmarke_products.Product(997, "Brief International", 180, date(2000, 1, 1), date(2999, 1, 1),
+                                            international=True)
+    monkeypatch.setattr(internetmarke_products, "PRODUCTS", (PRODUCT, abroad))
+    first = _make_product(client, headers)
+    second = _make_product(client, headers, sku="PJ-2", title="Second")
+    mixed = _order_of(client, headers, [(first, 1), (second, 1)])
+    wrong = client.post(f"/internetmarke/orders/{mixed}/print-stamp", headers=headers,
+                        json={"product_code": 997, "price_cents": 180})
+    assert wrong.status_code == 400 and post.checkouts == []
+    response = client.post(f"/internetmarke/orders/{mixed}/print-stamp", headers=headers,
+                           json={"product_code": 999, "price_cents": 100})
+    assert response.status_code == 201, response.text

@@ -111,13 +111,73 @@ const Internetmarke = (() => {
                 + make("release", bought.id, "Nicht abgebucht");
         }
         if (order.status === "shipped" || order.status === "canceled" || order.fully_refunded) return "";
-        const plan = plans[order.id];
-        if (plan && plan.ok) {
-            const tip = `${plan.name} - ${price(plan.price_cents)}`;
-            return `<button type="button" title="${esc(tip)}" class="ml-2 bg-slate-900 hover:bg-slate-700 text-white text-xs font-semibold py-1 px-3 rounded transition" data-im="print" data-id="${esc(order.id)}" data-country="${esc(country)}">Marke kaufen &amp; drucken (${price(plan.price_cents)})</button>`;
+        return choiceBox(order, country);
+    }
+
+    // ---- the stamp next to each open order: seen, and changeable, before anything is bought ----
+
+    const productsFor = (country) => {
+        const abroad = !!country && country.toUpperCase() !== "DE";
+        return (status.products || []).filter((p) => p.international === abroad);
+    };
+    const findProduct = (country, code) => productsFor(country).find((p) => String(p.code) === String(code));
+
+    function choiceOptions(list, chosen) {
+        const option = (p) => `<option value="${p.code}" ${p.code === chosen ? "selected" : ""}>${esc(p.name)} – ${price(p.price_cents)}${p.contract_required ? " (nur mit Vertrag)" : ""}</option>`;
+        const group = (label, items) => (items.length ? `<optgroup label="${label}">${items.map(option).join("")}</optgroup>` : "");
+        return group("Ohne Sendungsnummer", list.filter((p) => !p.tracking))
+            + group("Mit Sendungsnummer (Einschreiben) – die Nummer geht an eBay", list.filter((p) => p.tracking));
+    }
+
+    function printSize() {
+        const s = status.print_settings || {};
+        return s.paper_width_mm ? `Druck: ${s.paper_width_mm} × ${s.paper_height_mm} mm, ${s.zoom_percent} %${s.turn ? ", gedreht" : ""}`
+            : "Druck: Datei der Post unverändert";
+    }
+
+    // What the seller is about to buy: the reason it was picked, the size and weight it allows, how it is printed.
+    function choiceInfo(box) {
+        const plan = plans[box.dataset.order] || {};
+        const chosen = findProduct(box.dataset.country, box.querySelector("[data-im-choice]").value);
+        const lines = [];
+        if (!chosen) {
+            lines.push(`<span class="text-amber-700">${esc(plan.reason || "Bitte das Porto wählen.")}</span>`);
+        } else {
+            if (plan.ok && plan.code === chosen.code) lines.push('<span class="text-emerald-700">Automatisch nach Stückzahl gewählt</span>');
+            else if (plan.ok) lines.push(`<span class="font-semibold text-amber-700">Von Hand geändert – automatisch wäre: ${esc(plan.name)} (${price(plan.price_cents)})</span>`);
+            else lines.push("Von Hand gewählt");
+            lines.push(esc(limits(chosen)));
+            if (chosen.tracking) lines.push("mit Sendungsnummer");
         }
-        const why = plan && plan.reason ? `<span class="ml-2 text-xs text-amber-700">${esc(plan.reason)}</span>` : "";
-        return make("buy", order.id, "Porto wählen …") + why;
+        lines.push(esc(printSize()));
+        return lines.join(" · ");
+    }
+
+    function refreshChoice(box) {
+        const chosen = findProduct(box.dataset.country, box.querySelector("[data-im-choice]").value);
+        const button = box.querySelector('[data-im="print"]');
+        button.disabled = !chosen;
+        button.textContent = chosen ? `Marke kaufen & drucken (${price(chosen.price_cents)})` : "Erst Porto wählen";
+        box.querySelector("[data-im-info]").innerHTML = choiceInfo(box);
+    }
+
+    function choiceBox(order, country) {
+        const list = productsFor(country);
+        if (!list.length) return '<span class="ml-2 text-xs text-amber-700">Zurzeit ist kein Porto-Produkt hinterlegt.</span>';
+        const plan = plans[order.id];
+        const chosen = plan && plan.ok && list.some((p) => p.code === plan.code) ? plan.code : null;
+        const box = document.createElement("div");
+        box.innerHTML = `
+            <div data-im-box data-order="${esc(order.id)}" data-country="${esc(country)}" class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <span class="font-semibold text-slate-600">Porto:</span>
+                <select data-im-choice aria-label="Porto für diese Bestellung" class="p-1 rounded border border-slate-300 bg-white max-w-full">
+                    ${chosen ? "" : '<option value="">Porto wählen …</option>'}${choiceOptions(list, chosen)}
+                </select>
+                <button type="button" class="bg-slate-900 hover:bg-slate-700 text-white font-semibold py-1 px-3 rounded transition disabled:opacity-50" data-im="print" data-id="${esc(order.id)}" data-country="${esc(country)}"></button>
+                <span data-im-info class="basis-full text-slate-500"></span>
+            </div>`;
+        refreshChoice(box.firstElementChild);
+        return box.innerHTML;
     }
 
     function openBuyDialog(orderId, country, done) {
@@ -198,6 +258,10 @@ const Internetmarke = (() => {
 
     function watchOrders(container, reload) {
         const refresh = async () => { await loadOrdersData(); reload(); };
+        container.addEventListener("change", (event) => {
+            const box = event.target.closest("[data-im-box]");
+            if (box && event.target.matches("[data-im-choice]")) refreshChoice(box);
+        });
         container.addEventListener("click", async (event) => {
             const target = event.target.closest("[data-im]");
             if (!target) return;
@@ -205,10 +269,16 @@ const Internetmarke = (() => {
             try {
                 if (im === "buy") { openBuyDialog(id, target.dataset.country, refresh); return; }
                 if (im === "print") {
+                    // Exactly the stamp shown next to the order, at the price shown.
+                    const box = target.closest("[data-im-box]");
+                    const chosen = box && findProduct(box.dataset.country, box.querySelector("[data-im-choice]").value);
+                    if (!chosen) { showBanner("Bitte zuerst das Porto wählen.", true); return; }
                     target.disabled = true;
                     target.textContent = "Wird gekauft und gedruckt …";
                     try {
-                        const result = await api(`/orders/${id}/print-stamp`, { method: "POST" });
+                        const result = await api(`/orders/${id}/print-stamp`, {
+                            method: "POST", body: JSON.stringify({ product_code: chosen.code, price_cents: chosen.price_cents }),
+                        });
                         showBanner(result.message, !result.has_label);
                         if (result.has_label && !result.print_job_id) await downloadPdf(result.id);
                     } catch (e) {
