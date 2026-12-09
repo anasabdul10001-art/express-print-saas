@@ -550,5 +550,6 @@ $("currency").addEventListener("change", () => { dirty(); showFx(); });
 document.querySelectorAll('input[name="goods"]').forEach(radio => radio.addEventListener("change", () => { dirty(); showGoods(); }));
 (async () => { try { await loadProducts(); addLine(); await loadList(); await loadSaved(); await loadAiStatus(); } catch (e) { banner(e.message, true); } })();
 </script>
+    <script src="toast.js"></script>
 </body>
 </html>

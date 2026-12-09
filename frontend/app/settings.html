@@ -912,6 +912,7 @@
                 saved = response.ok;
             } catch (e) { /* shown below */ }
             result.textContent = saved ? t("settings.labelPaperSaved") : t("settings.labelPaperFailed");
+            showToast(result.textContent, !saved);
             if (!saved) { loadLabelPaper(); return; }
             // An already created test label still has the old size.
             dhlTestPdf = null;
@@ -1119,5 +1120,6 @@
             URL.revokeObjectURL(a.href);
         };
     </script>
+    <script src="toast.js"></script>
 </body>
 </html>
