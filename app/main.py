@@ -13,7 +13,7 @@ from app.core.sentry import init_sentry
 from app.database import Base, SessionLocal, engine
 from app.services import site_page_fixes
 from app import models  # noqa: F401 - import registers all models with Base, needed for create_all() below
-from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_create_listing, ebay_offers, eks, euer, expenses, internetmarke, market_research, orders, plans, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
+from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_create_listing, ebay_offers, eks, euer, expenses, internetmarke, market_research, orders, seller_watch, plans, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
 
 # Before the app is created: a no-op until settings.sentry_dsn is set (see
 # app/core/sentry.py) - safe to always call.
@@ -202,6 +202,7 @@ app.include_router(shopify.router)
 app.include_router(amazon.router)
 app.include_router(uploads.router)
 app.include_router(expenses.router)
+app.include_router(seller_watch.router)
 app.include_router(market_research.router)
 app.include_router(admin.router)
 app.include_router(plans.router)
@@ -224,7 +225,8 @@ def health_check():
 # Render deployment. Mounted last so it never shadows the API routes above.
 app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
 
-from app.services import auto_sync, retention_service  # noqa: E402
+from app.services import auto_sync, retention_service, seller_watch_service  # noqa: E402
 
 auto_sync.start()
 retention_service.start()
+seller_watch_service.start()

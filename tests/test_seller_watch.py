@@ -1,0 +1,232 @@
+from datetime import date, datetime, timedelta, timezone
+from unittest.mock import patch
+
+from app.database import SessionLocal
+from app.models.seller_watch import SellerDay, SellerListing, SellerListingDay, WatchedSeller
+from app.services import seller_watch_service as svc
+
+
+class _Resp:
+    def __init__(self, data, status_code=200):
+        self._d = data
+        self.status_code = status_code
+        self.text = str(data)
+
+    def json(self):
+        return self._d
+
+
+def _summary(item_id, title, price="9.99", seller="shop1", created="2025-01-01T10:00:00.000Z", group=False):
+    s = {
+        "itemId": item_id, "legacyItemId": item_id.split("|")[1], "title": title,
+        "price": {"value": price, "currency": "EUR"}, "image": {"imageUrl": f"https://img/{title}"},
+        "itemWebUrl": f"https://ebay.de/itm/{title}", "seller": {"username": seller}, "itemCreationDate": created,
+    }
+    if group:
+        s["itemGroupType"] = "SELLER_DEFINED_VARIATIONS"
+    return s
+
+
+def _av(sold, avail=10):
+    return {"estimatedAvailabilities": [{"estimatedSoldQuantity": sold, "estimatedAvailableQuantity": avail}]}
+
+
+class FakeEbay:
+    """Answers the Browse API calls the seller watch makes."""
+
+    def __init__(self, listings, sold, groups=None, categories=("111",), category_only=()):
+        self.listings = listings  # summaries found by the keyword pass
+        self.category_only = list(category_only)  # found only through the category pass
+        self.sold = sold  # itemId -> sold total
+        self.groups = groups or {}  # legacy id -> list of variation sold numbers
+        self.categories = categories
+        self.calls = []
+
+    def get(self, url, headers=None, params=None, timeout=None):
+        self.calls.append((url, dict(params or {})))
+        if "item_summary/search" in url:
+            if params.get("category_ids"):
+                return _Resp({"itemSummaries": self.listings + self.category_only, "total": 2})
+            data = {"itemSummaries": self.listings, "total": len(self.listings)}
+            if params.get("fieldgroups"):
+                data["refinement"] = {"categoryDistributions": [{"categoryId": c} for c in self.categories]}
+            return _Resp(data)
+        if url.endswith("/item/"):
+            ids = params["item_ids"].split(",")
+            return _Resp({"items": [{"itemId": i, **_av(self.sold[i])} for i in ids if i in self.sold]})
+        if "get_items_by_item_group" in url:
+            values = self.groups[params["item_group_id"]]
+            return _Resp({"items": [{"itemId": f"v1|x|{n}", **_av(v, 1)} for n, v in enumerate(values)]})
+        item_id = url.rsplit("/", 1)[1]
+        if item_id in self.sold:
+            return _Resp(_av(self.sold[item_id]))
+        return _Resp({}, 404)
+
+
+def _patched(fake):
+    return (
+        patch.object(svc.browse, "_get_app_token", return_value="t"),
+        patch.object(svc.httpx, "get", fake.get),
+    )
+
+
+def _run(fake, day, now=None):
+    p1, p2 = _patched(fake)
+    with p1, p2, SessionLocal() as db:
+        return svc.take_snapshot(db, "Shop1", day, now)
+
+
+def test_label_day_is_the_day_that_just_ended():
+    assert svc.label_day(datetime(2026, 12, 10, 0, 5, tzinfo=svc.BERLIN)) == date(2026, 12, 9)
+    assert svc.label_day(datetime(2026, 12, 10, 15, 0, tzinfo=svc.BERLIN)) == date(2026, 12, 9)
+
+
+def test_listings_from_keyword_and_category_passes_other_sellers_dropped():
+    fake = FakeEbay(
+        [_summary("v1|1|0", "a"), _summary("v1|9|0", "other", seller="someone")],
+        {}, category_only=[_summary("v1|2|0", "no common word")],
+    )
+    p1, p2 = _patched(fake)
+    with p1, p2:
+        found = svc.fetch_seller_listings("Shop1")
+    assert set(found) == {"v1|1|0", "v1|2|0"}
+    search_calls = [p for u, p in fake.calls if "item_summary/search" in u]
+    assert search_calls[0]["filter"] == "sellers:{shop1}" and search_calls[0]["fieldgroups"]
+    assert search_calls[1]["category_ids"] == "111" and "q" not in search_calls[1]
+
+
+def test_sold_numbers_batch_single_and_variations():
+    summaries = {
+        "v1|1|0": _summary("v1|1|0", "a"),
+        "v1|2|0": _summary("v1|2|0", "b"),
+        "v1|3|0": _summary("v1|3|0", "group", group=True),
+    }
+    fake = FakeEbay([], {"v1|1|0": 5, "v1|2|0": 7}, groups={"3": [2, 4]})
+    p1, p2 = _patched(fake)
+    with p1, p2:
+        out = svc.fetch_sold_numbers(summaries)
+    assert out["v1|1|0"][0] == 5 and out["v1|2|0"][0] == 7
+    assert out["v1|3|0"] == (6, 2)  # variations added up
+    assert sum(1 for u, _ in fake.calls if u.endswith("/item/")) == 1  # one batch for both plain listings
+
+
+def test_combine_variations_same_number_counts_once():
+    assert svc.combine_variations([(12, 1), (12, 3)]) == (12, 4)
+    assert svc.combine_variations([(1, 1), (5, 1), (None, None)]) == (6, 2)
+    assert svc.combine_variations([(None, None)]) == (None, None)
+
+
+def test_baseline_then_daily_difference():
+    d1, d2 = date(2026, 12, 9), date(2026, 12, 10)
+    t1 = datetime(2026, 12, 10, 0, 5, tzinfo=svc.BERLIN)
+    fake = FakeEbay(
+        [_summary("v1|1|0", "a", price="10.00"), _summary("v1|2|0", "b"), _summary("v1|3|0", "c")],
+        {"v1|1|0": 100, "v1|2|0": 50, "v1|3|0": 8},
+    )
+    first = _run(fake, d1, t1)
+    assert first["status"] == "baseline" and first["sold"] is None
+
+    # Next night: a sold 3 more, b dropped by 2 (estimate went down -> 0),
+    # c ended, d is a brand-new listing (sold 2), e is old but seen for the first time.
+    fake.listings = [
+        _summary("v1|1|0", "a", price="10.00"), _summary("v1|2|0", "b"),
+        _summary("v1|4|0", "d", price="5.00", created="2026-12-10T12:00:00.000Z"),
+        _summary("v1|5|0", "e"),
+    ]
+    fake.sold = {"v1|1|0": 103, "v1|2|0": 48, "v1|4|0": 2, "v1|5|0": 40}
+    second = _run(fake, d2, t1 + timedelta(days=1))
+    assert second["status"] == "done" and second["sold"] == 5
+
+    with SessionLocal() as db:
+        day = db.query(SellerDay).filter(SellerDay.day == d2).one()
+        assert day.seller == "shop1"
+        assert day.sold == 5 and float(day.revenue) == 40.0  # 3 x 10 + 2 x 5
+        assert day.is_partial and day.days_covered == 1
+        assert day.new_listings == 2 and day.ended_listings == 1 and day.listings_count == 4
+        deltas = {r.item_id: r.sold_delta for r in db.query(SellerListingDay).filter(SellerListingDay.day == d2)}
+        assert deltas == {"v1|1|0": 3, "v1|2|0": 0, "v1|4|0": 2, "v1|5|0": None}
+        assert db.query(SellerListing).filter(SellerListing.item_id == "v1|2|0").one().last_sold_total == 48
+
+    # The same night again does nothing.
+    assert _run(fake, d2)["status"] == "skipped"
+
+
+def test_api_add_list_listings_and_delete(client, register):
+    headers, _ = register()
+    other_headers, _ = register()
+
+    with patch("app.routers.seller_watch._seller_exists", return_value=True), \
+            patch.object(svc, "start_baseline") as baseline:
+        r = client.post("/market-research/sellers", json={"seller": " Shop1 "}, headers=headers)
+        assert r.status_code == 201, r.text
+        assert r.json()["seller"] == "shop1" and r.json()["status"] == "waiting"
+        baseline.assert_called_once_with("shop1")
+        # Adding again returns the same watch.
+        assert client.post("/market-research/sellers", json={"seller": "shop1"}, headers=headers).json()["id"] == r.json()["id"]
+    watch_id = r.json()["id"]
+
+    # Two nights of data.
+    today = svc.berlin_now()
+    d1, d2 = svc.label_day(today), svc.label_day(today) + timedelta(days=1)
+    fake = FakeEbay([_summary("v1|1|0", "a", price="2.50")], {"v1|1|0": 10})
+    _run(fake, d1, today)
+    fake.sold = {"v1|1|0": 14}
+    _run(fake, d2, today + timedelta(days=1))
+
+    listed = client.get("/market-research/sellers", headers=headers).json()
+    assert listed[0]["sold_last_day"] == 4 and listed[0]["status"] == "ok" and listed[0]["revenue_last_day"] == 10.0
+
+    items = client.get(f"/market-research/sellers/{watch_id}/listings?period=7", headers=headers).json()
+    assert items["items"][0]["sold_period"] == 4 and items["items"][0]["sold_total"] == 14 and items["items"][0]["active"]
+
+    days = client.get(f"/market-research/sellers/{watch_id}/days", headers=headers).json()
+    assert [d["sold"] for d in days] == [4, None]
+
+    listing_id = items["items"][0]["id"]
+    hist = client.get(f"/market-research/sellers/{watch_id}/listings/{listing_id}/days", headers=headers).json()
+    assert [h["sold"] for h in hist] == [4, None]
+
+    # Another account cannot see it.
+    assert client.get(f"/market-research/sellers/{watch_id}/days", headers=other_headers).status_code == 404
+    assert client.get("/market-research/sellers", headers=other_headers).json() == []
+
+    assert client.delete(f"/market-research/sellers/{watch_id}", headers=headers).status_code == 204
+    with SessionLocal() as db:
+        assert db.query(WatchedSeller).count() == 0
+        assert db.query(SellerDay).count() == 0 and db.query(SellerListing).count() == 0
+
+
+def test_api_rejects_bad_name_unknown_seller_and_too_many(client, register):
+    headers, _ = register()
+    assert client.post("/market-research/sellers", json={"seller": "two words"}, headers=headers).status_code == 422
+
+    with patch("app.routers.seller_watch._seller_exists", return_value=False):
+        r = client.post("/market-research/sellers", json={"seller": "nobody"}, headers=headers)
+    assert r.status_code == 404
+
+    with patch("app.routers.seller_watch._seller_exists", return_value=True), \
+            patch.object(svc, "start_baseline"), \
+            patch.object(svc.settings, "seller_watch_max_per_tenant", 2):
+        assert client.post("/market-research/sellers", json={"seller": "s1"}, headers=headers).status_code == 201
+        assert client.post("/market-research/sellers", json={"seller": "s2"}, headers=headers).status_code == 201
+        assert client.post("/market-research/sellers", json={"seller": "s3"}, headers=headers).status_code == 409
+
+
+def test_nightly_run_reads_each_watched_seller_once(client, register):
+    headers, _ = register()
+    with patch("app.routers.seller_watch._seller_exists", return_value=True), patch.object(svc, "start_baseline"):
+        client.post("/market-research/sellers", json={"seller": "shop1"}, headers=headers)
+    other, _ = register()
+    with patch("app.routers.seller_watch._seller_exists", return_value=True), patch.object(svc, "start_baseline"):
+        client.post("/market-research/sellers", json={"seller": "shop1"}, headers=other)
+
+    fake = FakeEbay([_summary("v1|1|0", "a")], {"v1|1|0": 3})
+    night = datetime(2026, 12, 10, 0, 10, tzinfo=svc.BERLIN)
+    p1, p2 = _patched(fake)
+    with p1, p2:
+        assert svc.run_due(datetime(2026, 12, 10, 0, 1, tzinfo=svc.BERLIN)) == []  # before 00:05
+        first = svc.run_due(night)
+        again = svc.run_due(night + timedelta(minutes=5))
+    assert [r["status"] for r in first] == ["baseline"]  # shared by both accounts
+    assert first[0]["day"] == "2026-12-09"
+    assert again == []
