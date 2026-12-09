@@ -64,7 +64,7 @@
                     <div class="text-xs text-slate-500">${tx("watch.listings", "Angebote")}<span class="block text-lg font-bold text-slate-700">${num(w.listings_count)}</span></div>
                     <div class="ms-auto flex items-center gap-3">
                         <button onclick="sellerWatch.toggle('${w.id}')" class="text-blue-600 hover:text-blue-700 text-xs font-semibold">${open[w.id] ? tx("watch.hide", "Ausblenden") : tx("watch.details", "Produkte & Verlauf")}</button>
-                        <button onclick="sellerWatch.remove('${w.id}')" class="text-red-600 hover:text-red-700 text-xs font-semibold">${t("market.remove")}</button>
+                        <button onclick="sellerWatch.remove('${w.id}')" class="text-red-600 hover:text-red-700 text-xs font-semibold">${tx("watch.unfollow", "Nicht mehr beobachten")}</button>
                     </div>
                 </div>
                 <div id="watch-panel-${w.id}" class="${open[w.id] ? "" : "hidden"} border-t border-slate-100 p-3 space-y-4"></div>
