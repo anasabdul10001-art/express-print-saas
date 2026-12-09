@@ -516,8 +516,11 @@ const Internetmarke = (() => {
         }
         const home = info.products.filter((p) => !p.international);
         const abroad = info.products.filter((p) => p.international);
+        const option = (p, chosen) => `<option value="${p.code}" ${p.code === chosen ? "selected" : ""}>${esc(p.name)} - ${price(p.price_cents)}</option>`;
+        // Stamps with a real tracking number (Einschreiben) are listed apart, so they are easy to pick.
         const options = (list, chosen, empty) => (empty ? `<option value="">${empty}</option>` : "")
-            + list.map((p) => `<option value="${p.code}" ${p.code === chosen ? "selected" : ""}>${esc(p.name)} - ${price(p.price_cents)}</option>`).join("");
+            + `<optgroup label="Ohne Sendungsnummer">${list.filter((p) => !p.tracking).map((p) => option(p, chosen)).join("")}</optgroup>`
+            + `<optgroup label="Mit Sendungsnummer (Einschreiben) - die Nummer geht an eBay">${list.filter((p) => p.tracking).map((p) => option(p, chosen)).join("")}</optgroup>`;
         const row = (tier) => `
             <div data-tier class="grid gap-2 p-2 border border-slate-300 rounded" style="grid-template-columns: 6rem 1fr 1fr 2rem">
                 <label class="text-xs text-slate-600">ab Stück<input type="number" min="1" data-qty value="${tier.min_quantity}" class="w-full p-1 border border-slate-300 rounded text-sm"></label>
