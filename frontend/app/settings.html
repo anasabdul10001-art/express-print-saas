@@ -546,12 +546,27 @@
 
                 // "Manage" (Stripe portal) once they've ever checked out;
                 // otherwise point them at the pricing page to pick a plan.
-                document.getElementById("subscription-manage-btn").classList.toggle("hidden", data.subscription_status !== "active");
-                document.getElementById("subscription-choose-link").classList.toggle("hidden", data.subscription_status === "active");
+                // PayPal is paid month by month: those accounts pay the next month on the pricing page.
+                const stripeRunning = data.subscription_status === "active" && data.has_stripe_subscription;
+                document.getElementById("subscription-manage-btn").classList.toggle("hidden", !stripeRunning);
+                document.getElementById("subscription-choose-link").classList.toggle("hidden", stripeRunning);
+                const chooseLabel = document.querySelector("#subscription-choose-link span");
+                chooseLabel.dataset.i18n = data.subscription_status === "active" ? "settings.subscriptionPayNextMonth" : "settings.subscriptionChoosePlan";
+                chooseLabel.innerText = t(chooseLabel.dataset.i18n);
             } catch (err) {
                 showBanner(t("settings.loadError"), true);
             }
         }
+
+        // Back from Stripe or PayPal: say how the payment went.
+        (function showPaymentResult() {
+            const result = new URLSearchParams(location.search).get("billing");
+            const keys = { success: "settings.paymentSuccess", pending: "settings.paymentPending",
+                           failed: "settings.paymentFailed", cancelled: "settings.paymentCancelled" };
+            if (!keys[result]) return;
+            showBanner(t(keys[result]), result === "failed");
+            history.replaceState(null, "", location.pathname);
+        })();
 
         async function openBillingPortal() {
             const errorBox = document.getElementById("subscription-error");

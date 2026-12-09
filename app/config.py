@@ -66,6 +66,12 @@ class Settings(BaseSettings):
     # See app/routers/billing.py.
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
+    # --- PayPal (one payment per month, Orders v2) ---
+    # Empty = the PayPal button stays hidden and its endpoints answer 503.
+    # Sandbox: PAYPAL_API_BASE=https://api-m.sandbox.paypal.com
+    paypal_client_id: str = ""
+    paypal_client_secret: str = ""
+    paypal_api_base: str = "https://api-m.paypal.com"
     # --- Shopify OAuth (Dev Dashboard app, authorization-code grant) ---
     shopify_client_id: str = ""
     shopify_client_secret: str = ""
