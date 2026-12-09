@@ -10,7 +10,7 @@
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
     <script src="../site-logo.js"></script>
-    <script src="../translations.js?v=132"></script>
+    <script src="../translations.js?v=145"></script>
     <script src="../i18n.js"></script>
     <script src="../list-numbers.js"></script>
 </head>
@@ -186,6 +186,7 @@
                     <option value="" data-i18n="market.dateAny">Beliebig</option>
                     <option value="1" data-i18n="market.date1">Vor 1 Tag</option>
                     <option value="2" data-i18n="market.date2">Vor 2 Tagen</option>
+                    <option value="7" data-i18n="market.date7">Vor 1 Woche</option>
                     <option value="30" data-i18n="market.date30">Vor 1 Monat</option>
                     <option value="365" data-i18n="market.date365">Vor 1 Jahr</option>
                     <option value="custom" data-i18n="market.dateCustom">Ab Datum…</option>
@@ -410,6 +411,18 @@
         let lastResults = null;
         let enrichAll = false;
         let rawOffset = 0;  // listings eBay returned so far (before our filters)
+        // Each search gets a number; an answer that arrives after a newer search
+        // started (e.g. the date was changed twice quickly) is thrown away, so an
+        // old empty answer can never replace the current results.
+        let searchSeq = 0;
+
+        function showSearchError(text) {
+            showBanner(text, true);
+            const emptyText = document.querySelector("#empty-state p");
+            if (emptyText) emptyText.textContent = text;
+            document.getElementById("results-grid").classList.add("hidden");
+            document.getElementById("empty-state").classList.remove("hidden");
+        }
 
         function onModeChange() {
             const mode = document.getElementById("mode-select").value;
@@ -433,6 +446,10 @@
             const custom = document.getElementById("date-select").value === "custom";
             document.getElementById("date-custom").classList.toggle("hidden", !custom);
             if (custom && !document.getElementById("date-custom").value) return;
+            // Search what is in the box now (it may have been edited since the last search).
+            const typed = document.getElementById("query-input").value.trim();
+            if (typed) currentQuery = typed;
+            if (!currentQuery) return;
             runSearch();
         }
 
@@ -471,13 +488,16 @@
         async function loadMore() {
             const btn = document.getElementById("more-btn");
             btn.disabled = true;
+            const seq = searchSeq;
             try {
                 const url = buildSearchUrl(rawOffset);
                 const response = await fetch(url, { headers: authHeaders() });
                 if (response.status === 401) { logout(); return; }
                 const data = await response.json();
+                if (seq !== searchSeq) return;  // a newer search replaced these results
                 if (!response.ok) { showBanner(data.detail || t("market.searchFailed"), true); return; }
-                lastResults = lastResults.concat(data);
+                const shown = new Set(lastResults.map(i => i.item_web_url));
+                lastResults = lastResults.concat(data.filter(i => !shown.has(i.item_web_url)));
                 updatePaging(response);
                 applyClientFilters();
             } catch (err) {
@@ -507,6 +527,7 @@
         }
 
         async function runSearch() {
+            const seq = ++searchSeq;
             const query = currentQuery;
             const mode = document.getElementById("mode-select").value;
 
@@ -524,6 +545,7 @@
             emptyState.classList.add("hidden");
             grid.classList.add("hidden");
             trackRow.classList.add("hidden");
+            document.getElementById("more-row").classList.add("hidden");
             document.getElementById("results-title").classList.add("hidden");
 
             try {
@@ -533,9 +555,10 @@
                 if (response.status === 401) { logout(); return; }
 
                 const data = await response.json();
+                if (seq !== searchSeq) return;  // a newer search is running; its answer counts
 
                 if (!response.ok) {
-                    showBanner(data.detail || t("market.searchFailed"), true);
+                    showSearchError(data.detail || t("market.searchFailed"));
                     return;
                 }
 
@@ -555,8 +578,9 @@
                 applyClientFilters();
                 if (mode === "product") trackRow.classList.remove("hidden");
             } catch (err) {
-                showBanner(t("market.serverErrorRetry"), true);
+                if (seq === searchSeq) showSearchError(t("market.serverErrorRetry"));
             } finally {
+                if (seq !== searchSeq) return;  // the newer search resets the button itself
                 btn.disabled = false;
                 btnLabel.setAttribute("data-i18n", "market.searchButton");
                 btnLabel.innerText = t("market.searchButton");

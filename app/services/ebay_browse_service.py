@@ -32,6 +32,11 @@ ENRICH_LIMIT = 15
 
 # Listings read per call when filtering by listing date (Browse API maximum).
 DATE_WINDOW = 200
+# With a date filter, up to this many windows are read at once (5 x 200 = 1000
+# listings), so a seller's recent listings are not lost among older ones.
+DATE_PAGES = 5
+# Browse API: offset + limit must stay within 10,000.
+MAX_BROWSE_OFFSET = 10000
 
 SELLER_ONLY_QUERY = "(für,mit,und,set,usb,kabel,the,for,with,and,neu,new,pro,stück,x,1,2,3)"
 
@@ -162,35 +167,80 @@ def search_active_listings(
     # filter does not match itemCreationDate (tested live 06.12.2026: a listing
     # created 24.02.2026 was missing from "last 365 days"), so it is not used.
     params = {"q": query or SELLER_ONLY_QUERY, "limit": DATE_WINDOW if created_after else min(limit, 50)}
-    if offset:
-        params["offset"] = offset
     filters = []
     if seller:
         # Browse API: only active listings of exactly this seller username.
         filters.append(f"sellers:{{{seller}}}")
     if filters:
         params["filter"] = ",".join(filters)
-    # No eBay-side sort: "newlyListed" changes which listings match (tested live
-    # 06.12.2026: "Gentronix" 8 results without it, 0 with it). The page sorts.
+    # No eBay-side sort on the main pages: "newlyListed" changes which listings
+    # match (tested live 06.12.2026: "Gentronix" 8 results without it, 0 with
+    # it). The page sorts. It is only used as an extra pass, see below.
 
-    resp = httpx.get(
-        f"{base_url}/buy/browse/v1/item_summary/search",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "X-EBAY-C-MARKETPLACE-ID": marketplace,
-        },
-        params=params,
-        timeout=20.0,
-    )
-    if resp.status_code != 200:
-        raise ValueError(f"ebay_browse_search_failed: {resp.text}")
+    def fetch_page(page_offset: int, sort: str | None = None) -> list[dict]:
+        page_params = dict(params)
+        if page_offset:
+            page_params["offset"] = page_offset
+        if sort:
+            page_params["sort"] = sort
+        resp = httpx.get(
+            f"{base_url}/buy/browse/v1/item_summary/search",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-EBAY-C-MARKETPLACE-ID": marketplace,
+            },
+            params=page_params,
+            timeout=20.0,
+        )
+        if resp.status_code != 200:
+            raise ValueError(f"ebay_browse_search_failed: {resp.text}")
+        return resp.json().get("itemSummaries", []) or []
 
-    items = resp.json().get("itemSummaries", [])
+    def fetch_newest() -> list[dict]:
+        # Extra pass, newest first. Never breaks the search: on any error the
+        # normal pages alone are used.
+        try:
+            return fetch_page(0, sort="newlyListed")
+        except (ValueError, httpx.HTTPError):
+            return []
+
+    newest: list[dict] = []
+    if not created_after:
+        items = fetch_page(offset)
+        window = params["limit"]
+    else:
+        # A date filter needs the newest listings, but eBay returns listings in
+        # relevance order, so one window of 200 can miss all recent ones of a
+        # seller with many listings (date changed -> results vanished). Read up
+        # to DATE_PAGES windows plus one newest-first pass, then filter by date.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            newest_future = pool.submit(fetch_newest) if offset == 0 else None
+            items = fetch_page(offset)
+            window = DATE_WINDOW
+            if len(items) >= DATE_WINDOW:
+                more_offsets = [
+                    offset + DATE_WINDOW * n for n in range(1, DATE_PAGES)
+                    if offset + DATE_WINDOW * (n + 1) <= MAX_BROWSE_OFFSET
+                ]
+                with ThreadPoolExecutor(max_workers=max(len(more_offsets), 1)) as pages_pool:
+                    pages = list(pages_pool.map(fetch_page, more_offsets))
+                for page_items in pages:
+                    window += DATE_WINDOW
+                    items.extend(page_items)
+                    if len(page_items) < DATE_WINDOW:
+                        break
+            if newest_future is not None:
+                newest = newest_future.result()
+
     if stats is not None:
         # How many listings eBay returned before our own filters, and how many
         # were asked for: the page uses this to page on ("Mehr laden").
         stats["raw_count"] = len(items)
-        stats["window"] = params["limit"]
+        stats["window"] = window
+
+    if newest:
+        seen_ids = {i.get("itemId") for i in items}
+        items = items + [i for i in newest if i.get("itemId") not in seen_ids]
     if seller:
         # eBay silently ignores the sellers filter when the name is not an
         # exact username (tested live 06.12.2026: "rebuy" returned 46 other
@@ -203,6 +253,8 @@ def search_active_listings(
             i for i in items
             if (_parse_created(i.get("itemCreationDate")) or cutoff) >= cutoff
         ]
+        # Newest first, so the sales numbers (first ENRICH_LIMIT) go to them.
+        items.sort(key=lambda i: i.get("itemCreationDate") or "", reverse=True)
 
     # Fetch estimated availability/sold quantity for the first ENRICH_LIMIT
     # items in parallel, so total latency stays close to one round-trip
