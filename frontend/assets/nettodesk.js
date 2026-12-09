@@ -60,3 +60,26 @@ tailwind.config = {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
     else start();
 })();
+
+
+// "Back to top" button on every page: appears after scrolling down, scrolls smoothly back up.
+(function () {
+    function mount() {
+        if (document.getElementById("nd-to-top")) return;
+        const button = document.createElement("button");
+        button.id = "nd-to-top";
+        button.type = "button";
+        button.setAttribute("aria-label", "Nach oben");
+        button.title = "Nach oben";
+        button.textContent = "\u2191";
+        button.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:9999;width:44px;height:44px;border-radius:50%;"
+            + "border:0;background:#F48050;color:#fff;font-size:22px;line-height:1;cursor:pointer;display:none;"
+            + "box-shadow:0 2px 8px rgba(0,0,0,.3)";
+        button.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+        document.body.appendChild(button);
+        const update = () => { button.style.display = window.scrollY > 400 ? "block" : "none"; };
+        window.addEventListener("scroll", update, { passive: true });
+        update();
+    }
+    if (document.body) mount(); else document.addEventListener("DOMContentLoaded", mount);
+})();
