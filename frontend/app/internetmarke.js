@@ -143,7 +143,7 @@ const Internetmarke = (() => {
         if (!chosen) {
             lines.push(`<span class="text-amber-700">${esc(plan.reason || "Bitte das Porto wählen.")}</span>`);
         } else {
-            if (plan.ok && plan.code === chosen.code) lines.push('<span class="text-emerald-700">Automatisch nach Stückzahl gewählt</span>');
+            if (plan.ok && plan.code === chosen.code) lines.push(`<span class="text-emerald-700">${plan.weight_g ? `Automatisch nach Gewicht gewählt (ca. ${plan.weight_g} g)` : "Automatisch nach Stückzahl gewählt"}</span>`);
             else if (plan.ok) lines.push(`<span class="font-semibold text-amber-700">Von Hand geändert – automatisch wäre: ${esc(plan.name)} (${price(plan.price_cents)})</span>`);
             else lines.push("Von Hand gewählt");
             lines.push(esc(limits(chosen)));
@@ -575,10 +575,11 @@ const Internetmarke = (() => {
     // ---- per product: which stamp for how many pieces ----
 
     async function openTiers(productId, title) {
-        let info, saved;
+        let info, saved, weight;
         try {
             info = await api("/status");
             saved = await api(`/products/${productId}/tiers`);
+            weight = await api(`/products/${productId}/postage-weight`);
         } catch (e) { alert(e.message); return; }
         if (!info.configured || !info.connected) {
             alert("Bitte zuerst in den Einstellungen die Portokasse verbinden.");
@@ -602,9 +603,19 @@ const Internetmarke = (() => {
         dialog.className = "rounded-xl p-0 w-full max-w-3xl shadow-xl";
         dialog.innerHTML = `
             <div class="p-5 space-y-3 text-sm">
-                <h3 class="text-lg font-bold">Porto nach Stückzahl</h3>
+                <h3 class="text-lg font-bold">Porto für dieses Produkt</h3>
                 <p class="text-slate-600">${esc(title)}</p>
-                <p class="text-slate-500">Wird dieses Produkt allein bestellt, wählt NettoDesk anhand der Stückzahl die passende Stufe (die höchste „ab Stück“, die nicht über der Bestellmenge liegt). Der Preis kommt immer aus der aktuellen Preisliste.</p>
+                <div class="p-3 border border-slate-300 rounded space-y-2">
+                    <p class="font-semibold">Automatisch nach Gewicht</p>
+                    <p class="text-slate-500">Gewicht je Stück plus Verpackung ergibt das Gesamtgewicht der Bestellung. NettoDesk wählt dann das günstigste Porto, das passt. Das gilt, solange unten keine eigenen Stufen eingetragen sind.</p>
+                    <div class="grid gap-2" style="grid-template-columns: 1fr 1fr">
+                        <label class="text-xs text-slate-600">Gewicht je Stück (g)<input type="number" min="1" data-piece-g value="${weight.piece_weight_g ?? ""}" class="w-full p-1 border border-slate-300 rounded text-sm"></label>
+                        <label class="text-xs text-slate-600">Verpackung je Sendung (g)<input type="number" min="0" data-pack-g value="${weight.packaging_g ?? ""}" class="w-full p-1 border border-slate-300 rounded text-sm"></label>
+                    </div>
+                    <label class="flex gap-2 text-xs text-slate-700"><input type="checkbox" data-tracked ${weight.tracked ? "checked" : ""}> Mit Sendungsnummer (Einschreiben Einwurf). Die echte Nummer geht immer an eBay.</label>
+                </div>
+                <p class="font-semibold">Oder eigene Stufen nach Stückzahl</p>
+                <p class="text-slate-500">Eigene Stufen haben Vorrang vor dem Gewicht. Wird dieses Produkt allein bestellt, wählt NettoDesk anhand der Stückzahl die passende Stufe (die höchste „ab Stück“, die nicht über der Bestellmenge liegt). Der Preis kommt immer aus der aktuellen Preisliste.</p>
                 <div data-rows class="space-y-2"></div>
                 <button type="button" data-add class="${secondary}">+ Stufe hinzufügen</button>
                 <p data-error class="text-red-700 font-semibold" aria-live="polite"></p>
@@ -616,7 +627,7 @@ const Internetmarke = (() => {
         document.body.appendChild(dialog);
         const rows = dialog.querySelector("[data-rows]");
         const add = (tier) => rows.insertAdjacentHTML("beforeend", row(tier));
-        (saved.tiers.length ? saved.tiers : [{ min_quantity: 1, product_code: home[0]?.code }]).forEach(add);
+        saved.tiers.forEach(add);
         dialog.querySelector("[data-add]").addEventListener("click", () => {
             const last = rows.querySelector("[data-tier]:last-child");
             add({ min_quantity: Number(last?.querySelector("[data-qty]").value || 0) + 1,
@@ -632,6 +643,10 @@ const Internetmarke = (() => {
                 product_code: Number(r.querySelector("[data-home]").value),
                 intl_product_code: Number(r.querySelector("[data-abroad]").value) || null }));
             try {
+                await api(`/products/${productId}/postage-weight`, { method: "PUT", body: JSON.stringify({
+                    piece_weight_g: Number(dialog.querySelector("[data-piece-g]").value) || null,
+                    packaging_g: dialog.querySelector("[data-pack-g]").value === "" ? null : Number(dialog.querySelector("[data-pack-g]").value),
+                    tracked: dialog.querySelector("[data-tracked]").checked }) });
                 await api(`/products/${productId}/tiers`, { method: "PUT", body: JSON.stringify({ tiers }) });
                 dialog.close();
             } catch (e) { dialog.querySelector("[data-error]").textContent = e.message; }

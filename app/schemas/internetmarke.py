@@ -52,5 +52,11 @@ class PostageTier(BaseModel):
     intl_product_code: int | None = None
 
 
+class PostageWeight(BaseModel):
+    piece_weight_g: int | None = Field(None, ge=1, le=100000)
+    packaging_g: int | None = Field(None, ge=0, le=100000)
+    tracked: bool = False
+
+
 class PostageTiers(BaseModel):
     tiers: list[PostageTier] = Field(default_factory=list, max_length=20)
