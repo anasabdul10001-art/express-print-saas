@@ -97,7 +97,7 @@ def _sample(account: InternetmarkeAccount, page_format_id: int) -> bytes:
 def _purchase_out(p: InternetmarkePurchase) -> dict:
     return {"id": str(p.id), "order_id": str(p.order_id) if p.order_id else None, "status": p.status,
             "product_code": p.product_code, "price_cents": p.price_cents, "shop_order_id": p.shop_order_id,
-            "track_id": p.track_id, "has_label": p.label_pdf is not None,
+            "track_id": p.track_id, "voucher_id": p.voucher_id, "has_label": p.label_pdf is not None,
             "can_fetch_label": p.status == "BOUGHT" and p.label_pdf is None and p.label_link is not None,
             "created_at": p.created_at}
 

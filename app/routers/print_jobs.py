@@ -2,7 +2,7 @@ import logging
 import uuid
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.deps import get_current_user, get_db, get_print_agent_from_api_key
@@ -13,7 +13,7 @@ from app.models.print_job import PrintJob
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.print_job import PrintJobStatusUpdate, TestPrintJobCreate
-from app.services import dhl_service, label_paper_service, picking_slip_service
+from app.services import dhl_service, label_paper_service, picking_slip_service, stamp_ship_service
 from app.services.dhl_service import DhlShipmentError
 
 router = APIRouter(prefix="/print-jobs", tags=["print-jobs"])
@@ -277,6 +277,7 @@ def get_print_job_label(job_id: str, db: Session = Depends(get_db)):
 def update_job_status(
     job_id: str,
     payload: PrintJobStatusUpdate,
+    background: BackgroundTasks,
     agent: PrintAgent = Depends(get_print_agent_from_api_key),
     db: Session = Depends(get_db),
 ):
@@ -290,6 +291,14 @@ def update_job_status(
 
     job.status = payload.status
     job.error_message = payload.error_message
+    if payload.status == "printed" and job.order_id:
+        # Printed orders leave the "not printed" list. Shipped, cancelled and similar ones stay as they are.
+        order = db.get(Order, job.order_id)
+        if order and order.status in ("new", "ready_to_print"):
+            order.status = "printed"
     db.commit()
+    if payload.status == "printed" and job.order_id:
+        # After the answer: reporting to eBay can take seconds, and the print program waits only a few.
+        background.add_task(stamp_ship_service.ship_printed_order, job.order_id)
 
     return {"id": str(job.id), "status": job.status}

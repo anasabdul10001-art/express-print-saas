@@ -353,6 +353,7 @@ def _setup(client, register, monkeypatch):
     client.put("/internetmarke/page-format", headers=headers, json={"page_format_id": 1})
     created = _make_agent(client, headers)
     agent_idle_cache.touch(created["id"])
+    post.agent = created
     return post, headers
 
 
@@ -427,3 +428,84 @@ def test_tiers_accept_only_matching_stamps_and_unique_quantities(client, registe
                                              {"min_quantity": 1, "product_code": 999}]).status_code == 400
     assert _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}]).json()["tiers"]
     assert _tiers(client, headers, product, []).json()["tiers"] == []
+
+
+# ---- after printing: tell eBay ----
+
+class _Ebay:
+    """Stands in for eBay."""
+
+    def __init__(self, monkeypatch, fulfilled=True, post_code=201):
+        from app.services import ebay_order_service, stamp_ship_service
+        self.sent = []
+        self.fulfilled = fulfilled
+        self.post_code = post_code
+        monkeypatch.setattr(ebay_order_service.ebay_oauth_service, "get_valid_access_token", lambda a, d: "t")
+        monkeypatch.setattr(ebay_order_service.httpx, "get", lambda *a, **k: type("R", (), {
+            "status_code": 200, "text": "", "json": lambda self: {"lineItems": [{"lineItemId": "L1", "quantity": 1}]}})())
+        monkeypatch.setattr(ebay_order_service.httpx, "post", self.post)
+        monkeypatch.setattr(stamp_ship_service, "_ebay_says_fulfilled", lambda account, order, db: self.fulfilled)
+
+    def post(self, url, **kw):
+        self.sent.append(kw["json"])
+        return type("R", (), {"status_code": self.post_code, "text": "err"})()
+
+
+def _printed_stamp_order(client, register, monkeypatch):
+    import uuid as _uuid
+    from app.database import SessionLocal
+    from app.models.ebay_account import EbayAccount
+    post, headers = _setup(client, register, monkeypatch)
+    created = post.agent
+    product = _make_product(client, headers)
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}])
+    order_id = _order_of(client, headers, [(product, 1)])
+    tenant_id = _rows("SELECT tenant_id FROM orders WHERE id = '%s'" % order_id)[0][0]
+    with SessionLocal() as db:
+        account = EbayAccount(id=_uuid.uuid4(), tenant_id=tenant_id, environment="PRODUCTION", status="CONNECTED")
+        db.add(account)
+        db.commit()
+        db.execute(text("UPDATE orders SET external_order_ref='12-34567-89012', ebay_account_id=:a WHERE id=:o"),
+                   {"a": account.id, "o": order_id})
+        db.commit()
+    response = client.post(f"/internetmarke/orders/{order_id}/print-stamp", headers=headers).json()
+    return headers, order_id, response, created
+
+
+def _status_of(order_id):
+    return _rows("SELECT status FROM orders WHERE id = '%s'" % order_id)[0][0]
+
+
+def test_after_printing_the_order_is_reported_to_ebay_with_the_stamp_number(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    assert bought["print_job_id"] and _status_of(order_id) == "ready_to_print"
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    done = client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert done.status_code == 200
+    assert ebay.sent[0]["trackingNumber"] == "A001" and ebay.sent[0]["shippingCarrierCode"] == "DEUTSCHE_POST"
+    assert _status_of(order_id) == "shipped"
+
+
+def test_a_failed_print_is_not_reported_to_ebay(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "failed"})
+    assert ebay.sent == [] and _status_of(order_id) == "ready_to_print"
+
+
+def test_when_ebay_does_not_show_it_as_shipped_the_order_stays_printed(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch, fulfilled=False)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert len(ebay.sent) == 1 and _status_of(order_id) == "printed"
+
+
+def test_when_ebay_refuses_the_order_stays_printed(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch, post_code=400)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert _status_of(order_id) == "printed"
