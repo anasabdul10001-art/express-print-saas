@@ -31,7 +31,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.database import SessionLocal
+from app.database import SessionLocal, engine
 from app.models.seller_watch import (
     SellerDay, SellerListing, SellerListingDay, TrackedItem, TrackedItemDay, WatchedItem, WatchedSeller,
 )
@@ -493,32 +493,41 @@ def run_due(now: datetime | None = None) -> list[dict]:
         return []
     day = label_day(now)
     results = []
-    with SessionLocal() as db:
-        got_lock = db.execute(text("SELECT pg_try_advisory_lock(:id)"), {"id": LOCK_ID}).scalar()
+    # The lock lives on its own connection for the whole run: a session hands
+    # its connection back to the pool on every commit, so taking the lock in
+    # one session statement and releasing it in another can leave it stuck on
+    # a pooled connection and block every later night.
+    lock_conn = engine.connect()
+    try:
+        got_lock = lock_conn.execute(text("SELECT pg_try_advisory_lock(:id)"), {"id": LOCK_ID}).scalar()
+        lock_conn.commit()
         if not got_lock:
             return []
         try:
-            sellers = [s for (s,) in db.query(WatchedSeller.seller).distinct().all()]
-            done = {s for (s,) in db.query(SellerDay.seller).filter(SellerDay.day == day).all()}
-            jobs = [("seller", s, take_snapshot) for s in sellers if s not in done]
-            items = [i for (i,) in db.query(WatchedItem.legacy_item_id).distinct().all()]
-            items_done = {i for (i,) in db.query(TrackedItemDay.legacy_item_id).filter(TrackedItemDay.day == day).all()}
-            ended = {i for (i,) in db.query(TrackedItem.legacy_item_id).filter(TrackedItem.ended.is_(True)).all()}
-            jobs += [("item", i, take_item_snapshot) for i in items if i not in items_done and i not in ended]
-            for kind, key, job in jobs:
-                if time.time() - _last_failure.get(f"{kind}:{key}", 0) < RETRY_AFTER_FAIL_SECONDS:
-                    continue
-                try:
-                    results.append(job(db, key, day, now))
-                    _last_failure.pop(f"{kind}:{key}", None)
-                except Exception as exc:  # noqa: BLE001 - one seller/item must not stop the others
-                    db.rollback()
-                    _last_failure[f"{kind}:{key}"] = time.time()
-                    log.warning("seller watch: %s %s failed: %s", kind, key, exc)
-                    results.append({kind: key, "day": day.isoformat(), "status": "failed"})
+            with SessionLocal() as db:
+                sellers = [s for (s,) in db.query(WatchedSeller.seller).distinct().all()]
+                done = {s for (s,) in db.query(SellerDay.seller).filter(SellerDay.day == day).all()}
+                jobs = [("seller", s, take_snapshot) for s in sellers if s not in done]
+                items = [i for (i,) in db.query(WatchedItem.legacy_item_id).distinct().all()]
+                items_done = {i for (i,) in db.query(TrackedItemDay.legacy_item_id).filter(TrackedItemDay.day == day).all()}
+                ended = {i for (i,) in db.query(TrackedItem.legacy_item_id).filter(TrackedItem.ended.is_(True)).all()}
+                jobs += [("item", i, take_item_snapshot) for i in items if i not in items_done and i not in ended]
+                for kind, key, job in jobs:
+                    if time.time() - _last_failure.get(f"{kind}:{key}", 0) < RETRY_AFTER_FAIL_SECONDS:
+                        continue
+                    try:
+                        results.append(job(db, key, day, now))
+                        _last_failure.pop(f"{kind}:{key}", None)
+                    except Exception as exc:  # noqa: BLE001 - one seller/item must not stop the others
+                        db.rollback()
+                        _last_failure[f"{kind}:{key}"] = time.time()
+                        log.warning("seller watch: %s %s failed: %s", kind, key, exc)
+                        results.append({kind: key, "day": day.isoformat(), "status": "failed"})
         finally:
-            db.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": LOCK_ID})
-            db.commit()
+            lock_conn.execute(text("SELECT pg_advisory_unlock(:id)"), {"id": LOCK_ID})
+            lock_conn.commit()
+    finally:
+        lock_conn.close()
     if results:
         log.info("seller watch: %s", results)
     return results

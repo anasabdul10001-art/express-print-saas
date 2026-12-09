@@ -341,3 +341,29 @@ def test_nightly_run_also_reads_watched_items(client, register):
     with patch.object(svc.browse, "_get_app_token", return_value="t"), patch.object(svc.httpx, "get", fake.get):
         out = svc.run_due(datetime(2026, 12, 10, 0, 10, tzinfo=svc.BERLIN))
     assert out == [{"item": "123456789", "day": "2026-12-09", "status": "baseline", "sold": None}]
+
+
+def test_nightly_lock_is_released_even_after_commits(client, register):
+    """The lock must not stay on a pooled connection (later nights were skipped)."""
+    from sqlalchemy import text as sql_text
+
+    from app.database import engine
+
+    headers, _ = register()
+    with patch("app.routers.seller_watch._seller_exists", return_value=True), patch.object(svc, "start_baseline"):
+        client.post("/market-research/sellers", json={"seller": "shop1"}, headers=headers)
+    fake = FakeEbay([_summary("v1|1|0", "a")], {"v1|1|0": 3})
+    p1, p2 = _patched(fake)
+    with p1, p2:
+        assert svc.run_due(datetime(2026, 12, 10, 0, 10, tzinfo=svc.BERLIN))[0]["status"] == "baseline"
+    # Every pooled connection, and a fresh one, can take the lock again.
+    conns = [engine.connect() for _ in range(3)]
+    try:
+        for conn in conns:
+            assert conn.execute(sql_text("SELECT pg_try_advisory_lock(:id)"), {"id": svc.LOCK_ID}).scalar()
+            conn.execute(sql_text("SELECT pg_advisory_unlock(:id)"), {"id": svc.LOCK_ID})
+    finally:
+        for conn in conns:
+            conn.close()
+    with p1, p2:
+        assert svc.run_due(datetime(2026, 12, 11, 0, 10, tzinfo=svc.BERLIN))[0]["status"] == "done"
