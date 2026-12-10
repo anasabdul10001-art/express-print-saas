@@ -232,7 +232,20 @@ def health_check():
 # Serves the frontend (index.html, login.html, app/dashboard.html, app/ebay.html)
 # from the same service, at the same domain, so the API and the UI share one
 # Render deployment. Mounted last so it never shadows the API routes above.
-app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
+class _RevalidatingStaticFiles(StaticFiles):
+    """Makes browsers re-check pages and scripts on every visit (a cheap 304 when unchanged).
+
+    Without it a browser may keep an old translations.js after a release while it loads the
+    new HTML, and new texts then show as their raw keys.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.setdefault("Cache-Control", "no-cache")
+        return response
+
+
+app.mount("/", _RevalidatingStaticFiles(directory="frontend", html=True), name="frontend")
 
 from app.services import auto_sync, retention_service, seller_watch_service  # noqa: E402
 
