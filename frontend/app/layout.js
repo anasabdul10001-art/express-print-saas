@@ -51,17 +51,42 @@ window.ebayQuantityNote = function (results) {
             .nav-collapsed aside #sidebar-user-name,
             .nav-collapsed aside [data-i18n="nav.admin"],
             .nav-collapsed aside #sidebar-user-email,
-            .nav-collapsed aside button[onclick="logout()"] > span { display: none; }
+            .nav-collapsed aside button[onclick="logout(true)"] > span { display: none; }
             .nav-collapsed aside > a:not(:first-of-type) { justify-content: center; margin-left: .25rem; margin-right: .25rem; padding-left: 0; padding-right: 0; gap: 0; }
             .nav-collapsed aside > a:not(:first-of-type) > span.min-w-0 { display: none; }
-            .nav-collapsed aside button[onclick="logout()"] { justify-content: center; padding-left: 0; padding-right: 0; }
+            .nav-collapsed aside button[onclick="logout(true)"] { justify-content: center; padding-left: 0; padding-right: 0; }
             .nav-collapsed aside .nav-toggle { justify-content: center; margin-left: .5rem; margin-right: .5rem; padding-left: 0; padding-right: 0; }
             .nav-collapsed aside .nav-toggle svg { transform: rotate(180deg); }
         }
     `;
     document.head.appendChild(style);
 
+    // "Preise" entry (plans.html: see the plans and pay for one without leaving
+    // the account), put just above "Einstellungen" in the sidebar and the
+    // mobile menu. Pages that already list it (plans.html itself) are left alone.
+    // Runs before i18n.js applies the language, so data-i18n translates it.
+    function addPlansLink() {
+        const icon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>';
+        const menus = [
+            ["body aside nav", "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition"],
+            ["#mobile-menu", "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition"],
+        ];
+        for (const [selector, className] of menus) {
+            const menu = document.querySelector(selector);
+            if (!menu || menu.querySelector('a[href="plans.html"]')) continue;
+            const settings = menu.querySelector('a[href="settings.html"]');
+            if (!settings) continue;
+            const link = document.createElement("a");
+            link.href = "plans.html";
+            link.className = className;
+            link.innerHTML = icon + '<span data-i18n="nav.pricing">Preise</span>';
+            settings.before(link);
+        }
+    }
+
     document.addEventListener("DOMContentLoaded", () => {
+        addPlansLink();
+
         const aside = document.querySelector("body aside");
         const nav = aside && aside.querySelector("nav");
         if (!nav) return;
@@ -93,7 +118,7 @@ window.ebayQuantityNote = function (results) {
         // Icon-only entries show their name as a tooltip. Read at hover time,
         // so it follows the language switch and entries added later (Admin).
         aside.addEventListener("mouseover", (event) => {
-            const item = event.target.closest('nav a, a[href="settings.html"], a[href="admin.html"], button[onclick="logout()"]');
+            const item = event.target.closest('nav a, a[href="settings.html"], a[href="admin.html"], button[onclick="logout(true)"]');
             if (!item) return;
             if (root.classList.contains("nav-collapsed")) item.title = item.textContent.replace(/\s+/g, " ").trim();
             else item.removeAttribute("title");

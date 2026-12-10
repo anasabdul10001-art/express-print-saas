@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+    <title>Preise — NettoDesk</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
+    <!-- No trial guard: after the trial this page must still open, otherwise nobody could pay for a plan. -->
+    <script src="layout.js"></script>
+    <script src="../site-logo.js"></script>
+    <script src="../translations.js"></script>
+    <script src="../i18n.js"></script>
+    <script src="../list-numbers.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+    <div class="flex min-h-screen">
+    <aside class="hidden md:flex md:flex-col md:w-60 bg-white border-r border-slate-200 flex-shrink-0">
+        <a href="dashboard.html" class="flex items-center gap-2 p-5 border-b border-slate-100">
+            <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:28px;width:auto" />
+        </a>
+        <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
+                <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                    <span data-i18n="nav.dashboard">Dashboard</span>
+                </a>
+                <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+                    <span data-i18n="nav.products">Produkte</span>
+                </a>
+                <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>
+                    <span data-i18n="nav.orders">Bestellungen</span>
+                </a>
+                <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
+                    <span data-i18n="nav.expenses">Ausgaben</span>
+                </a>
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
+                <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                    <span data-i18n="nav.marketResearch">Marktrecherche</span>
+                </a>
+                <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                    <span data-i18n="nav.labelPrint">Etikett drucken</span>
+                </a>
+                <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                    <span data-i18n="nav.printAgents">Print-Agents</span>
+                </a>
+                <a href="plans.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+                    <span data-i18n="nav.pricing">Preise</span>
+                </a>
+                <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <span data-i18n="nav.settings">Einstellungen</span>
+                </a>
+        </nav>
+        <a href="settings.html" class="flex items-center gap-3 mx-3 mb-1 p-2 rounded-lg hover:bg-slate-50 transition">
+            <span class="flex-shrink-0 w-9 h-9 rounded-full bg-slate-100 overflow-hidden flex items-center justify-center">
+                <img id="sidebar-avatar-img" class="hidden w-full h-full object-cover" alt="">
+                <span id="sidebar-avatar-initial" class="text-slate-400 text-sm font-bold">?</span>
+            </span>
+            <span class="min-w-0 flex-1">
+                <span id="sidebar-user-name" class="block text-sm font-semibold text-slate-900 truncate">—</span>
+                <span id="sidebar-user-email" class="block text-xs text-slate-400 truncate">—</span>
+            </span>
+        </a>
+        <div class="p-3 border-t border-slate-100">
+            <button onclick="logout(true)" class="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-900 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                <span data-i18n="nav.logout">Abmelden</span>
+            </button>
+        </div>
+    </aside>
+
+    <div class="flex-1 min-w-0">
+        <header class="md:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
+            <a href="dashboard.html" class="flex items-center gap-2">
+                <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:24px;width:auto" />
+            </a>
+            <div class="flex items-center gap-3">
+                <div class="flex items-center gap-1 text-xs font-semibold">
+                    <button type="button" data-lang-btn="de" class="px-1.5 py-1 rounded hover:bg-slate-100 transition">DE</button>
+                    <span class="text-slate-300">|</span>
+                    <button type="button" data-lang-btn="en" class="px-1.5 py-1 rounded hover:bg-slate-100 transition">EN</button>
+                </div>
+                <button onclick="toggleMobileMenu()" class="p-2 -mr-2 text-slate-600" aria-label="Menü öffnen">
+                    <svg id="menu-icon-open" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                    <svg id="menu-icon-close" class="hidden" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+                </button>
+            </div>
+        </header>
+        <div id="mobile-menu" class="hidden md:hidden bg-white border-b border-slate-200 p-3 space-y-1">
+            <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                <span data-i18n="nav.dashboard">Dashboard</span>
+            </a>
+            <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+                <span data-i18n="nav.products">Produkte</span>
+            </a>
+            <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>
+                <span data-i18n="nav.orders">Bestellungen</span>
+            </a>
+            <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
+                <span data-i18n="nav.expenses">Ausgaben</span>
+            </a>
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
+            <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <span data-i18n="nav.marketResearch">Marktrecherche</span>
+            </a>
+            <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                <span data-i18n="nav.labelPrint">Etikett drucken</span>
+            </a>
+            <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                <span data-i18n="nav.printAgents">Print-Agents</span>
+            </a>
+            <a href="plans.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+                <span data-i18n="nav.pricing">Preise</span>
+            </a>
+            <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span data-i18n="nav.settings">Einstellungen</span>
+            </a>
+            <button onclick="logout(true)" class="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                <span data-i18n="nav.logout">Abmelden</span>
+            </button>
+        </div>
+
+        <div class="hidden md:flex justify-end items-center gap-1 px-6 pt-4 text-xs font-semibold">
+            <button type="button" data-lang-btn="de" class="px-1.5 py-1 rounded hover:bg-slate-100 transition">DE</button>
+            <span class="text-slate-300">|</span>
+            <button type="button" data-lang-btn="en" class="px-1.5 py-1 rounded hover:bg-slate-100 transition">EN</button>
+        </div>
+
+
+    <main class="max-w-6xl mx-auto p-6 space-y-8">
+        <div id="banner" class="hidden p-3 rounded text-sm text-center"></div>
+
+        <div>
+            <h2 class="text-2xl font-bold" data-i18n="nav.pricing">Preise</h2>
+            <p class="text-sm text-slate-500 mt-1" data-i18n="pricing.subtitle">Wähle den Plan, der zu deinem Versandvolumen passt. Monatlich kündbar.</p>
+        </div>
+
+        <section id="current-plan" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm p-5 flex flex-wrap items-center justify-between gap-3">
+            <div class="text-sm space-y-1">
+                <p><span class="text-slate-400" data-i18n="settings.subscriptionPlan">Plan:</span> <span id="current-plan-name" class="font-semibold">—</span></p>
+                <p id="current-plan-status-line" class="hidden"><span class="text-slate-400" data-i18n="settings.subscriptionStatus">Status:</span> <span id="current-plan-status"></span></p>
+            </div>
+            <a id="manage-link" href="settings.html" class="hidden bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm py-2 px-4 rounded-lg transition" data-i18n="settings.subscriptionManage">Abo verwalten</a>
+        </section>
+
+        <div id="loading-state" class="text-center text-slate-400 py-12" data-i18n="pricing.loading">Preise werden geladen...</div>
+        <div id="error-state" class="hidden text-center text-red-600 py-12" data-i18n="pricing.loadError">Preise konnten nicht geladen werden. Bitte Seite neu laden.</div>
+        <div id="empty-state" class="hidden text-center text-slate-400 py-12" data-i18n="pricing.empty">Aktuell sind keine Preispläne verfügbar.</div>
+
+        <div id="plans-grid" class="hidden flex flex-wrap justify-center items-stretch gap-6"></div>
+
+        <div id="payment-methods-section" class="hidden max-w-2xl mx-auto">
+            <h3 class="text-xl font-bold text-center" data-i18n="pricing.paymentMethodsTitle">Zahlungsarten</h3>
+            <div id="payment-methods-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6"></div>
+        </div>
+
+        <p class="text-center text-slate-400 text-xs">
+            <span data-i18n="pricing.footNote">Angebot nur für Unternehmer. Alle Preise ohne Umsatzsteuer gemäß § 19 UStG. Fragen?</span>
+            <a href="../impressum.html" class="text-brand-deep font-semibold" data-i18n="pricing.contactUs">Kontaktiere uns</a>.
+        </p>
+    </main>
+    </div>
+    </div>
+
+    <script>
+        const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
+        const token = localStorage.getItem("access_token");
+        if (!token) { window.location.href = "../login.html"; }
+
+        function authHeaders(json = false) {
+            const headers = { "Authorization": `Bearer ${token}` };
+            if (json) headers["Content-Type"] = "application/json";
+            return headers;
+        }
+        function toggleMobileMenu() {
+            document.getElementById("mobile-menu").classList.toggle("hidden");
+            document.getElementById("menu-icon-open").classList.toggle("hidden");
+            document.getElementById("menu-icon-close").classList.toggle("hidden");
+        }
+        function logout(toHome) {
+            localStorage.removeItem("access_token");
+            // The log-out button goes to the home page; an expired session goes to the login.
+            window.location.href = toHome ? "../index.html" : "../login.html";
+        }
+        async function loadSidebarProfile() {
+            try {
+                const r = await fetch(`${API_URL}/auth/me`, { headers: authHeaders() });
+                if (r.status === 401) { logout(); return; }
+                if (!r.ok) return;
+                const me = await r.json();
+                document.getElementById("sidebar-user-name").innerText = me.full_name || me.email;
+                document.getElementById("sidebar-user-email").innerText = me.email;
+                const img = document.getElementById("sidebar-avatar-img");
+                const ini = document.getElementById("sidebar-avatar-initial");
+                if (me.avatar_url) { img.src = me.avatar_url; img.classList.remove("hidden"); ini.classList.add("hidden"); }
+                else { ini.innerText = (me.full_name || me.email || "?").trim().charAt(0).toUpperCase(); }
+            } catch (err) { /* sidebar info is optional */ }
+        }
+        loadSidebarProfile();
+
+        // The plans with their pay buttons, inside the account. Same data and
+        // payment calls as the public pricing page (../pricing.html).
+        let loadedPlans = null;
+        let loadedPaymentMethods = null;
+        let payReady = { stripe: false, paypal: false };
+        let tenant = null;  // plan_name, subscription_status, has_stripe_subscription
+
+        // A running card subscription is changed or cancelled in the Stripe
+        // portal (settings page), not by paying for a second plan here.
+        const stripeRunning = () => !!tenant && tenant.subscription_status === "active" && tenant.has_stripe_subscription;
+
+        function esc(s) { const d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+
+        function formatPrice(plan) {
+            if (plan.price_monthly === null || plan.price_monthly === undefined) return { amount: t("pricing.contact"), suffix: "" };
+            const amount = Number(plan.price_monthly);
+            if (amount === 0) return { amount: t("pricing.free"), suffix: "" };
+            return { amount: `${amount.toFixed(2)} ${plan.currency}`, suffix: t("pricing.perMonth") };
+        }
+
+        function checkLine(text) {
+            return `
+                <li class="flex items-start gap-3">
+                    <span class="mt-0.5 flex-shrink-0 w-5 h-5 rounded-full bg-brand-soft text-brand-deep flex items-center justify-center text-xs">✓</span>
+                    <span class="text-sm text-slate-600">${text}</span>
+                </li>`;
+        }
+
+        function planCta(plan, highlight) {
+            const ctaClasses = `mt-8 block w-full text-center font-semibold py-2.5 rounded-lg transition ${highlight ? "bg-brand hover:bg-brand-hover text-ink" : "bg-cream border border-line hover:border-brand text-ink"}`;
+            if (stripeRunning()) {
+                return `<a href="settings.html" class="${ctaClasses}">${t("settings.subscriptionManage")}</a>`;
+            }
+            const buttons = [];
+            if (payReady.stripe) {
+                buttons.push(`<button type="button" onclick='startPayment("stripe", ${JSON.stringify(plan.id)})' class="${ctaClasses}">${t("pricing.payStripe")}</button>`);
+            }
+            if (payReady.paypal) {
+                buttons.push(`<button type="button" onclick='startPayment("paypal", ${JSON.stringify(plan.id)})' class="mt-3 block w-full text-center font-semibold py-2.5 rounded-lg transition bg-[#FFC439] hover:bg-[#f2b730] text-[#111]">${t("pricing.payPaypal")}</button>`);
+            }
+            if (!buttons.length) return `<p class="mt-8 text-center text-slate-400 text-xs">${t("pricing.stripeUnavailable")}</p>`;
+            return buttons.join("") + (payReady.paypal ? `<p class="mt-2 text-center text-slate-400 text-xs">${t("pricing.paypalNote")}</p>` : "");
+        }
+
+        function renderPlan(plan) {
+            const price = formatPrice(plan);
+            const orders = plan.order_limit === null || plan.order_limit === undefined
+                ? `${t("pricing.unlimited")} ${t("pricing.limitOrders")}` : `${plan.order_limit} ${t("pricing.limitOrders")}`;
+            const lines = [checkLine(esc(orders))].concat((plan.features || []).map(f => checkLine(esc(f)))).join("");
+            const highlight = plan.is_recommended;
+            const isCurrent = !!tenant && tenant.subscription_status === "active" && tenant.plan_name === plan.name;
+            const cardClasses = (highlight || isCurrent) ? "border-2 border-brand shadow-lg relative" : "border border-line shadow-sm relative";
+            const badge = isCurrent ? t("pricing.currentPlan") : (highlight ? t("pricing.recommended") : "");
+            return `
+                <div class="w-full sm:w-80 bg-white rounded-3xl p-8 flex flex-col ${cardClasses}">
+                    ${badge ? `<span class="absolute -top-3 left-1/2 -translate-x-1/2 bg-ink text-white text-xs font-semibold px-3 py-1 rounded-full whitespace-nowrap">${badge}</span>` : ""}
+                    <h3 class="text-lg font-bold">${esc(plan.name)}</h3>
+                    <p class="text-slate-500 text-sm mt-1 min-h-[2.5rem]">${esc(plan.description)}</p>
+                    <div class="mt-4 mb-2">
+                        <span class="text-3xl font-bold">${price.amount}</span>
+                        ${price.suffix ? `<span class="text-slate-400 text-sm ml-1">${price.suffix}</span>` : ""}
+                    </div>
+                    ${plan.trial_days ? `<p class="text-emerald-600 text-sm font-semibold mb-4">${plan.trial_days} ${t("pricing.trialDays")}</p>` : '<div class="mb-4"></div>'}
+                    <ul class="space-y-3 flex-1">${lines}</ul>
+                    ${planCta(plan, highlight)}
+                </div>`;
+        }
+
+        function renderAll() {
+            if (loadedPlans) document.getElementById("plans-grid").innerHTML = loadedPlans.map(renderPlan).join("");
+            if (loadedPaymentMethods) {
+                document.getElementById("payment-methods-grid").innerHTML = loadedPaymentMethods.map(m => `
+                    <div class="bg-white border border-slate-200 rounded-xl p-5">
+                        <p class="font-semibold">${esc(m.name)}</p>
+                        <p class="text-slate-500 text-sm mt-1 whitespace-pre-line">${esc(m.details)}</p>
+                    </div>`).join("");
+            }
+        }
+
+        async function startPayment(provider, planId) {
+            const path = provider === "paypal" ? "/billing/paypal/order" : "/billing/checkout-session";
+            try {
+                const response = await fetch(`${API_URL}${path}`, {
+                    method: "POST",
+                    headers: authHeaders(true),
+                    body: JSON.stringify({ plan_id: planId }),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json();
+                if (!response.ok) {
+                    alert(data.detail || t("pricing.subscribeError"));
+                    if (response.status === 400 && String(data.detail).includes("Rechnungsadresse")) {
+                        window.location.href = "billing.html";
+                    }
+                    return;
+                }
+                window.location.href = data.url;
+            } catch (err) {
+                alert(t("pricing.subscribeError"));
+            }
+        }
+
+        async function loadTenant() {
+            try {
+                const response = await fetch(`${API_URL}/tenants/me`, { headers: authHeaders() });
+                if (response.status === 401) { logout(); return; }
+                if (!response.ok) return;  // e.g. 402 after the trial: the plans still show
+                tenant = await response.json();
+                document.getElementById("current-plan-name").innerText = tenant.plan_name || t("settings.subscriptionNoPlan");
+                if (tenant.subscription_status) {
+                    document.getElementById("current-plan-status").innerText = tenant.subscription_status;
+                    document.getElementById("current-plan-status-line").classList.remove("hidden");
+                }
+                document.getElementById("manage-link").classList.toggle("hidden", !stripeRunning());
+                document.getElementById("current-plan").classList.remove("hidden");
+            } catch (err) { /* the plans below still work without it */ }
+        }
+
+        async function loadPlans() {
+            try {
+                const [response, methods] = await Promise.all([
+                    fetch(`${API_URL}/plans`),
+                    fetch(`${API_URL}/billing/methods`).then(r => r.ok ? r.json() : null).catch(() => null),
+                ]);
+                if (methods) payReady = methods;
+                if (!response.ok) throw new Error("request failed");
+                const plans = await response.json();
+                document.getElementById("loading-state").classList.add("hidden");
+                if (!plans || !plans.length) { document.getElementById("empty-state").classList.remove("hidden"); return; }
+                loadedPlans = plans;
+                renderAll();
+                document.getElementById("plans-grid").classList.remove("hidden");
+            } catch (err) {
+                document.getElementById("loading-state").classList.add("hidden");
+                document.getElementById("error-state").classList.remove("hidden");
+            }
+        }
+
+        async function loadPaymentMethods() {
+            try {
+                const response = await fetch(`${API_URL}/payment-methods`);
+                if (!response.ok) return;
+                const methods = await response.json();
+                if (!methods || !methods.length) return;
+                loadedPaymentMethods = methods;
+                renderAll();
+                document.getElementById("payment-methods-section").classList.remove("hidden");
+            } catch (err) { /* optional */ }
+        }
+
+        document.addEventListener("langchange", renderAll);
+        // Tenant first, so the cards know the current plan when they are drawn.
+        loadTenant().finally(() => { loadPlans(); loadPaymentMethods(); });
+    </script>
+</body>
+</html>
