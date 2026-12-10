@@ -247,6 +247,9 @@
             <div id="sales-result" class="hidden rounded-lg bg-slate-50 border border-slate-200 p-3" aria-live="polite"></div>
         </div>
 
+        <!-- Printed, but eBay was not told: shown whatever tab is open, or those orders stay open at eBay. -->
+        <div id="ebay-report-alert" class="hidden bg-red-50 border border-red-300 text-red-800 rounded-xl p-4 text-sm"></div>
+
         <!-- Print filter -->
         <div id="filter-bar" class="flex gap-2 text-sm font-semibold">
             <button type="button" data-filter="unshipped" onclick="setFilter('unshipped')" class="px-3 py-1.5 rounded-full border transition"></button>
@@ -839,8 +842,60 @@
             } catch (err) { showBanner(t("orders.serverErrorReload"), true); }
         }
 
+        function isUnreported(order) { return Boolean(order.ebay_report_error) && order.status !== "shipped" && !isClosed(order); }
+
+        function renderEbayReportAlert() {
+            const unreported = allOrders.filter(isUnreported);
+            const alert = document.getElementById("ebay-report-alert");
+            alert.classList.toggle("hidden", unreported.length === 0);
+            if (!unreported.length) { alert.innerHTML = ""; return; }
+            const refs = unreported.map(o => escapeHtml(o.external_order_ref || "")).join(", ");
+            alert.innerHTML = `
+                <div class="font-semibold">⚠ ${unreported.length === 1 ? "1 gedruckte Bestellung wurde" : `${unreported.length} gedruckte Bestellungen wurden`} nicht an eBay als versendet gemeldet: ${refs}</div>
+                <div class="mt-1">${escapeHtml(unreported[0].ebay_report_error)}</div>
+                <div class="mt-1 text-red-700">Bei eBay stehen sie noch unter „Versand ausstehend“.</div>
+                <button type="button" onclick="reportAllToEbay(this)" class="mt-2 bg-red-700 hover:bg-red-800 text-white text-xs font-semibold py-1.5 px-3 rounded transition">Jetzt an eBay melden</button>`;
+        }
+
+        async function reportToEbay(orderId) {
+            const response = await fetch(`${API_URL}/internetmarke/orders/${orderId}/report-to-ebay`, {
+                method: "POST", headers: authHeaders(),
+            });
+            if (response.status === 401) { logout(); return null; }
+            const data = await response.json().catch(() => ({}));
+            return response.ok ? null : apiError(data, "eBay-Meldung fehlgeschlagen.");
+        }
+
+        async function reportAllToEbay(button) {
+            button.disabled = true;
+            button.textContent = "Wird gemeldet …";
+            const errors = [];
+            for (const order of allOrders.filter(isUnreported)) {
+                try {
+                    const error = await reportToEbay(order.id);
+                    if (error) errors.push(`${order.external_order_ref}: ${error}`);
+                } catch (err) {
+                    errors.push(`${order.external_order_ref}: ${t("orders.serverErrorRetry")}`);
+                }
+            }
+            showBanner(errors.length ? errors.join(" · ") : "An eBay gemeldet - die Bestellungen sind jetzt versendet.", errors.length > 0);
+            loadOrders();
+        }
+
+        async function reportOneToEbay(orderId, button) {
+            button.disabled = true;
+            try {
+                const error = await reportToEbay(orderId);
+                showBanner(error || t("orders.shipDone"), Boolean(error));
+            } catch (err) {
+                showBanner(t("orders.serverErrorRetry"), true);
+            }
+            loadOrders();
+        }
+
         function renderOrders(orders) {
             allOrders = orders;
+            renderEbayReportAlert();
             renderProductOptions();
             orders = searchOrders();
             renderSalesResult(orders);
@@ -926,6 +981,13 @@
                                 </details>
                             </div>
                         </div>
+                        ${isUnreported(order) ? `
+                            <div class="px-4 py-2 text-xs text-red-800 bg-red-50 border-b border-red-200 flex items-center gap-3 flex-wrap">
+                                <span class="px-2 py-1 rounded font-semibold bg-red-100">Nicht an eBay gemeldet</span>
+                                <span>${escapeHtml(order.ebay_report_error)}</span>
+                                <button type="button" onclick='reportOneToEbay(${JSON.stringify(order.id)}, this)' class="bg-red-700 hover:bg-red-800 text-white font-semibold py-1 px-3 rounded transition">Erneut an eBay melden</button>
+                            </div>
+                        ` : ""}
                         ${order.recipient_address ? `
                             <div class="px-4 py-2 text-xs text-slate-500 border-b border-slate-200 bg-slate-50/50">
                                 ${t("orders.shipTo")} ${formatRecipientAddress(order.recipient_address)}

@@ -25,7 +25,7 @@ from app.models.user import User
 from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeChoice, InternetmarkeConnect,
                                        InternetmarkePageFormat, InternetmarkePrintMode, InternetmarkePrintSettings,
                                        InternetmarkeSendStampNumber, PostageTiers, PostageWeight, DefaultPostage)
-from app.services import internetmarke_products, internetmarke_service, label_paper_service, postage_auto
+from app.services import internetmarke_products, internetmarke_service, label_paper_service, postage_auto, stamp_ship_service
 from app.services.dhl_service import _to_alpha3
 from app.services.internetmarke_service import InternetmarkeError, InternetmarkeOutcomeUnknown
 
@@ -736,6 +736,28 @@ def auto_print_orders(db: Session, tenant_id, order_ids) -> None:
     except Exception:  # noqa: BLE001 - order import must never fail because of stamps
         db.rollback()
         log.exception("auto stamps failed")
+
+
+@router.post("/orders/{order_id}/report-to-ebay")
+@limiter.limit("30/minute")
+def report_to_ebay(request: Request, order_id: uuid.UUID,
+                   current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Tells eBay again that a printed order has shipped, with its stamp's number - for when it failed
+    after printing (for example while the eBay connection had run out)."""
+    order = db.query(Order).filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    if order.status == "shipped":
+        return {"status": "shipped", "tracking_number": order.tracking_number}
+    if order.status != "printed":
+        raise HTTPException(status_code=400, detail="Nur gedruckte Bestellungen können gemeldet werden.")
+    result = stamp_ship_service.ship_printed_order(order.id, db)
+    db.refresh(order)
+    if result == "shipped":
+        return {"status": order.status, "tracking_number": order.tracking_number}
+    if result.startswith("skipped:") and not order.ebay_report_error:
+        raise HTTPException(status_code=400, detail="Für diese Bestellung gibt es keine Marke, die an eBay gemeldet werden kann.")
+    raise HTTPException(status_code=502, detail=order.ebay_report_error or "eBay-Meldung fehlgeschlagen.")
 
 
 @router.post("/purchases/{purchase_id}/print")

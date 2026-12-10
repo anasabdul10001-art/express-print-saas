@@ -71,6 +71,9 @@ class Order(Base):
     postage_code = Column(Integer, nullable=True)
     postage_price_cents = Column(Integer, nullable=True)
     postage_reason = Column(String(255), nullable=True)
+    # Why eBay was not told that this printed order has shipped (cleared once it is). The orders page
+    # shows it, so a broken eBay connection does not leave printed orders open at eBay unnoticed.
+    ebay_report_error = Column(String(500), nullable=True)
     ebay_fee_credit = Column(DECIMAL(10, 2), nullable=True)
 
     # Which connected eBay account this order came from (null for manual orders).

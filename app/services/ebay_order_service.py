@@ -624,4 +624,5 @@ def mark_order_shipped(
 
     order.tracking_number = tracking_number[:50] or None
     order.status = "shipped"
+    order.ebay_report_error = None
     db.commit()
