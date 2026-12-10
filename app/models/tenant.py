@@ -62,6 +62,10 @@ class Tenant(Base):
     # Accounting VAT mode: 'kleinunternehmer' (no VAT, par. 19 UStG) or 'regular' (19%).
     vat_mode = Column(String(20), nullable=False, default="kleinunternehmer", server_default="kleinunternehmer")
 
+    # How the Portokasse journal is shown and exported: 'gewerbe' (Portokosten for the EÜR,
+    # top-ups kept apart as money transfer) or 'privat' (plain balance and spending overview).
+    porto_report_mode = Column(String(20), nullable=False, default="gewerbe", server_default="gewerbe")
+
     # After how many months buyer names and addresses are removed from finished orders.
     buyer_data_retention_months = Column(Integer, nullable=False, default=36, server_default="36")
 
