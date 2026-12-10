@@ -35,6 +35,8 @@ with engine.begin() as connection:
     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_ebay_accounts_tenant_id ON ebay_accounts (tenant_id)"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_account_id UUID REFERENCES ebay_accounts(id) ON DELETE SET NULL"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_fees DECIMAL(10,2)"))
+    for column in ("postage_code INTEGER", "postage_price_cents INTEGER", "postage_reason VARCHAR(255)"):
+        connection.execute(text(f"ALTER TABLE orders ADD COLUMN IF NOT EXISTS {column}"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS amazon_account_id UUID REFERENCES amazon_accounts(id) ON DELETE SET NULL"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS shopify_account_id UUID REFERENCES shopify_accounts(id) ON DELETE SET NULL"))
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS supplier_shipping_cost DECIMAL(10,2)"))

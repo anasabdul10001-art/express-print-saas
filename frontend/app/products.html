@@ -12,7 +12,7 @@
     <script src="auto-sync.js"></script>
     <script src="listing-editor.js" defer></script>
     <script src="send-to.js" defer></script>
-    <script src="internetmarke.js?v=11" defer></script>
+    <script src="internetmarke.js?v=12" defer></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
     <script src="../i18n.js"></script>
@@ -404,6 +404,10 @@
                 </div>
             </div>
 
+            <h4 class="text-sm font-semibold text-slate-600 pt-2">Porto (Briefmarke) nach Stückzahl</h4>
+            <p class="text-xs text-slate-400">Wird mit dem Produkt gespeichert. Jede neue Bestellung bekommt daraus automatisch Porto und Preis.</p>
+            <div id="postage-editor"></div>
+
             <div id="form-error" class="hidden bg-red-50 text-red-700 border border-red-200 p-2 rounded-lg text-sm"></div>
 
             <div class="flex gap-3">
@@ -719,8 +723,20 @@
             } else {
                 preview.classList.add("hidden");
             }
+            postageEditor = null;
+            const postageBox = document.getElementById("postage-editor");
+            postageBox.innerHTML = "";
+            if (typeof Internetmarke !== "undefined") {
+                const forId = product ? product.id : null;
+                Internetmarke.mountTiers(postageBox, forId, { inForm: true }).then((editor) => {
+                    if (document.getElementById("product-id").value === (forId || "")) postageEditor = editor;
+                });
+            }
             document.getElementById("form-panel").scrollIntoView({ behavior: "smooth" });
         }
+
+        // The postage tiers shown in the form; saved right after the product itself.
+        let postageEditor = null;
 
         function closeForm() {
             document.getElementById("form-panel").classList.add("hidden");
@@ -917,6 +933,15 @@
                     return;
                 }
 
+                if (postageEditor) {
+                    const grams = payload.weight_kg ? Math.round(payload.weight_kg * 1000) : null;
+                    if (!(await postageEditor.save(id || data.id, grams))) {
+                        // The product is saved; only the postage was refused - keep the form open to fix it.
+                        document.getElementById("product-id").value = id || data.id;
+                        loadProducts();
+                        return;
+                    }
+                }
                 closeForm();
                 const note = ebayQuantityNote(data.ebay_quantity_results);
                 showBanner((id ? t("products.updated") : t("products.created")) + (note ? " " + note.text : ""), note ? note.isError : false);
