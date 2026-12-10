@@ -141,7 +141,8 @@ with engine.begin() as connection:
     for column in ("print_width_mm INTEGER", "print_height_mm INTEGER", "print_zoom_percent INTEGER",
                    "print_turn BOOLEAN NOT NULL DEFAULT false",
                    "print_mode VARCHAR(10) NOT NULL DEFAULT 'manual'",
-                   "send_stamp_number BOOLEAN NOT NULL DEFAULT true"):
+                   "send_stamp_number BOOLEAN NOT NULL DEFAULT true",
+                   "default_product_code INTEGER", "default_intl_product_code INTEGER"):
         connection.execute(text(f"ALTER TABLE internetmarke_accounts ADD COLUMN IF NOT EXISTS {column}"))
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_stripe_invoice_id ON invoices (stripe_invoice_id)"))
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_cancels_id ON invoices (cancels_id)"))

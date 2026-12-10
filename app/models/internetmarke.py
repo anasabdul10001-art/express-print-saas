@@ -43,6 +43,9 @@ class InternetmarkeAccount(Base):
     print_mode = Column(String(10), nullable=False, default="manual", server_default=text("'manual'"))
     # Whether eBay gets the stamp number as the shipment number when the order is reported shipped.
     send_stamp_number = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    # The seller's usual stamp, offered for products without own tiers or weight.
+    default_product_code = Column(Integer, nullable=True)
+    default_intl_product_code = Column(Integer, nullable=True)
     terms_accepted_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

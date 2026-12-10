@@ -143,7 +143,7 @@ const Internetmarke = (() => {
         if (!chosen) {
             lines.push(`<span class="text-amber-700">${esc(plan.reason || "Bitte das Porto wählen.")}</span>`);
         } else {
-            if (plan.ok && plan.code === chosen.code) lines.push(`<span class="text-emerald-700">${plan.weight_g ? `Automatisch nach Gewicht gewählt (ca. ${plan.weight_g} g)` : "Automatisch nach Stückzahl gewählt"}</span>`);
+            if (plan.ok && plan.code === chosen.code) lines.push(`<span class="text-emerald-700">${plan.is_default ? "Dein Standard-Porto" : plan.weight_g ? `Automatisch nach Gewicht gewählt (ca. ${plan.weight_g} g)` : "Automatisch nach Stückzahl gewählt"}</span>`);
             else if (plan.ok) lines.push(`<span class="font-semibold text-amber-700">Von Hand geändert – automatisch wäre: ${esc(plan.name)} (${price(plan.price_cents)})</span>`);
             else lines.push("Von Hand gewählt");
             lines.push(esc(limits(chosen)));
@@ -664,8 +664,24 @@ const Internetmarke = (() => {
                 <span><b>Automatisch:</b> sobald eine neue Bestellung eintrifft, wird die Marke gekauft und gedruckt. Bestellungen mit mehreren verschiedenen Produkten oder ohne eingerichtetes Porto bleiben für deine Wahl stehen.</span></label>
             <label class="flex gap-2"><input type="checkbox" data-send-number ${status.send_stamp_number === false ? "" : "checked"}>
                 <span><b>Markennummer an eBay senden:</b> Nach dem Druck wird die Bestellung bei eBay als versendet gemeldet. Mit Haken zeigt eBay die Nummer der Marke als Sendungsnummer (Deutsche Post), ohne Haken wird nur „versendet“ gemeldet.</span></label>
+            <div class="p-3 border border-slate-300 rounded space-y-2">
+                <p class="font-semibold">Standard-Porto</p>
+                <p class="text-slate-500">Wird vorausgewählt, wenn beim Produkt weder eigene Stufen noch ein Gewicht eingetragen sind. Du kannst es bei jeder Bestellung ändern. Im Modus „Automatisch“ wird damit allein nichts gekauft.</p>
+                <label class="block text-xs text-slate-600">Deutschland<select data-default-home class="w-full p-1 border border-slate-300 rounded text-sm"><option value="">kein Standard</option>${choiceOptions(status.products.filter((p) => !p.international), status.default_product_code)}</select></label>
+                <label class="block text-xs text-slate-600">Ausland<select data-default-abroad class="w-full p-1 border border-slate-300 rounded text-sm"><option value="">kein Standard</option>${choiceOptions(status.products.filter((p) => p.international), status.default_intl_product_code)}</select></label>
+            </div>
             <p class="text-slate-500">Das Porto je Produkt stellst du unter Produkte beim Brief-Symbol ein. Bezahlt wird aus deiner Portokasse.</p>
             <p data-mode-result aria-live="polite" class="font-semibold"></p>`;
+        const home = box.querySelector("[data-default-home]"), abroad = box.querySelector("[data-default-abroad]");
+        [home, abroad].forEach((select) => select.addEventListener("change", async () => {
+            const out = box.querySelector("[data-mode-result]");
+            try {
+                const saved = await api("/default-postage", { method: "PUT", body: JSON.stringify({
+                    product_code: Number(home.value) || null, intl_product_code: Number(abroad.value) || null }) });
+                Object.assign(status, saved);
+                out.textContent = "Standard-Porto gespeichert.";
+            } catch (e) { out.textContent = e.message; }
+        }));
         box.querySelector("[data-send-number]").addEventListener("change", async (event) => {
             const out = box.querySelector("[data-mode-result]");
             try {

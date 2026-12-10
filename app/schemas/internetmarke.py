@@ -52,6 +52,11 @@ class PostageTier(BaseModel):
     intl_product_code: int | None = None
 
 
+class DefaultPostage(BaseModel):
+    product_code: int | None = None
+    intl_product_code: int | None = None
+
+
 class PostageWeight(BaseModel):
     piece_weight_g: int | None = Field(None, ge=1, le=100000)
     packaging_g: int | None = Field(None, ge=0, le=100000)

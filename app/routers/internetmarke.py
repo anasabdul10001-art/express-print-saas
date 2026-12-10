@@ -24,7 +24,7 @@ from app.services import agent_idle_cache
 from app.models.user import User
 from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeChoice, InternetmarkeConnect,
                                        InternetmarkePageFormat, InternetmarkePrintMode, InternetmarkePrintSettings,
-                                       InternetmarkeSendStampNumber, PostageTiers, PostageWeight)
+                                       InternetmarkeSendStampNumber, PostageTiers, PostageWeight, DefaultPostage)
 from app.services import internetmarke_products, internetmarke_service, label_paper_service, postage_auto
 from app.services.dhl_service import _to_alpha3
 from app.services.internetmarke_service import InternetmarkeError, InternetmarkeOutcomeUnknown
@@ -114,6 +114,8 @@ def get_status(current_user: User = Depends(get_current_user), db: Session = Dep
         "print_settings": _print_settings(account) if account else None,
         "print_mode": account.print_mode if account else "manual",
         "send_stamp_number": account.send_stamp_number if account else True,
+        "default_product_code": account.default_product_code if account else None,
+        "default_intl_product_code": account.default_intl_product_code if account else None,
         "sender": None if not account else {
             "name": account.sender_name, "street": account.sender_street,
             "zip": account.sender_zip, "city": account.sender_city},
@@ -360,7 +362,7 @@ def buy(request: Request, order_id: uuid.UUID, payload: InternetmarkeBuy,
 
 # ---- which stamp an order gets: the product's tiers by number of pieces ----
 
-def _plan(order: Order, items: list, tiers: list, products: dict | None = None) -> dict:
+def _plan(order: Order, items: list, tiers: list, products: dict | None = None, account=None) -> dict:
     """{"ok": True, "product": Product} or {"ok": False, "reason": ...}. Nothing is bought here."""
     def no(reason):
         return {"ok": False, "reason": reason}
@@ -375,6 +377,9 @@ def _plan(order: Order, items: list, tiers: list, products: dict | None = None) 
         item_product = (products or {}).get(next(iter(product_ids)))
         if item_product is not None and item_product.weight_kg:
             return _plan_by_weight(order, item_product, quantity)
+        usual = _plan_by_default(order, account)
+        if usual:
+            return usual
         return no("Für dieses Produkt ist noch kein Porto eingerichtet (Produkte > Porto).")
     fitting = [t for t in own if t.min_quantity <= quantity]
     if not fitting:
@@ -388,6 +393,16 @@ def _plan(order: Order, items: list, tiers: list, products: dict | None = None) 
     if not product:
         return no("Das eingerichtete Porto ist nicht mehr in der Preisliste.")
     return {"ok": True, "product": product}
+
+
+def _plan_by_default(order: Order, account) -> dict | None:
+    """The seller's usual stamp from the settings, for a product with neither tiers nor weight."""
+    if account is None:
+        return None
+    abroad = (order.recipient_country_code or "DE").upper() != "DE"
+    code = account.default_intl_product_code if abroad else account.default_product_code
+    product = next((p for p in internetmarke_products.available() if p.code == code), None) if code else None
+    return {"ok": True, "product": product, "is_default": True} if product else None
 
 
 def _plan_by_weight(order: Order, item_product, quantity: int) -> dict:
@@ -414,7 +429,8 @@ def plan_for_order(db: Session, order: Order) -> dict:
     tiers = db.query(ProductPostageTier).filter(
         ProductPostageTier.tenant_id == order.tenant_id,
         ProductPostageTier.product_id.in_({i.product_id for i in items if i.product_id})).all() if items else []
-    return _plan(order, items, tiers, _products_of(db, order.tenant_id, [i.product_id for i in items]))
+    return _plan(order, items, tiers, _products_of(db, order.tenant_id, [i.product_id for i in items]),
+                 _account(db, order.tenant_id))
 
 
 @router.get("/orders-plan")
@@ -430,13 +446,32 @@ def orders_plan(current_user: User = Depends(get_current_user), db: Session = De
     for item in items:
         by_order.setdefault(item.order_id, []).append(item)
     products = _products_of(db, current_user.tenant_id, [i.product_id for i in items])
+    account = _account(db, current_user.tenant_id)
     result = {}
     for order in orders:
-        plan = _plan(order, by_order.get(order.id, []), tiers, products)
+        plan = _plan(order, by_order.get(order.id, []), tiers, products, account)
         result[str(order.id)] = ({"ok": True, "code": plan["product"].code, "name": plan["product"].name,
-                                  "price_cents": plan["product"].price_cents, "weight_g": plan.get("weight_g")}
+                                  "price_cents": plan["product"].price_cents, "weight_g": plan.get("weight_g"),
+                                  "is_default": plan.get("is_default", False)}
                                  if plan["ok"] else {"ok": False, "reason": plan["reason"]})
     return result
+
+
+@router.put("/default-postage")
+def set_default_postage(payload: DefaultPostage,
+                        current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    account = _require_account(db, current_user.tenant_id)
+    known = {p.code: p for p in internetmarke_products.available()}
+    if payload.product_code and (payload.product_code not in known or known[payload.product_code].international):
+        raise HTTPException(status_code=400, detail="Für Deutschland bitte ein Inlands-Porto wählen.")
+    if payload.intl_product_code and (payload.intl_product_code not in known
+                                      or not known[payload.intl_product_code].international):
+        raise HTTPException(status_code=400, detail="Für das Ausland bitte ein Auslands-Porto wählen.")
+    account.default_product_code = payload.product_code
+    account.default_intl_product_code = payload.intl_product_code
+    db.commit()
+    return {"default_product_code": account.default_product_code,
+            "default_intl_product_code": account.default_intl_product_code}
 
 
 @router.put("/send-stamp-number")
@@ -565,6 +600,10 @@ def auto_print_orders(db: Session, tenant_id, order_ids) -> None:
                 plan = plan_for_order(db, order)
                 if not plan["ok"]:
                     log.info("auto stamp skipped for order %s: %s", order_id, plan["reason"])
+                    continue
+                if plan.get("is_default"):
+                    # Money is only spent unattended where the seller set up this very product.
+                    log.info("auto stamp skipped for order %s: only the default stamp applies", order_id)
                     continue
                 _execute_buy(settings.public_base_url, db, account, order, plan["product"], account.terms_accepted_at)
             except HTTPException as exc:
