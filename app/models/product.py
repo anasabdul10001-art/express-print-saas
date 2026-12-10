@@ -47,6 +47,11 @@ class Product(Base):
     acquired_on = Column(Date)  # when the goods were bought, if the seller says so
     # Set when stock goods were joined with their listing: this row is only kept for the record.
     merged_into = Column(UUID(as_uuid=True))
+    # The eBay listing this product was last seen in, and when that listing stopped being
+    # active (ended, deleted, sold out). An ended product keeps its orders and stock, it is
+    # only shown apart from the offered ones (see services/ebay_ended_service.py).
+    ebay_item_id = Column(String(32))
+    ebay_ended_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now())
 

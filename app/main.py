@@ -92,6 +92,8 @@ with engine.begin() as connection:
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS unlisted BOOLEAN NOT NULL DEFAULT false"))
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS acquired_on DATE"))
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS merged_into UUID"))
+    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS ebay_item_id VARCHAR(32)"))
+    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS ebay_ended_at TIMESTAMPTZ"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS default_package_weight_kg DECIMAL(6,3) NOT NULL DEFAULT 1.0"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS default_package_length_cm INTEGER NOT NULL DEFAULT 20"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS default_package_width_cm INTEGER NOT NULL DEFAULT 15"))

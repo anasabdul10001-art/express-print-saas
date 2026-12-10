@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.models.amazon_account import AmazonAccount
 from app.models.ebay_account import EbayAccount
 from app.models.shopify_account import ShopifyAccount
-from app.services import ebay_listing_service, ebay_order_service, ebay_stock_service
+from app.services import ebay_ended_service, ebay_listing_service, ebay_order_service, ebay_stock_service
 
 log = logging.getLogger("live_sync")
 
@@ -47,7 +47,7 @@ def sells_elsewhere(db: Session, tenant_id) -> bool:
 
 def run(db: Session, tenant_id) -> dict:
     result = {"ran": False, "connected": True, "new_orders": 0, "new_products": 0,
-              "quantities_updated": 0, "errors": []}
+              "quantities_updated": 0, "ended": 0, "relisted": 0, "errors": []}
     lock = lock_for(tenant_id)
     if not lock.acquire(blocking=False):
         return result
@@ -87,8 +87,17 @@ def _run_accounts(db: Session, tenant_id, accounts: list, result: dict) -> None:
             log.warning("live sync failed for %s: %s", account.id, exc)
             result["errors"].append(f"{name}: {str(exc)[:200]}")
 
-    # With one account missing, goods listed on two accounts would look unambiguous.
-    if not complete or sells_elsewhere(db, tenant_id):
+    # With one account missing, its products would look ended and goods listed on two
+    # accounts would look unambiguous.
+    if not complete:
+        return
+    try:
+        moved = ebay_ended_service.update(db, tenant_id, listings)
+        result["ended"], result["relisted"] = moved["ended"], moved["back"]
+    except Exception as exc:  # noqa: BLE001 - never stop the quantity step for this
+        db.rollback()
+        log.warning("ended listings check failed for %s: %s", tenant_id, exc)
+    if sells_elsewhere(db, tenant_id):
         return
     differences = ebay_stock_service.compare(db, tenant_id, listings)["items"]
     if differences:

@@ -57,6 +57,8 @@ class ProductOut(BaseModel):
     stock_quantity: int
     unlisted: bool = False
     acquired_on: date | None = None
+    # Set while the eBay listing is no longer active; the product is then shown apart.
+    ebay_ended_at: datetime | None = None
     weight_kg: Decimal | None
     length_cm: int | None
     width_cm: int | None
