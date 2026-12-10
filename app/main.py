@@ -13,7 +13,7 @@ from app.core.sentry import init_sentry
 from app.database import Base, SessionLocal, engine
 from app.services import site_page_fixes
 from app import models  # noqa: F401 - import registers all models with Base, needed for create_all() below
-from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_create_listing, ebay_offers, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
+from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_create_listing, ebay_offers, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
 
 # Before the app is created: a no-op until settings.sentry_dsn is set (see
 # app/core/sentry.py) - safe to always call.
@@ -80,6 +80,7 @@ with engine.begin() as connection:
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS current_period_end TIMESTAMPTZ"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS vat_mode VARCHAR(20) NOT NULL DEFAULT 'kleinunternehmer'"))
+    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS porto_report_mode VARCHAR(20) NOT NULL DEFAULT 'gewerbe'"))
     connection.execute(text("ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS logo_height INTEGER"))
     connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT"))
     connection.execute(text("ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS company_legal_name VARCHAR(255)"))
@@ -214,6 +215,7 @@ app.include_router(admin.router)
 app.include_router(plans.router)
 app.include_router(dhl.router)
 app.include_router(internetmarke.router)
+app.include_router(porto_journal.router)
 app.include_router(affiliate_portal.router)
 app.include_router(billing.router)
 

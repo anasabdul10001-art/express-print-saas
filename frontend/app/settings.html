@@ -431,6 +431,20 @@
             </div>
         </div>
         <section class="bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-sm">
+            <h3 class="text-lg font-bold">Portokasse (Deutsche Post)</h3>
+            <label class="block">Ansicht des Buchungsjournals
+                <select id="porto-mode" class="ml-1 p-2 border border-slate-300 rounded">
+                    <option value="gewerbe">Gewerbe / Kleinunternehmer (Portokosten für die EÜR)</option>
+                    <option value="privat">Privat (einfache Übersicht)</option>
+                </select>
+            </label>
+            <p class="text-slate-500">Gilt für die Seite <a href="portokasse.html" class="underline text-sky-700">Portokasse</a> und ihre Exporte (PDF, Excel, CSV). Dort kann die Ansicht auch direkt umgeschaltet werden.</p>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="porto-mode-save" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">Ansicht speichern</button>
+                <span id="porto-mode-message" class="text-slate-500"></span>
+            </div>
+        </section>
+        <section class="bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-sm">
             <h3 class="text-lg font-bold">Datenschutz</h3>
             <label class="block">Käuferdaten abgeschlossener Bestellungen entfernen nach
                 <select id="retention" class="ml-1 p-2 border border-slate-300 rounded">
@@ -1117,6 +1131,16 @@
             const r = await fetch(`${API_URL}/account/retention`, { headers: authHeaders() });
             if (r.ok) { savedRetention = (await r.json()).months; document.getElementById("retention").value = savedRetention; }
         })();
+        (async () => {
+            const r = await fetch(`${API_URL}/portokasse/settings`, { headers: authHeaders() });
+            if (r.ok) document.getElementById("porto-mode").value = (await r.json()).mode;
+        })();
+        document.getElementById("porto-mode-save").onclick = async () => {
+            const message = document.getElementById("porto-mode-message");
+            const r = await fetch(`${API_URL}/portokasse/settings`, { method: "PUT", headers: authHeaders(true),
+                body: JSON.stringify({ mode: document.getElementById("porto-mode").value }) });
+            message.textContent = r.ok ? "Gespeichert." : "Konnte nicht gespeichert werden.";
+        };
         document.getElementById("retention-save").onclick = async () => {
             const months = Number(document.getElementById("retention").value);
             if (savedRetention && months < savedRetention && !confirm(`Mit der kürzeren Frist werden Käuferdaten von Bestellungen, die älter als ${months} Monate sind, beim nächsten täglichen Lauf endgültig entfernt. Fortfahren?`)) return;
