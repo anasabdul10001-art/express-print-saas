@@ -23,7 +23,7 @@
                 <span class="text-slate-300">|</span>
                 <button type="button" data-lang-btn="en" class="px-1.5 py-1 rounded hover:bg-slate-100 transition">EN</button>
             </div>
-            <button onclick="logout()" class="text-slate-500 hover:text-slate-900 text-sm transition" data-i18n="nav.logout">Abmelden</button>
+            <button onclick="logout(true)" class="text-slate-500 hover:text-slate-900 text-sm transition" data-i18n="nav.logout">Abmelden</button>
         </div>
     </nav>
 
@@ -42,10 +42,10 @@
                 Um fortzufahren, wähle bitte einen bezahlten Plan.
             </p>
 
-            <a href="pricing.html" class="block w-full bg-brand hover:bg-brand-hover text-ink font-semibold py-2.5 rounded-lg transition shadow-sm shadow-brand/20 mb-3" data-i18n="trial.cta">
+            <a href="app/plans.html" class="block w-full bg-brand hover:bg-brand-hover text-ink font-semibold py-2.5 rounded-lg transition shadow-sm shadow-brand/20 mb-3" data-i18n="trial.cta">
                 Jetzt Plan wählen
             </a>
-            <button onclick="logout()" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-lg transition" data-i18n="nav.logout">
+            <button onclick="logout(true)" class="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-2.5 rounded-lg transition" data-i18n="nav.logout">
                 Abmelden
             </button>
 
@@ -70,9 +70,10 @@
             sessionStorage.removeItem("trial_expired_message");
         }
 
-        function logout() {
+        function logout(toHome) {
             localStorage.removeItem("access_token");
-            window.location.href = "login.html";
+            // The log-out button goes to the home page; an expired session goes to the login.
+            window.location.href = toHome ? "index.html" : "login.html";
         }
     </script>
 </body>
