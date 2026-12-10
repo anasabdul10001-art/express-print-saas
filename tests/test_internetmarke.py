@@ -583,6 +583,88 @@ def test_when_ebay_refuses_the_order_stays_printed(client, register, monkeypatch
     assert _status_of(order_id) == "printed"
 
 
+def _report_error(client, headers, order_id):
+    orders = client.get("/orders", headers=headers).json()
+    return next(o for o in orders if o["id"] == order_id)["ebay_report_error"]
+
+
+def test_a_lapsed_ebay_connection_is_shown_and_the_report_can_be_sent_again(client, register, monkeypatch):
+    from app.services import ebay_order_service
+    ebay = _Ebay(monkeypatch)
+
+    def lapsed(account, db):
+        raise ValueError('ebay_token_refresh_failed: {"error":"invalid_grant"}')
+
+    monkeypatch.setattr(ebay_order_service.ebay_oauth_service, "get_valid_access_token", lapsed)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert ebay.sent == [] and _status_of(order_id) == "printed"
+    assert "eBay neu verbinden" in _report_error(client, headers, order_id)
+
+    # still not connected: the retry says why and changes nothing
+    again = client.post(f"/internetmarke/orders/{order_id}/report-to-ebay", headers=headers)
+    assert again.status_code == 502 and "eBay neu verbinden" in again.json()["detail"]
+
+    # connected again: the retry reports the stamp number and the warning is gone
+    monkeypatch.setattr(ebay_order_service.ebay_oauth_service, "get_valid_access_token", lambda a, d: "t")
+    done = client.post(f"/internetmarke/orders/{order_id}/report-to-ebay", headers=headers)
+    assert done.status_code == 200 and done.json()["status"] == "shipped"
+    assert ebay.sent[0]["trackingNumber"] == "A001" and _status_of(order_id) == "shipped"
+    assert _report_error(client, headers, order_id) is None
+    # reporting a shipped order again sends nothing
+    assert client.post(f"/internetmarke/orders/{order_id}/report-to-ebay", headers=headers).status_code == 200
+    assert len(ebay.sent) == 1
+
+
+def test_a_refused_report_keeps_eBays_reason_for_the_seller(client, register, monkeypatch):
+    _Ebay(monkeypatch, post_code=400)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert _report_error(client, headers, order_id).startswith("eBay hat die Versandmeldung abgelehnt")
+
+
+def test_a_report_not_shown_by_ebay_is_flagged(client, register, monkeypatch):
+    _Ebay(monkeypatch, fulfilled=False)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert "nicht als versendet" in _report_error(client, headers, order_id)
+
+
+def test_only_printed_orders_of_the_seller_can_be_reported(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    # bought, not printed yet
+    assert client.post(f"/internetmarke/orders/{order_id}/report-to-ebay", headers=headers).status_code == 400
+    other, _ = register()
+    assert client.post(f"/internetmarke/orders/{order_id}/report-to-ebay", headers=other).status_code == 404
+    assert ebay.sent == []
+
+
+def test_a_reconnected_account_for_the_same_ebay_user_is_used(client, register, monkeypatch):
+    import uuid as _uuid
+    from app.database import SessionLocal
+    from app.models.ebay_account import EbayAccount
+    from app.services import stamp_ship_service
+    ebay = _Ebay(monkeypatch)
+    used = []
+    monkeypatch.setattr(stamp_ship_service.ebay_order_service, "mark_order_shipped",
+                        lambda account, order, number, carrier, db: used.append(account.id) or setattr(order, "status", "shipped"))
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    with SessionLocal() as db:
+        old_id, tenant_id = db.execute(text("SELECT ebay_account_id, tenant_id FROM orders WHERE id=:o"), {"o": order_id}).one()
+        db.execute(text("UPDATE ebay_accounts SET status='ERROR', ebay_user_id='lamar' WHERE id=:a"), {"a": old_id})
+        fresh = EbayAccount(id=_uuid.uuid4(), tenant_id=tenant_id, environment="PRODUCTION", status="CONNECTED",
+                            ebay_user_id="lamar")
+        db.add(fresh)
+        db.commit()
+        fresh_id = fresh.id
+    assert stamp_ship_service.ship_printed_order(order_id) == "shipped"
+    assert used == [fresh_id]
+
+
 def test_without_the_stamp_number_option_ebay_is_told_only_that_it_shipped(client, register, monkeypatch):
     ebay = _Ebay(monkeypatch)
     headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)

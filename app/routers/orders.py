@@ -106,6 +106,7 @@ def _serialize_order(order: Order) -> OrderOut:
         source="amazon" if order.amazon_account_id else ("shopify" if order.shopify_account_id else ("ebay" if order.ebay_account_id else "manual")),
         recipient_address=recipient_address,
         tracking_number=order.tracking_number,
+        ebay_report_error=order.ebay_report_error if order.status != "shipped" else None,
     )
 @router.get("", response_model=list[OrderOut])
 def list_orders(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):

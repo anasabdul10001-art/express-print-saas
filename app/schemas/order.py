@@ -69,6 +69,8 @@ class OrderOut(BaseModel):
     fully_refunded: bool = False
     can_delete: bool = False  # typed in by the seller, so it may be removed again
     ebay_quantity_results: list[dict] | None = None
+    # Printed, but eBay was not told it shipped: why (see stamp_ship_service).
+    ebay_report_error: str | None = None
 
     class Config:
         from_attributes = True
