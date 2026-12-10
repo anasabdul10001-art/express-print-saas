@@ -629,3 +629,43 @@ def test_too_heavy_for_any_stamp_needs_the_sellers_choice(client, register, monk
     order = _order_of(client, headers, [(product, 2)])
     assert client.post(f"/internetmarke/orders/{order}/print-stamp", headers=headers).status_code == 422
     assert post.checkouts == []
+
+
+# ---- the seller's usual stamp ----
+
+def test_the_default_stamp_applies_only_where_the_product_has_nothing_of_its_own(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    _letters(monkeypatch)
+    product = _make_product(client, headers)
+    order = _order_of(client, headers, [(product, 1)])
+    assert client.get("/internetmarke/orders-plan", headers=headers).json()[order]["ok"] is False
+    saved = client.put("/internetmarke/default-postage", headers=headers, json={"product_code": 11})
+    assert saved.status_code == 200
+    assert client.get("/internetmarke/status", headers=headers).json()["default_product_code"] == 11
+    plan = client.get("/internetmarke/orders-plan", headers=headers).json()[order]
+    assert (plan["name"], plan["is_default"]) == ("Kompaktbrief", True)
+    client.put(f"/internetmarke/products/{product['id']}/postage-weight", headers=headers,
+               json={"piece_weight_g": 100, "packaging_g": 10, "tracked": False})
+    plan = client.get("/internetmarke/orders-plan", headers=headers).json()[order]
+    assert (plan["name"], plan["is_default"]) == ("Großbrief", False)
+
+
+def test_the_default_stamp_is_never_bought_unattended(client, register, monkeypatch):
+    from app.database import SessionLocal
+    from app.routers import internetmarke as stamps
+    post, headers = _setup(client, register, monkeypatch)
+    _letters(monkeypatch)
+    product = _make_product(client, headers)
+    order = _order_of(client, headers, [(product, 1)])
+    client.put("/internetmarke/default-postage", headers=headers, json={"product_code": 11})
+    assert client.put("/internetmarke/print-mode", headers=headers, json={"mode": "auto"}).status_code == 200
+    tenant_id = _rows("SELECT tenant_id FROM orders WHERE id = '%s'" % order)[0][0]
+    with SessionLocal() as db:
+        stamps.auto_print_orders(db, tenant_id, [uuid.UUID(order)])
+    assert post.checkouts == []
+
+
+def test_an_unknown_default_stamp_is_refused(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    _letters(monkeypatch)
+    assert client.put("/internetmarke/default-postage", headers=headers, json={"product_code": 5}).status_code == 400
