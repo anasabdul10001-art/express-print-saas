@@ -54,7 +54,7 @@ def send(db: Session, tenant_id, changes: list[tuple]) -> list[dict]:
             return []
         products = db.query(Product).filter(
             Product.tenant_id == tenant_id, Product.id.in_(list(wanted)),
-            Product.active.is_(True), Product.unlisted.is_(False)).all()
+            Product.active.is_(True), Product.unlisted.is_(False), Product.ebay_ended_at.is_(None)).all()
         targets = [(str(p.id), p.title) for p in products]
     except Exception as exc:
         db.rollback()

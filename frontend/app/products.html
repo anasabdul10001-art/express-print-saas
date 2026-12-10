@@ -250,6 +250,7 @@
             <button id="tab-available" onclick="setTab('available')" class="px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50">Verfügbar</button>
             <button id="tab-soldout" onclick="setTab('soldout')" class="px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50">Ausverkauft (Menge 0)</button>
             <button id="tab-stock" onclick="setTab('stock')" class="px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50">Im Lager, nicht angeboten</button>
+            <button id="tab-ended" onclick="setTab('ended')" class="hidden px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50" title="Das eBay-Angebot ist beendet oder gelöscht. Verkäufe und Bestand bleiben in der Buchhaltung.">Bei eBay beendet</button>
             <button id="tab-inactive" onclick="setTab('inactive')" class="hidden px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50">Deaktiviert</button>
             <button id="sort-sold" onclick="toggleSoldSort()" class="ml-auto px-3 py-1.5 rounded-full border border-slate-300 hover:bg-slate-50" title="Nach verkaufter Menge sortieren">Verkauft: Standard</button>
         </div>
@@ -1138,9 +1139,12 @@
             const waiting = all.filter(p => p.unlisted && p.active);
             // A deactivated ("deleted") product is only listed under its own tab.
             const inactive = all.filter(p => !p.active);
-            const offered = all.filter(p => p.active && !p.unlisted);
+            // The eBay listing is gone: kept for the books, shown under its own tab.
+            const ended = all.filter(p => p.active && !p.unlisted && p.ebay_ended_at);
+            const offered = all.filter(p => p.active && !p.unlisted && !p.ebay_ended_at);
             if (currentTab === "inactive" && !inactive.length) currentTab = "available";
-            let list = currentTab === "stock" ? waiting : currentTab === "inactive" ? inactive
+            if (currentTab === "ended" && !ended.length) currentTab = "available";
+            let list = currentTab === "stock" ? waiting : currentTab === "inactive" ? inactive : currentTab === "ended" ? ended
                 : offered.filter(p => currentTab === "soldout" ? (p.stock_quantity ?? 0) === 0 : (p.stock_quantity ?? 0) > 0);
             showStockValue(waiting);
             if (soldSort !== "none") {
@@ -1155,6 +1159,8 @@
             document.getElementById("tab-stock").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "stock" ? on : "border-slate-300");
             document.getElementById("tab-inactive").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "inactive" ? on : "border-slate-300") + (inactive.length ? "" : " hidden");
             document.getElementById("tab-inactive").innerText = `Deaktiviert (${inactive.length})`;
+            document.getElementById("tab-ended").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "ended" ? on : "border-slate-300") + (ended.length ? "" : " hidden");
+            document.getElementById("tab-ended").innerText = `Bei eBay beendet (${ended.length})`;
             document.getElementById("tab-stock").innerText = `Im Lager, nicht angeboten (${waiting.length})`;
             document.getElementById("tab-available").innerText = `Verfügbar (${offered.length - soldoutCount})`;
             document.getElementById("tab-soldout").innerText = `Ausverkauft (${soldoutCount})`;
@@ -1212,13 +1218,15 @@
                     <td class="px-3 py-1 ${p.profit_per_unit >= 0 ? "text-emerald-600" : "text-red-600"}">${euro(p.profit_per_unit)}</td>
                     <td class="px-3 py-1">${p.margin_percent !== null && p.margin_percent !== undefined ? p.margin_percent + " %" : "—"}</td>
                     <td class="px-3 py-1">
-                        <span class="px-2 py-1 rounded text-xs ${p.unlisted && p.active ? "bg-amber-100 text-amber-800" : p.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}">
+                        ${p.active && !p.unlisted && p.ebay_ended_at
+                            ? `<span class="px-2 py-1 rounded text-xs bg-slate-100 text-slate-600" title="Seit ${new Date(p.ebay_ended_at).toLocaleDateString("de-DE")} nicht mehr aktiv bei eBay">Bei eBay beendet</span>`
+                            : `<span class="px-2 py-1 rounded text-xs ${p.unlisted && p.active ? "bg-amber-100 text-amber-800" : p.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}">
                             ${p.unlisted && p.active ? "Nicht angeboten" : p.active ? t("products.statusActive") : t("products.statusInactive")}
-                        </span>
+                        </span>`}
                     </td>
                     <td class="px-3 py-1 whitespace-nowrap">
                         <div class="flex items-center gap-1">
-                        ${!p.unlisted && p.active ? rowAction("pictures", "eBay-Angebot bearbeiten (Bilder, Varianten, Preise, Mengen)", `openListingEditor(${JSON.stringify(p.id)})`, "text-amber-700 hover:bg-amber-50") : ""}
+                        ${!p.unlisted && p.active && !p.ebay_ended_at ? rowAction("pictures", "eBay-Angebot bearbeiten (Bilder, Varianten, Preise, Mengen)", `openListingEditor(${JSON.stringify(p.id)})`, "text-amber-700 hover:bg-amber-50") : ""}
                         ${p.unlisted && p.active ? rowAction("link", "Mit Angebot verknüpfen", `openLinkPanel(${JSON.stringify(p.id)})`, "text-sky-700 hover:bg-sky-50") : ""}
                         ${p.active ? rowAction("send", "Anbieten (eBay, Shopify, Amazon)", `openSendTo(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})`, "text-emerald-700 hover:bg-emerald-50") : ""}
                         ${rowAction("postage", "Porto (Briefmarke) nach Stückzahl einrichten", `Internetmarke.openTiers(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})`, "text-violet-700 hover:bg-violet-50")}
