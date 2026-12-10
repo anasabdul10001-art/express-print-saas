@@ -400,6 +400,7 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
 
     if new_order_ids:
         from app.routers import internetmarke  # late: the router itself imports a lot of the app
+        internetmarke.remember_plans(db, tenant_id, new_order_ids)
         internetmarke.auto_print_orders(db, tenant_id, new_order_ids)
 
     fee_notes: list[str] = []

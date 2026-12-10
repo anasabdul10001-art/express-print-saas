@@ -362,37 +362,105 @@ def buy(request: Request, order_id: uuid.UUID, payload: InternetmarkeBuy,
 
 # ---- which stamp an order gets: the product's tiers by number of pieces ----
 
+def _no(reason: str) -> dict:
+    return {"ok": False, "reason": reason}
+
+
 def _plan(order: Order, items: list, tiers: list, products: dict | None = None, account=None) -> dict:
-    """{"ok": True, "product": Product} or {"ok": False, "reason": ...}. Nothing is bought here."""
-    def no(reason):
-        return {"ok": False, "reason": reason}
+    """{"ok": True, "product": Product, ...} or {"ok": False, "reason": ...}. Nothing is bought here."""
     if not items or any(item.product_id is None for item in items):
-        return no("Die Bestellung enthält eine Position ohne Produkt.")
-    product_ids = {item.product_id for item in items}
-    if len(product_ids) > 1:
-        return no("Mehrere verschiedene Produkte in einer Bestellung - bitte das Porto selbst wählen.")
+        return _no("Die Bestellung enthält eine Position ohne Produkt.")
     quantity = sum(item.quantity or 1 for item in items)
-    own = sorted((t for t in tiers if t.product_id in product_ids), key=lambda t: t.min_quantity)
+    product_ids = {item.product_id for item in items}
+    if len(product_ids) == 1:
+        return _plan_one(order, next(iter(product_ids)), quantity, tiers, products, account)
+    return _plan_mixed(order, items, quantity, tiers, products or {})
+
+
+def _plan_one(order: Order, product_id, quantity: int, tiers: list, products: dict | None, account) -> dict:
+    """One product: its own tiers by number of pieces, else its weight, else the seller's usual stamp."""
+    own = sorted((t for t in tiers if t.product_id == product_id), key=lambda t: t.min_quantity)
     if not own:
-        item_product = (products or {}).get(next(iter(product_ids)))
+        item_product = (products or {}).get(product_id)
         if item_product is not None and item_product.weight_kg:
             return _plan_by_weight(order, item_product, quantity)
         usual = _plan_by_default(order, account)
         if usual:
             return usual
-        return no("Für dieses Produkt ist noch kein Porto eingerichtet (Produkte > Porto).")
+        return _no("Für dieses Produkt ist noch kein Porto eingerichtet (Produkte > Bearbeiten > Porto).")
     fitting = [t for t in own if t.min_quantity <= quantity]
     if not fitting:
-        return no(f"Für {quantity} Stück ist keine Porto-Stufe eingerichtet.")
+        return _no(f"Für {quantity} Stück ist keine Porto-Stufe eingerichtet.")
+    # Above the last tier the last tier still applies: "ab 10 Stück" covers every larger order.
     tier = fitting[-1]
     abroad = (order.recipient_country_code or "DE").upper() != "DE"
     code = tier.intl_product_code if abroad else tier.product_code
     if not code:
-        return no("Für Lieferungen ins Ausland ist bei diesem Produkt kein Porto eingerichtet.")
+        return _no("Für Lieferungen ins Ausland ist bei diesem Produkt kein Porto eingerichtet.")
     product = next((p for p in internetmarke_products.available() if p.code == code), None)
     if not product:
-        return no("Das eingerichtete Porto ist nicht mehr in der Preisliste.")
+        return _no("Das eingerichtete Porto ist nicht mehr in der Preisliste.")
     return {"ok": True, "product": product}
+
+
+def _plan_mixed(order: Order, items: list, quantity: int, tiers: list, products: dict) -> dict:
+    """
+    Several different products in one order. A product with own tiers is judged as if all pieces of the
+    order were of it. If every product has a weight, the real total weight is judged too; otherwise a product
+    known only by its weight is judged with all pieces at its own weight. The dearest of these stamps is
+    taken, so the letter is never too small. The seller's usual stamp is not used here: it says nothing
+    about how big the order is.
+    """
+    product_ids = {item.product_id for item in items}
+    with_tiers = {t.product_id for t in tiers}
+    weighed = [products.get(item.product_id) for item in items]
+    all_weighed = all(p is not None and p.weight_kg for p in weighed)
+    candidates = []
+    for product_id in product_ids:
+        if all_weighed and product_id not in with_tiers:
+            continue  # covered by the total weight below
+        plan = _plan_one(order, product_id, quantity, tiers, products, None)
+        if not plan["ok"]:
+            return _no("Mehrere verschiedene Produkte, und nicht für jedes ist Porto eingerichtet - "
+                       "bitte das Porto selbst wählen.")
+        candidates.append(plan)
+    if all_weighed:
+        weight = round(sum(float(products[i.product_id].weight_kg) * 1000 * (i.quantity or 1) for i in items)
+                       + max(p.postage_packaging_g or 0 for p in weighed))
+        abroad = (order.recipient_country_code or "DE").upper() != "DE"
+        chosen, reason = postage_auto.choose(weight, any(p.postage_tracked for p in weighed), abroad)
+        if not chosen:
+            return _no(reason)
+        candidates.append({"ok": True, "product": chosen, "weight_g": weight})
+    best = max(candidates, key=lambda plan: plan["product"].price_cents)
+    return {**best, "mixed": True}
+
+
+def remember_plan(order: Order, plan: dict) -> bool:
+    """Writes the stamp the order gets (or why it needs the seller's choice) into the order itself.
+    True if anything changed."""
+    if plan["ok"]:
+        values = (plan["product"].code, plan["product"].price_cents, None)
+    else:
+        values = (None, None, plan["reason"][:255])
+    if (order.postage_code, order.postage_price_cents, order.postage_reason) == values:
+        return False
+    order.postage_code, order.postage_price_cents, order.postage_reason = values
+    return True
+
+
+def remember_plans(db: Session, tenant_id, order_ids) -> None:
+    """Called as soon as new orders arrive, so each order carries its stamp and price from the start.
+    Never raises: the order import must not fail because of this."""
+    try:
+        for order_id in order_ids:
+            order = db.get(Order, order_id)
+            if order is not None and order.tenant_id == tenant_id:
+                remember_plan(order, plan_for_order(db, order))
+        db.commit()
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("could not store the planned stamps")
 
 
 def _plan_by_default(order: Order, account) -> dict | None:
@@ -448,12 +516,17 @@ def orders_plan(current_user: User = Depends(get_current_user), db: Session = De
     products = _products_of(db, current_user.tenant_id, [i.product_id for i in items])
     account = _account(db, current_user.tenant_id)
     result = {}
+    changed = False
     for order in orders:
         plan = _plan(order, by_order.get(order.id, []), tiers, products, account)
+        # Tiers, weights or the price list may have changed since the order arrived: keep the order up to date.
+        changed = remember_plan(order, plan) or changed
         result[str(order.id)] = ({"ok": True, "code": plan["product"].code, "name": plan["product"].name,
                                   "price_cents": plan["product"].price_cents, "weight_g": plan.get("weight_g"),
-                                  "is_default": plan.get("is_default", False)}
+                                  "is_default": plan.get("is_default", False), "mixed": plan.get("mixed", False)}
                                  if plan["ok"] else {"ok": False, "reason": plan["reason"]})
+    if changed:
+        db.commit()
     return result
 
 
@@ -539,6 +612,9 @@ def set_tiers(product_id: uuid.UUID, payload: PostageTiers,
     known = {p.code: p for p in internetmarke_products.PRODUCTS}
     if len({t.min_quantity for t in payload.tiers}) != len(payload.tiers):
         raise HTTPException(status_code=400, detail="Jede Stückzahl darf nur einmal vorkommen.")
+    if payload.tiers and min(t.min_quantity for t in payload.tiers) != 1:
+        # Otherwise an order with fewer pieces than the first tier would have no stamp at all.
+        raise HTTPException(status_code=400, detail="Die erste Stufe muss bei 1 Stück beginnen.")
     for tier in payload.tiers:
         home, abroad = known.get(tier.product_code), known.get(tier.intl_product_code) if tier.intl_product_code else None
         if not home or home.international:
@@ -604,6 +680,10 @@ def auto_print_orders(db: Session, tenant_id, order_ids) -> None:
                 if plan.get("is_default"):
                     # Money is only spent unattended where the seller set up this very product.
                     log.info("auto stamp skipped for order %s: only the default stamp applies", order_id)
+                    continue
+                if plan.get("mixed"):
+                    # Several products: the stamp is a careful guess, so the seller confirms it with one click.
+                    log.info("auto stamp skipped for order %s: several different products", order_id)
                     continue
                 _execute_buy(settings.public_base_url, db, account, order, plan["product"], account.terms_accepted_at)
             except HTTPException as exc:

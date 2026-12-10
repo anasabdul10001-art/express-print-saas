@@ -386,18 +386,90 @@ def test_one_click_buys_the_stamp_for_the_ordered_quantity_and_prints(client, re
     assert len(post.checkouts) == 2
 
 
-def test_mixed_products_or_missing_tiers_need_the_sellers_choice(client, register, monkeypatch):
+def test_missing_tiers_need_the_sellers_choice_also_in_a_mixed_order(client, register, monkeypatch):
     post, headers = _setup(client, register, monkeypatch)
     first = _make_product(client, headers)
-    second = _make_product(client, headers, sku="PJ-2", title="Second")
     _tiers(client, headers, first, [{"min_quantity": 1, "product_code": 999}])
-    _tiers(client, headers, second, [{"min_quantity": 1, "product_code": 999}])
-    mixed = _order_of(client, headers, [(first, 1), (second, 1)])
-    assert client.post(f"/internetmarke/orders/{mixed}/print-stamp", headers=headers).status_code == 422
     third = _make_product(client, headers, sku="PJ-3", title="Third")
     no_tier = _order_of(client, headers, [(third, 1)])
     assert client.post(f"/internetmarke/orders/{no_tier}/print-stamp", headers=headers).status_code == 422
+    mixed = _order_of(client, headers, [(first, 1), (third, 1)])
+    response = client.post(f"/internetmarke/orders/{mixed}/print-stamp", headers=headers)
+    assert response.status_code == 422 and "nicht für jedes" in response.json()["detail"]
     assert post.checkouts == []
+
+
+def test_tiers_by_quantity_as_the_seller_described_them(client, register, monkeypatch):
+    """1-3 pieces Kompaktbrief, 4-9 Großbrief, 10 and more Maxibrief - also far above the last tier."""
+    _, headers = _setup(client, register, monkeypatch)
+    _letters(monkeypatch)
+    product = _make_product(client, headers, stock_quantity=1000)
+    assert _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 11},
+                                             {"min_quantity": 4, "product_code": 21},
+                                             {"min_quantity": 10, "product_code": 31}]).status_code == 200
+    orders = {qty: _order_of(client, headers, [(product, qty)]) for qty in (1, 3, 4, 9, 10, 250)}
+    plans = client.get("/internetmarke/orders-plan", headers=headers).json()
+    assert {qty: plans[o]["name"] for qty, o in orders.items()} == {
+        1: "Kompaktbrief", 3: "Kompaktbrief", 4: "Großbrief", 9: "Großbrief", 10: "Maxibrief", 250: "Maxibrief"}
+
+
+def test_the_first_tier_must_start_at_one_piece(client, register, monkeypatch):
+    _, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    response = _tiers(client, headers, product, [{"min_quantity": 2, "product_code": 999}])
+    assert response.status_code == 400 and "1 Stück" in response.json()["detail"]
+
+
+def test_a_mixed_order_gets_the_dearest_stamp_for_all_its_pieces(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    _letters(monkeypatch)
+    cable = _make_product(client, headers)
+    adapter = _make_product(client, headers, sku="PJ-2", title="Adapter")
+    _tiers(client, headers, cable, [{"min_quantity": 1, "product_code": 11}, {"min_quantity": 4, "product_code": 21}])
+    _tiers(client, headers, adapter, [{"min_quantity": 1, "product_code": 11}])
+    small = _order_of(client, headers, [(cable, 1), (adapter, 1)])
+    big = _order_of(client, headers, [(cable, 2), (adapter, 2)])  # 4 pieces together
+    plans = client.get("/internetmarke/orders-plan", headers=headers).json()
+    assert (plans[small]["name"], plans[small]["mixed"]) == ("Kompaktbrief", True)
+    assert plans[big]["name"] == "Großbrief"
+    response = client.post(f"/internetmarke/orders/{big}/print-stamp", headers=headers)
+    assert response.status_code == 201 and response.json()["price_cents"] == 180
+
+
+def test_a_mixed_order_with_weights_also_checks_the_real_total_weight(client, register, monkeypatch):
+    _, headers = _setup(client, register, monkeypatch)
+    _letters(monkeypatch)
+    light = _make_product(client, headers)
+    heavy = _make_product(client, headers, sku="PJ-2", title="Heavy")
+    for product, grams in ((light, 10), (heavy, 400)):
+        client.put(f"/internetmarke/products/{product['id']}/postage-weight", headers=headers,
+                   json={"piece_weight_g": grams, "packaging_g": 20, "tracked": False})
+    _tiers(client, headers, light, [{"min_quantity": 1, "product_code": 11}])  # its tier alone says Kompaktbrief
+    order = _order_of(client, headers, [(light, 1), (heavy, 2)])  # 10 + 800 + 20 g
+    plan = client.get("/internetmarke/orders-plan", headers=headers).json()[order]
+    assert (plan["name"], plan["weight_g"]) == ("Maxibrief", 830)
+
+
+def test_the_stamp_and_its_price_are_stored_in_the_order(client, register, monkeypatch):
+    from app.database import SessionLocal
+    from app.routers import internetmarke as stamps
+    _, headers = _setup(client, register, monkeypatch)
+    _letters(monkeypatch)
+    product = _make_product(client, headers)
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 11}, {"min_quantity": 4, "product_code": 21}])
+    order = _order_of(client, headers, [(product, 5)])
+    tenant_id = _rows("SELECT tenant_id FROM orders WHERE id = '%s'" % order)[0][0]
+    with SessionLocal() as db:  # what the eBay import does as soon as the order arrives
+        stamps.remember_plans(db, tenant_id, [uuid.UUID(order)])
+    stored = "SELECT postage_code, postage_price_cents, postage_reason FROM orders WHERE id = '%s'" % order
+    assert _rows(stored)[0] == (21, 180, None)
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 11}])  # seller changes the tiers
+    client.get("/internetmarke/orders-plan", headers=headers)
+    assert _rows(stored)[0] == (11, 110, None)
+    _tiers(client, headers, product, [])
+    client.get("/internetmarke/orders-plan", headers=headers)
+    code, cents, reason = _rows(stored)[0]
+    assert code is None and cents is None and "kein Porto" in reason
 
 
 def test_automatic_mode_buys_new_orders_but_not_the_ones_needing_a_choice(client, register, monkeypatch):

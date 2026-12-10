@@ -66,6 +66,11 @@ class Order(Base):
     # From eBay's Finances API: what the seller paid for the shipping label of this order,
     # and the part of the fees eBay gave back when the order was (partly) refunded.
     shipping_label_cost = Column(DECIMAL(10, 2), nullable=True)
+    # The Deutsche Post stamp this order gets from its products' postage setup, written when the order
+    # arrives and kept up to date while it is open; postage_reason says why the seller has to choose instead.
+    postage_code = Column(Integer, nullable=True)
+    postage_price_cents = Column(Integer, nullable=True)
+    postage_reason = Column(String(255), nullable=True)
     ebay_fee_credit = Column(DECIMAL(10, 2), nullable=True)
 
     # Which connected eBay account this order came from (null for manual orders).
