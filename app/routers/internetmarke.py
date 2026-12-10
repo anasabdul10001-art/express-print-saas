@@ -53,8 +53,46 @@ def _login(account: InternetmarkeAccount):
                                        decrypt_token(account.password_encrypted))
 
 
-def _for_paper(pdf: bytes, account: InternetmarkeAccount | None) -> bytes:
-    """A stamp as the seller set it up. The stored file stays as Deutsche Post sent it."""
+# What the samples show in the note, so the seller sees where it will be printed.
+SAMPLE_NOTE = ["2 Stück", "Regal: A3-14"]
+NOTE_MAX_SHELF_LINES = 3
+
+
+def _note_for_order(order: Order | None) -> list[str]:
+    """For packing: how many pieces, and where they lie. The product's current shelf wins over the one
+    saved with the order (it may have moved since), as on the orders page."""
+    if order is None or not order.items:
+        return []
+    pieces = sum(item.quantity or 0 for item in order.items)
+    shelves: dict[str, int] = {}
+    for item in order.items:
+        shelf = ((item.product.shelf_location if item.product else None) or item.shelf_location or "").strip()
+        if shelf:
+            shelves[shelf] = shelves.get(shelf, 0) + (item.quantity or 0)
+    lines = [f"{pieces} Stück"]
+    if len(shelves) == 1:
+        lines.append(f"Regal: {next(iter(shelves))}")
+    elif shelves:
+        listed = list(shelves.items())
+        lines += [f"Regal {shelf}: {count} Stk." for shelf, count in listed[:NOTE_MAX_SHELF_LINES]]
+        if len(listed) > NOTE_MAX_SHELF_LINES:
+            lines.append(f"+ {len(listed) - NOTE_MAX_SHELF_LINES} weitere")
+    return lines
+
+
+def _with_note(pdf: bytes, note: list[str] | None) -> bytes:
+    if not note:
+        return pdf
+    try:
+        return label_paper_service.add_note(pdf, note)
+    except Exception:  # noqa: BLE001 - the stamp is paid for: print it without the note rather than lose it
+        log.warning("could not write the note onto a stamp", exc_info=True)
+        return pdf
+
+
+def _for_paper(pdf: bytes, account: InternetmarkeAccount | None, note: list[str] | None = None) -> bytes:
+    """A stamp as the seller set it up, with the packing note. The stored file stays as Deutsche Post sent it."""
+    pdf = _with_note(pdf, note)
     if not account or not account.print_width_mm or not account.print_height_mm:
         return pdf
     try:
@@ -177,7 +215,8 @@ def get_preview(request: Request, page_format_id: int = Query(ge=1),
                 current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """A free sample to try the printer with, set up like a real stamp. It is not postage."""
     account = _require_account(db, current_user.tenant_id)
-    return Response(content=_for_paper(_sample(account, page_format_id), account), media_type="application/pdf",
+    return Response(content=_for_paper(_sample(account, page_format_id), account, SAMPLE_NOTE),
+                    media_type="application/pdf",
                     headers={"Content-Disposition": f'attachment; filename="Vorschau-{page_format_id}.pdf"'})
 
 
@@ -193,7 +232,8 @@ def get_print_preview(request: Request, paper_width_mm: int = Query(ge=40, le=21
         raise HTTPException(status_code=400, detail="Bitte zuerst ein Druckformat wählen.")
     try:
         pdf, applied = label_paper_service.place_pdf(
-            _sample(account, account.page_format_id), (paper_width_mm, paper_height_mm), zoom_percent / 100, turn)
+            _with_note(_sample(account, account.page_format_id), SAMPLE_NOTE),
+            (paper_width_mm, paper_height_mm), zoom_percent / 100, turn)
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     return {"image": base64.b64encode(label_paper_service.render_png(pdf)).decode(),
@@ -251,7 +291,8 @@ def _queue_print(base_url: str, db: Session, purchase: InternetmarkePurchase) ->
     job_id = uuid.uuid4()
     db.add(PrintJob(id=job_id, tenant_id=purchase.tenant_id, print_agent_id=agent.id, order_id=order.id,
                     label_pdf_url=f"{base_url.rstrip('/')}/print-jobs/{job_id}/label",
-                    label_pdf_data=_for_paper(purchase.label_pdf, _account(db, purchase.tenant_id)),
+                    label_pdf_data=_for_paper(purchase.label_pdf, _account(db, purchase.tenant_id),
+                                              _note_for_order(order)),
                     rotation_degrees=0, label_format="4x6", status="pending"))
     order.status = "ready_to_print"
     db.commit()
@@ -756,6 +797,7 @@ def get_label(purchase_id: uuid.UUID, current_user: User = Depends(get_current_u
     purchase = _own_purchase(db, current_user.tenant_id, purchase_id)
     if purchase.label_pdf is None:
         raise HTTPException(status_code=404, detail="Label not found")
-    content = _for_paper(purchase.label_pdf, _account(db, current_user.tenant_id))
+    order = db.get(Order, purchase.order_id) if purchase.order_id else None
+    content = _for_paper(purchase.label_pdf, _account(db, current_user.tenant_id), _note_for_order(order))
     return Response(content=content, media_type="application/pdf", headers={
         "Content-Disposition": 'attachment; filename="internetmarke.pdf"', "Cache-Control": "no-store"})
