@@ -603,7 +603,7 @@ const Internetmarke = (() => {
             <div data-tier class="grid gap-2 p-2 border border-slate-300 rounded items-end" style="grid-template-columns: 6rem 7rem 1fr 1fr 2rem">
                 <label class="text-xs text-slate-600">ab Stück<input type="number" min="1" step="1" data-qty value="${tier.min_quantity}" class="${field}"></label>
                 <span class="text-xs text-slate-600">gilt für<b data-span class="block text-sm text-slate-900 py-1"></b></span>
-                <label class="text-xs text-slate-600">Porto Deutschland<select data-home class="${field}">${options(home, tier.product_code)}</select></label>
+                <label class="text-xs text-slate-600">Porto Deutschland<select data-home class="${field}">${options(home, tier.product_code, tier.product_code ? "" : "– Porto wählen –")}</select></label>
                 <label class="text-xs text-slate-600">Porto Ausland<select data-abroad class="${field}">${options(abroad, tier.intl_product_code, "kein Ausland")}</select></label>
                 <button type="button" data-remove class="text-red-700 pb-1" title="Stufe löschen">✕</button>
             </div>`;
@@ -639,6 +639,9 @@ const Internetmarke = (() => {
         };
         const add = (tier) => { rows.insertAdjacentHTML("beforeend", row(tier)); relabel(); };
         saved.tiers.forEach(add);
+        // No tiers yet: show the first row at once, with nothing chosen, so the stamp list is visible
+        // without hunting for "+ Stufe hinzufügen". Left empty, it saves nothing and the weight rule applies.
+        if (!saved.tiers.length) add({ min_quantity: 1, product_code: null, intl_product_code: null });
         box.querySelector("[data-add]").addEventListener("click", () => {
             const last = rows.querySelector("[data-tier]:last-child");
             add({ min_quantity: last ? Number(last.querySelector("[data-qty]").value || 0) + 1 : 1,
@@ -654,7 +657,10 @@ const Internetmarke = (() => {
             // pieceWeightG: from the product form; undefined in the dialog, which has its own field.
             async save(id = productId, pieceWeightG) {
                 error.textContent = "";
-                const tiers = [...rows.querySelectorAll("[data-tier]")].map((r) => ({
+                const all = [...rows.querySelectorAll("[data-tier]")];
+                const empty = all.filter((r) => !r.querySelector("[data-home]").value);
+                if (empty.length && all.length > 1) { error.textContent = "Porto: bitte für jede Stufe ein Porto Deutschland wählen."; return false; }
+                const tiers = all.filter((r) => r.querySelector("[data-home]").value).map((r) => ({
                     min_quantity: Number(r.querySelector("[data-qty]").value),
                     product_code: Number(r.querySelector("[data-home]").value),
                     intl_product_code: Number(r.querySelector("[data-abroad]").value) || null }))
