@@ -41,6 +41,44 @@ def test_the_note_goes_into_an_empty_spot_and_the_label_keeps_its_size():
     assert size == (102, 62)
 
 
+def _turned_stamp() -> bytes:
+    """Deutsche Post's label for a narrow roll: all its text runs bottom-to-top."""
+    pdf = FPDF(unit="mm", format=(62, 102))
+    pdf.set_auto_page_break(False)
+    pdf.add_page()
+    pdf.set_font("Helvetica", "", 9)
+    with pdf.rotation(90, 31, 51):
+        pdf.text(-16, 28, "Absender, Teststrasse 1, 04720 Doebeln")
+        pdf.rect(32, 23, 18, 18, style="F")
+        for index, line in enumerate(["Max Mustermann", "Musterstr. 12", "10115 Berlin"]):
+            pdf.text(-16, 56 + index * 4.5, line)
+    return bytes(pdf.output())
+
+
+def _angles(data: bytes, wanted: str) -> set:
+    """pdfium's angle of the first character of each place the word is found."""
+    import pypdfium2
+    import pypdfium2.raw
+
+    document = pypdfium2.PdfDocument(data)
+    try:
+        textpage = document[0].get_textpage()
+        content = textpage.get_text_range()
+        return {round(pypdfium2.raw.FPDFText_GetCharAngle(textpage.raw, content.index(word)), 2)
+                for word in (wanted,) if word in content}
+    finally:
+        document.close()
+
+
+def test_the_note_runs_the_same_way_as_the_label_text():
+    noted = label_paper_service.add_note(_turned_stamp(), ["2 Stück", "Regal: A3-14"])
+    assert _angles(noted, "Regal") == _angles(noted, "Max") == {4.71}  # pdfium counts clockwise
+    upright = label_paper_service.add_note(_stamp(), ["2 Stück"])
+    assert _angles(upright, "Stück") == {0.0}
+    words, size = _text_and_size(noted)
+    assert "Regal: A3-14" in words and size == (62, 102)
+
+
 def test_without_room_the_note_goes_under_the_label():
     full = FPDF(unit="mm", format=(60, 30))
     full.add_page()

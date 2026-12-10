@@ -6,9 +6,11 @@ with pypdf, so text and barcodes stay sharp vector content.
 """
 
 import io
+import math
 import threading
 
 import pypdfium2
+import pypdfium2.raw
 from fpdf import FPDF
 from PIL import Image
 from pypdf import PageObject, PdfReader, PdfWriter, Transformation
@@ -221,9 +223,31 @@ def _note_frame_width(lines: list[str], size: float) -> float:
     return max(measure.get_string_width(line) for line in lines) + 2 * NOTE_PADDING_MM * MM_TO_PT
 
 
-def _note_overlay(lines: list[str], size: float, page_w: float, page_h: float,
+def _note_footprint(lines: list[str], size: float, turns: int) -> tuple[float, float]:
+    """(width, height) the framed note takes on the page, turned by quarter turns."""
+    width, height = _note_frame_width(lines, size), _note_frame_height(lines, size)
+    return (height, width) if turns % 2 else (width, height)
+
+
+def _text_turns(pdfium_page) -> int:
+    """How most characters on the page are turned, in quarter turns counterclockwise (0 without text).
+    Deutsche Post's labels run their text sideways, and the note has to read the same way."""
+    textpage = pdfium_page.get_textpage()
+    try:
+        votes = [0, 0, 0, 0]
+        for index in range(textpage.count_chars()):
+            angle = pypdfium2.raw.FPDFText_GetCharAngle(textpage.raw, index)  # radians, clockwise
+            if angle >= 0:
+                votes[(4 - round(angle / (math.pi / 2))) % 4] += 1
+    finally:
+        textpage.close()
+    return max(range(4), key=votes.__getitem__) if any(votes) else 0
+
+
+def _note_overlay(lines: list[str], size: float, turns: int, page_w: float, page_h: float,
                   left: float, top: float) -> bytes:
-    """A page_w x page_h pt page holding the framed lines; (left, top) is the frame's corner, from the top-left."""
+    """A page_w x page_h pt page holding the framed lines, turned; (left, top) is the corner of
+    the space they take, from the top-left."""
     pdf = FPDF(unit="pt", format=(page_w, page_h))
     pdf.set_auto_page_break(False)
     pdf.set_margin(0)
@@ -231,10 +255,15 @@ def _note_overlay(lines: list[str], size: float, page_w: float, page_h: float,
     pdf.set_font("Helvetica", "B", size)
     padding = NOTE_PADDING_MM * MM_TO_PT
     line_h = size * NOTE_LINE_HEIGHT
+    width, height = _note_frame_width(lines, size), _note_frame_height(lines, size)
+    space_w, space_h = _note_footprint(lines, size, turns)
+    center_x, center_y = left + space_w / 2, top + space_h / 2
+    frame_left, frame_top = center_x - width / 2, center_y - height / 2
     pdf.set_line_width(0.6)
-    pdf.rect(left, top, _note_frame_width(lines, size), _note_frame_height(lines, size))
-    for index, line in enumerate(lines):
-        pdf.text(left + padding, top + padding + index * line_h + size * 0.95, line)
+    with pdf.rotation(90 * turns, center_x, center_y):
+        pdf.rect(frame_left, frame_top, width, height)
+        for index, line in enumerate(lines):
+            pdf.text(frame_left + padding, frame_top + padding + index * line_h + size * 0.95, line)
     return bytes(pdf.output())
 
 
@@ -246,8 +275,8 @@ def _printable(line: str) -> str:
 def add_note(pdf: bytes, lines: list[str]) -> bytes:
     """
     Writes a few short lines onto every page, in the empty spot where they can be
-    largest, at least NOTE_GAP_MM away from anything printed, upright like the page's
-    own text. Where no spot is big enough, the note goes just under the printed area
+    largest, at least NOTE_GAP_MM away from anything printed, turned the way the
+    page's own text runs. Where no spot is big enough, the note goes just under the printed area
     (the label then gets a little smaller on the paper).
     """
     lines = [_printable(line) for line in lines if line]
@@ -263,13 +292,14 @@ def add_note(pdf: bytes, lines: list[str]) -> bytes:
             for index in range(len(reader.pages)):
                 page = rendered[index]
                 gray = page.render(scale=RENDER_SCALE, rotation=0, may_draw_forms=False).to_pil().convert("L")
-                pictures.append((gray.point(lambda value: 255 if value < INK_THRESHOLD else 0), page.get_bbox()))
+                pictures.append((gray.point(lambda value: 255 if value < INK_THRESHOLD else 0), page.get_bbox(),
+                                 _text_turns(page)))
         finally:
             rendered.close()
 
     cell_pt = NOTE_GRID_MM * MM_TO_PT
     gap = round(NOTE_GAP_MM / NOTE_GRID_MM)
-    for source, (ink, (page_left, page_bottom, page_right, page_top)) in zip(reader.pages, pictures):
+    for source, (ink, (page_left, page_bottom, page_right, page_top), turns) in zip(reader.pages, pictures):
         box = find_content_box(ink, round(CROP_MARK_BAND_MM * MM_TO_PT * RENDER_SCALE))
         if not box:
             writer.add_page(source)
@@ -285,7 +315,8 @@ def add_note(pdf: bytes, lines: list[str]) -> bytes:
 
         best = None  # (size, bottom row, right column)
         for column, row, width, height in _free_spots(blocked):
-            size = _note_size(lines, width * cell_pt, height * cell_pt)
+            along, across = (height, width) if turns % 2 else (width, height)
+            size = _note_size(lines, along * cell_pt, across * cell_pt)
             # Equal sizes: the spot further down, then further right - away from the sender line.
             if size and (best is None or (size, row + height, column + width) > best):
                 best = (size, row + height, column + width)
@@ -297,19 +328,20 @@ def add_note(pdf: bytes, lines: list[str]) -> bytes:
         if best:
             # In the spot's bottom-right corner: as far as possible from what is printed above and left of it.
             size, bottom_row, right_column = best
-            left = box_left + right_column * cell_pt - _note_frame_width(lines, size)
-            top = box_top + bottom_row * cell_pt - _note_frame_height(lines, size)
+            space_w, space_h = _note_footprint(lines, size, turns)
+            left = box_left + right_column * cell_pt - space_w
+            top = box_top + bottom_row * cell_pt - space_h
         else:
             size = NOTE_MIN_PT * 1.5
             left = box_left
             top = box[3] / RENDER_SCALE + NOTE_GAP_MM * MM_TO_PT
-            overlay_h = max(page_h, top + _note_frame_height(lines, size) + MM_TO_PT)
+            overlay_h = max(page_h, top + _note_footprint(lines, size, turns)[1] + MM_TO_PT)
             if overlay_h > page_h:
                 # Room under the page for the note, so it is drawn and the paper fitting sees it.
                 target.mediabox = RectangleObject((page_left, page_top - overlay_h, page_right, page_top))
                 target.cropbox = target.mediabox
 
-        overlay = PdfReader(io.BytesIO(_note_overlay(lines, size, page_w, overlay_h, left, top))).pages[0]
+        overlay = PdfReader(io.BytesIO(_note_overlay(lines, size, turns, page_w, overlay_h, left, top))).pages[0]
         target.merge_transformed_page(overlay, Transformation().translate(page_left, page_top - overlay_h))
 
     result = io.BytesIO()
