@@ -257,7 +257,7 @@
                 <button type="button" data-filter="shipped" onclick="setFilter('shipped')" class="px-3 py-1.5 rounded-full border transition"></button>
                 <button type="button" data-filter="all" onclick="setFilter('all')" class="px-3 py-1.5 rounded-full border transition"></button>
             </div>
-            <!-- Pick list: every shelf and how many pieces to take from it, for the orders shown below. -->
+            <!-- Pick list: every shelf and how many pieces to take from it, for all orders not shipped yet. -->
             <button type="button" id="pick-list-btn" onclick="openPickList()"
                     class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-4 rounded-lg transition">
                 <span data-i18n="orders.pickListButton">Pickliste (Regal + Menge)</span>
@@ -901,12 +901,9 @@
             loadOrders();
         }
 
-        // The orders the list below shows right now (tab, product and period), without cancelled/refunded ones.
-        function shownOrders() {
-            let orders = searchOrders().filter(o => !isClosed(o));
-            if (currentFilter === "unshipped") orders = orders.filter(isUnshipped);
-            if (currentFilter === "shipped") orders = orders.filter(isShipped);
-            return orders;
+        // Every order not shipped yet, whatever tab, product or period is chosen; cancelled/refunded ones are left out.
+        function pickListOrders() {
+            return allOrders.filter(o => o.status !== "shipped" && !isClosed(o));
         }
 
         // Adds up the pieces per shelf and product, so one walk through the warehouse is enough.
@@ -927,15 +924,10 @@
         }
 
         function openPickList() {
-            const orders = shownOrders();
+            const orders = pickListOrders();
             if (orders.length === 0) { showBanner(t("orders.pickListEmpty"), true); return; }
             const rows = pickListRows(orders);
             const pieces = rows.reduce((sum, r) => sum + r.quantity, 0);
-            const tabs = { all: t("orders.filterAll"), unshipped: "Nicht gedruckt", shipped: "Gedruckt / Versendet" };
-            const period = document.getElementById("sales-period");
-            const product = document.getElementById("sales-product");
-            const selection = [tabs[currentFilter], period.options[period.selectedIndex]?.text,
-                product.value ? product.options[product.selectedIndex]?.text : ""].filter(Boolean).join(" · ");
             const now = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
             const body = rows.map(r => `<tr><td class="shelf">${escapeHtml(r.shelf || t("orders.pickListNoShelf"))}</td>`
                 + `<td class="qty">${r.quantity}</td><td>${escapeHtml(r.title)}</td><td class="box"></td></tr>`).join("");
@@ -956,7 +948,7 @@ button{margin:0 0 12px;padding:8px 16px;font-size:15px;font-weight:bold;cursor:p
 </style></head><body>
 <button onclick="window.print()">${escapeHtml(t("orders.pickListPrint"))}</button>
 <h1>${escapeHtml(t("orders.pickListTitle"))}</h1>
-<p>${escapeHtml(now)} · ${orders.length} ${escapeHtml(t("orders.pickListOrders"))} · ${escapeHtml(selection)}</p>
+<p>${escapeHtml(now)} · ${orders.length} ${escapeHtml(t("orders.pickListOrders"))}</p>
 <table><thead><tr><th>${escapeHtml(t("orders.pickListShelf"))}</th><th>${escapeHtml(t("orders.pickListQty"))}</th>`
                 + `<th>${escapeHtml(t("orders.pickListProduct"))}</th><th></th></tr></thead><tbody>${body}</tbody></table>
 <div class="total">${escapeHtml(t("orders.pickListTotal"))}: ${pieces} ${escapeHtml(t("orders.pickListPieces"))}</div>
