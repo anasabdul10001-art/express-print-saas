@@ -251,10 +251,17 @@
         <div id="ebay-report-alert" class="hidden bg-red-50 border border-red-300 text-red-800 rounded-xl p-4 text-sm"></div>
 
         <!-- Print filter -->
-        <div id="filter-bar" class="flex gap-2 text-sm font-semibold">
-            <button type="button" data-filter="unshipped" onclick="setFilter('unshipped')" class="px-3 py-1.5 rounded-full border transition"></button>
-            <button type="button" data-filter="shipped" onclick="setFilter('shipped')" class="px-3 py-1.5 rounded-full border transition"></button>
-            <button type="button" data-filter="all" onclick="setFilter('all')" class="px-3 py-1.5 rounded-full border transition"></button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div id="filter-bar" class="flex gap-2 text-sm font-semibold">
+                <button type="button" data-filter="unshipped" onclick="setFilter('unshipped')" class="px-3 py-1.5 rounded-full border transition"></button>
+                <button type="button" data-filter="shipped" onclick="setFilter('shipped')" class="px-3 py-1.5 rounded-full border transition"></button>
+                <button type="button" data-filter="all" onclick="setFilter('all')" class="px-3 py-1.5 rounded-full border transition"></button>
+            </div>
+            <!-- Pick list: every shelf and how many pieces to take from it, for the orders shown below. -->
+            <button type="button" id="pick-list-btn" onclick="openPickList()"
+                    class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-4 rounded-lg transition">
+                <span data-i18n="orders.pickListButton">Pickliste (Regal + Menge)</span>
+            </button>
         </div>
 
         <p id="no-match" class="hidden bg-white border border-slate-200 p-6 rounded-xl text-center text-slate-500" data-i18n="orders.noMatch">Keine Bestellungen für diese Auswahl.</p>
@@ -892,6 +899,73 @@
                 showBanner(t("orders.serverErrorRetry"), true);
             }
             loadOrders();
+        }
+
+        // The orders the list below shows right now (tab, product and period), without cancelled/refunded ones.
+        function shownOrders() {
+            let orders = searchOrders().filter(o => !isClosed(o));
+            if (currentFilter === "unshipped") orders = orders.filter(isUnshipped);
+            if (currentFilter === "shipped") orders = orders.filter(isShipped);
+            return orders;
+        }
+
+        // Adds up the pieces per shelf and product, so one walk through the warehouse is enough.
+        function pickListRows(orders) {
+            const rows = new Map();
+            orders.forEach(order => order.items.forEach(item => {
+                const shelf = (item.shelf_location || "").trim();
+                const key = shelf + "\u0000" + itemKey(item) + "\u0000" + item.product_title;
+                const row = rows.get(key) || { shelf, title: item.product_title, quantity: 0, orders: new Set() };
+                row.quantity += item.quantity;
+                row.orders.add(order.id);
+                rows.set(key, row);
+            }));
+            // Shelves in natural order (A2 before A10); products without a shelf come last.
+            return [...rows.values()].sort((a, b) => (!a.shelf) - (!b.shelf)
+                || a.shelf.localeCompare(b.shelf, "de", { numeric: true })
+                || a.title.localeCompare(b.title, "de"));
+        }
+
+        function openPickList() {
+            const orders = shownOrders();
+            if (orders.length === 0) { showBanner(t("orders.pickListEmpty"), true); return; }
+            const rows = pickListRows(orders);
+            const pieces = rows.reduce((sum, r) => sum + r.quantity, 0);
+            const tabs = { all: t("orders.filterAll"), unshipped: "Nicht gedruckt", shipped: "Gedruckt / Versendet" };
+            const period = document.getElementById("sales-period");
+            const product = document.getElementById("sales-product");
+            const selection = [tabs[currentFilter], period.options[period.selectedIndex]?.text,
+                product.value ? product.options[product.selectedIndex]?.text : ""].filter(Boolean).join(" · ");
+            const now = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
+            const body = rows.map(r => `<tr><td class="shelf">${escapeHtml(r.shelf || t("orders.pickListNoShelf"))}</td>`
+                + `<td class="qty">${r.quantity}</td><td>${escapeHtml(r.title)}</td><td class="box"></td></tr>`).join("");
+            const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(t("orders.pickListTitle"))} ${escapeHtml(now)}</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;margin:16px;color:#111}
+h1{font-size:20px;margin:0 0 4px} p{margin:0 0 12px;color:#444;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{border-bottom:1px solid #bbb;padding:8px 6px;text-align:left;vertical-align:top}
+th{font-size:12px;text-transform:uppercase;color:#555;border-bottom:2px solid #111}
+td.shelf{font-weight:bold;font-size:18px;white-space:nowrap} td.qty{font-weight:bold;font-size:20px;text-align:center;white-space:nowrap}
+td.box{width:22px} td.box::after{content:"";display:inline-block;width:16px;height:16px;border:2px solid #111}
+.total{margin-top:12px;font-weight:bold;font-size:16px}
+button{margin:0 0 12px;padding:8px 16px;font-size:15px;font-weight:bold;cursor:pointer}
+@media print{button{display:none}body{margin:0}}
+</style></head><body>
+<button onclick="window.print()">${escapeHtml(t("orders.pickListPrint"))}</button>
+<h1>${escapeHtml(t("orders.pickListTitle"))}</h1>
+<p>${escapeHtml(now)} · ${orders.length} ${escapeHtml(t("orders.pickListOrders"))} · ${escapeHtml(selection)}</p>
+<table><thead><tr><th>${escapeHtml(t("orders.pickListShelf"))}</th><th>${escapeHtml(t("orders.pickListQty"))}</th>`
+                + `<th>${escapeHtml(t("orders.pickListProduct"))}</th><th></th></tr></thead><tbody>${body}</tbody></table>
+<div class="total">${escapeHtml(t("orders.pickListTotal"))}: ${pieces} ${escapeHtml(t("orders.pickListPieces"))}</div>
+</body></html>`;
+            const win = window.open("", "_blank");
+            if (!win) { showBanner(t("orders.pickListPopup"), true); return; }
+            win.document.open();
+            win.document.write(html);
+            win.document.close();
         }
 
         function renderOrders(orders) {
