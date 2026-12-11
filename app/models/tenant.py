@@ -43,8 +43,8 @@ class Tenant(Base):
     # Controls how shipping labels get printed for this tenant's orders:
     #   INSTANT           - auto-print the moment an order arrives
     #   DASHBOARD_MANUAL   - order sits in a list; user clicks "Print" per order
-    #   INTEGRATED          - one PDF combining the shipping label + a picking
-    #                          slip (product photo, name, shelf location)
+    #   INTEGRATED          - removed (was: label + packing slip); kept in the
+    #                          DB constraint only so old rows stay valid
     print_mode = Column(String(20), nullable=False, default="DASHBOARD_MANUAL")
 
     # Paper in the seller's label printer; DHL labels are fitted to it (see label_paper_service).

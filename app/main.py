@@ -157,6 +157,8 @@ with engine.begin() as connection:
         connection.execute(text("ALTER TABLE invoices DROP CONSTRAINT invoices_tenant_id_fkey, "
                                 "ADD CONSTRAINT invoices_tenant_id_fkey FOREIGN KEY (tenant_id) "
                                 "REFERENCES tenants(id) ON DELETE RESTRICT"))
+    # The packing slip (print_mode INTEGRATED) was removed: nobody gets one printed any more.
+    connection.execute(text("UPDATE tenants SET print_mode = 'DASHBOARD_MANUAL' WHERE print_mode = 'INTEGRATED'"))
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
