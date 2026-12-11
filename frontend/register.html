@@ -41,8 +41,8 @@
             <div id="success-box" class="hidden bg-emerald-50 text-emerald-700 border border-emerald-200 p-3 rounded-lg mb-4 text-center text-sm"></div>
 
             <div id="closed-box" class="hidden bg-amber-50 text-amber-900 border border-amber-200 p-4 rounded-lg text-center text-sm">
-                Die Registrierung ist derzeit geschlossen.<br>Registration is currently closed.<br>
-                <a href="login.html" class="underline font-semibold">Anmelden</a>
+                <p data-i18n="signup.closedBanner">Neue Konten sind gerade nicht möglich. Trag dich in die Warteliste ein – wir melden uns, sobald es losgeht.</p>
+                <p class="mt-3"><a href="contact.html" id="waitlist-link" class="underline font-semibold" data-i18n="signup.waitlistCta">Auf die Warteliste</a> · <a href="login.html" class="underline" data-i18n="nav.login">Anmelden</a></p>
             </div>
 
             <form id="auth-form" onsubmit="handleAuth(event)" class="space-y-4">
@@ -73,18 +73,22 @@
                 </button>
             </form>
 
-            <p class="text-slate-400 text-xs text-center mt-6" data-i18n="home.noCreditCard">Keine Kreditkarte nötig</p>
+            <p id="no-card-note" class="text-slate-400 text-xs text-center mt-6" data-i18n="home.noCreditCard">Keine Kreditkarte nötig</p>
         </div>
     </main>
 
     <script>
-        const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
+        const API_URL = location.protocol.startsWith("http") ? location.origin : "https://express-print-saas.onrender.com";
 
         (async () => {
             try {
                 const r = await fetch(`${API_URL}/auth/registration-status`);
                 if (r.ok && !(await r.json()).open) {
                     document.getElementById("auth-form").classList.add("hidden");
+                    document.getElementById("no-card-note").classList.add("hidden");
+                    fetch(`${API_URL}/legal/operator`).then(o => o.json()).then(o => {
+                        if (o.email) document.getElementById("waitlist-link").href = `mailto:${o.email}?subject=${encodeURIComponent(t("signup.waitlistSubject"))}`;
+                    }).catch(() => {});
                     document.getElementById("closed-box").classList.remove("hidden");
                 }
             } catch (err) { /* the server refuses a closed sign-up anyway */ }

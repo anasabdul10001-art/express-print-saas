@@ -11,15 +11,11 @@
     <script src="cookie-notice.js"></script>
     <script src="translations.js"></script>
     <script src="i18n.js"></script>
+    <script src="signup-state.js"></script>
     <style>[data-lang-btn].text-brand-deep { color: #A8431F; }</style>
 </head>
 <body class="bg-cream text-ink min-h-screen">
-<div id="signup-closed" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-sm text-center p-2">Die Registrierung ist derzeit geschlossen. NettoDesk richtet sich ausschließlich an Unternehmer. · Sign-up is currently closed.</div>
-<script>
-    fetch((["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com") + "/auth/registration-status")
-        .then(r => r.json()).then(s => { if (!s.open) document.getElementById("signup-closed").classList.remove("hidden"); })
-        .catch(() => {});
-</script>
+<div id="signup-closed" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-sm text-center p-2" data-i18n="signup.closedBanner">Neue Konten sind gerade nicht möglich. Trag dich in die Warteliste ein – wir melden uns, sobald es losgeht.</div>
     <nav class="bg-white border-b border-line px-4 sm:px-6 py-4">
         <div class="max-w-6xl mx-auto flex items-center justify-between">
             <a href="index.html" class="flex items-center gap-2">
@@ -65,7 +61,7 @@
     </main>
 
     <script>
-        const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
+        const API_URL = location.protocol.startsWith("http") ? location.origin : "https://express-print-saas.onrender.com";
 
         function formatPrice(plan) {
             if (plan.price_monthly === null || plan.price_monthly === undefined) {
@@ -75,7 +71,13 @@
             if (amount === 0) {
                 return { amount: t("pricing.free"), suffix: "" };
             }
-            return { amount: `${amount.toFixed(2)} ${plan.currency}`, suffix: t("pricing.perMonth") };
+            let text;
+            try {
+                text = new Intl.NumberFormat(getLang() === "en" ? "en-IE" : "de-DE", { style: "currency", currency: plan.currency || "EUR" }).format(amount);
+            } catch (err) {
+                text = `${amount.toFixed(2)} ${plan.currency}`;
+            }
+            return { amount: text, suffix: t("pricing.perMonth") };
         }
 
         function limitLine(value, label) {
@@ -191,7 +193,10 @@
 
             try {
                 const [response, methods] = await Promise.all([
-                    fetch(`${API_URL}/plans`),
+                    fetchWithRetry(`${API_URL}/plans`, undefined, () => {
+                        loadingState.setAttribute("data-i18n", "home.pricingWaking");
+                        loadingState.textContent = t("home.pricingWaking");
+                    }),
                     fetch(`${API_URL}/billing/methods`).then(r => r.ok ? r.json() : null).catch(() => null),
                 ]);
                 if (methods) payReady = methods;

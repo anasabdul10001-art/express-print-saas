@@ -1,6 +1,6 @@
 // Fills the operator's name and address (kept on the server) into the static legal pages.
 (async function () {
-    const base = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
+    const base = location.protocol.startsWith("http") ? location.origin : "https://express-print-saas.onrender.com";
     try {
         const response = await fetch(`${base}/legal/operator`);
         if (!response.ok) return;
