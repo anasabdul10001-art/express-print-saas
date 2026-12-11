@@ -1,7 +1,7 @@
 // Shows how many days are left of the free trial or of the paid billing period.
 // Fills every element marked with data-days-left; it stays hidden when there is nothing to count.
 (function () {
-    const apiUrl = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
+    const apiUrl = location.protocol.startsWith("http") ? location.origin : "https://express-print-saas.onrender.com";
     let tenant = null;
 
     function message() {

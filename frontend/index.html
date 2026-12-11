@@ -11,17 +11,15 @@
     <script src="cookie-notice.js"></script>
     <script src="translations.js"></script>
     <script src="i18n.js"></script>
+    <script src="signup-state.js"></script>
     <style>
         [data-lang-btn].text-brand-deep { color: #A8431F; }
     </style>
 </head>
 <body class="bg-white text-ink antialiased">
-<div id="signup-closed" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-sm text-center p-2">Die Registrierung ist derzeit geschlossen. NettoDesk richtet sich ausschließlich an Unternehmer. · Sign-up is currently closed.</div>
+<div id="signup-closed" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-sm text-center p-2" data-i18n="signup.closedBanner">Neue Konten sind gerade nicht möglich. Trag dich in die Warteliste ein – wir melden uns, sobald es losgeht.</div>
 <script>
-    const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
-    fetch(API_URL + "/auth/registration-status")
-        .then(r => r.json()).then(s => { if (!s.open) document.getElementById("signup-closed").classList.remove("hidden"); })
-        .catch(() => {});
+    const API_URL = location.protocol.startsWith("http") ? location.origin : "https://express-print-saas.onrender.com";
 </script>
 
     <nav class="bg-cream border-b border-line">
@@ -53,7 +51,7 @@
                     <a href="register.html" class="bg-brand hover:bg-brand-hover text-ink font-bold px-6 py-3 rounded-xl transition shadow-lg shadow-brand/30" data-i18n="home.ctaStart">Kostenlos testen</a>
                     <a href="#features" class="bg-white border border-line hover:border-brand font-semibold px-6 py-3 rounded-xl transition" data-i18n="home.ctaFeatures">Funktionen ansehen</a>
                 </div>
-                <p class="text-slate-500 text-sm mt-4" data-i18n="home.noCreditCard">Zum Start keine Kreditkarte nötig</p>
+                <p class="text-slate-500 text-sm mt-4" data-i18n="home.noCreditCard" data-signup-only>Zum Start keine Kreditkarte nötig</p>
             </div>
 
             <div class="bg-white rounded-3xl border border-line shadow-2xl shadow-brand/10 p-6 sm:p-8 w-full max-w-md mx-auto">
@@ -145,7 +143,7 @@
                 <p class="text-slate-600 mt-3" data-i18n="home.pricingSubtitle">Wähle den Plan, der zu deinem Bestellvolumen passt.</p>
             </div>
             <div id="pricing-loading" class="text-center text-slate-400 py-8" data-i18n="home.pricingLoading">Preise werden geladen...</div>
-            <div id="pricing-error" class="hidden text-center text-red-600 py-8" data-i18n="home.pricingError">Preise konnten nicht geladen werden.</div>
+            <div id="pricing-error" class="hidden text-center text-slate-600 py-8"><span data-i18n="home.pricingError">Preise konnten gerade nicht geladen werden.</span> <a href="pricing.html" class="text-brand-deep font-bold hover:underline" data-i18n="home.pricingRetry">Erneut versuchen</a></div>
             <div id="pricing-grid" class="hidden flex flex-wrap justify-center items-stretch gap-6"></div>
             <p class="text-center mt-8"><a href="pricing.html" class="text-brand-deep font-bold hover:underline" data-i18n="home.seeAllPlans">Alle Pläne & Details ansehen</a></p>
             <p class="text-center text-slate-500 text-xs mt-3" data-i18n="home.pricingNote">Angebot nur für Unternehmer. Alle Preise ohne Umsatzsteuer gemäß § 19 UStG.</p>
@@ -154,7 +152,7 @@
         <section class="bg-ink py-16">
             <div class="max-w-3xl mx-auto px-6 text-center">
                 <h2 class="text-3xl font-extrabold text-white" data-i18n="home.ctaBannerTitle">Bring Klarheit in deinen eBay-Shop.</h2>
-                <p class="text-white/70 mt-3" data-i18n="home.ctaBannerSubtitle">Erstelle dein Konto und teste NettoDesk.</p>
+                <p class="text-white/70 mt-3" data-i18n="home.ctaBannerSubtitle" data-signup-only>Erstelle dein Konto und teste NettoDesk.</p>
                 <a href="register.html" class="inline-block bg-brand hover:bg-brand-hover text-ink font-bold px-7 py-3 rounded-xl transition mt-7" data-i18n="home.ctaBannerButton">Konto erstellen</a>
             </div>
         </section>
@@ -171,17 +169,14 @@
                     <a href="withdrawal.html" class="hover:text-brand-deep" data-i18n="home.footerWithdrawal">Widerrufsrecht</a>
                     <a href="contact.html" class="hover:text-brand-deep" data-i18n="home.footerContact">Kontakt</a>
                     <a href="privacy.html" class="hover:text-brand-deep" data-i18n="home.footerPrivacy">Datenschutz</a>
-                    <a href="avv.html" class="hover:text-brand-deep">Auftragsverarbeitung</a>
+                    <a href="avv.html" class="hover:text-brand-deep" data-i18n="home.footerAvv">Auftragsverarbeitung</a>
                     <a href="impressum.html" class="hover:text-brand-deep" data-i18n="home.footerImpressum">Impressum</a>
                     <a href="cookies.html" class="hover:text-brand-deep" data-i18n="home.footerCookies">Cookie-Hinweis</a>
-                    <a href="careers.html" class="hover:text-brand-deep" data-i18n="home.footerCareers">Karriere</a>
                     <a href="help.html" class="hover:text-brand-deep" data-i18n="home.footerHelp">Hilfe-Center</a>
                     <a href="status.html" class="hover:text-brand-deep" data-i18n="home.footerStatus">Systemstatus</a>
                     <a href="changelog.html" class="hover:text-brand-deep" data-i18n="home.footerChangelog">Änderungsprotokoll</a>
                     <a href="integrations.html" class="hover:text-brand-deep" data-i18n="home.footerIntegrations">Integrationen</a>
-                    <a href="customers.html" class="hover:text-brand-deep" data-i18n="home.footerCustomers">Erfolgsgeschichten</a>
                     <a href="partners.html" class="hover:text-brand-deep" data-i18n="home.footerPartners">Partnerprogramm</a>
-                    <a href="blog.html" class="hover:text-brand-deep" data-i18n="home.footerBlog">Blog</a>
                 </div>
             </div>
             <p class="text-slate-500 text-xs text-center mt-8" data-i18n="home.ebayNote">NettoDesk ist kein Angebot von eBay. eBay ist eine Marke der eBay Inc.</p>
@@ -199,10 +194,18 @@
             return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
         }
 
+        function formatPrice(value, currency) {
+            try {
+                return new Intl.NumberFormat(getLang() === "en" ? "en-IE" : "de-DE", { style: "currency", currency: currency || "EUR" }).format(value);
+            } catch (err) {
+                return `${value.toFixed(2)} ${esc(currency)}`;
+            }
+        }
+
         // Plans, prices and limits come from the admin panel - nothing is hard-coded here.
         function renderPricingCard(plan) {
             const price = plan.price_monthly === null || plan.price_monthly === undefined ? null : Number(plan.price_monthly);
-            const amount = price === null ? t("pricing.contact") : price === 0 ? t("pricing.free") : `${price.toFixed(2)} ${esc(plan.currency)}`;
+            const amount = price === null ? t("pricing.contact") : price === 0 ? t("pricing.free") : formatPrice(price, plan.currency);
             const limit = (value, label) => `${value === null || value === undefined ? t("pricing.unlimited") : esc(value)} ${label}`;
             const lines = [limit(plan.order_limit, t("pricing.limitOrders")), ...(plan.features || []).map(esc)];
             const highlight = plan.is_recommended;
@@ -230,7 +233,10 @@
         async function loadPricingTeaser() {
             const loadingState = document.getElementById("pricing-loading");
             try {
-                const response = await fetch(`${API_URL}/plans`);
+                const response = await fetchWithRetry(`${API_URL}/plans`, undefined, () => {
+                    loadingState.setAttribute("data-i18n", "home.pricingWaking");
+                    loadingState.textContent = t("home.pricingWaking");
+                });
                 if (!response.ok) throw new Error("request failed");
                 const plans = await response.json();
                 loadingState.classList.add("hidden");
