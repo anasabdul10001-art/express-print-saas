@@ -6,7 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
 
-PrintMode = Literal["INSTANT", "DASHBOARD_MANUAL", "INTEGRATED"]
+# INTEGRATED (label + packing slip) was removed; startup turns old rows back to DASHBOARD_MANUAL.
+PrintMode = Literal["INSTANT", "DASHBOARD_MANUAL"]
 
 
 class PrintModeUpdate(BaseModel):

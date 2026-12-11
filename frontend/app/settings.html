@@ -263,24 +263,6 @@
             </button>
         </div>
 
-        <!-- Packing slip: printed after each label or stamp (print_mode INTEGRATED) -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
-            <h3 class="text-lg font-bold" data-i18n="settings.packingSlipTitle">Packzettel</h3>
-            <label class="flex items-start gap-3 p-3 rounded border border-slate-200 hover:border-brand hover:bg-brand-soft/30 cursor-pointer transition">
-                <input type="checkbox" id="packing-slip" class="mt-1">
-                <span>
-                    <span class="font-semibold" data-i18n="settings.packingSlipLabel">Packzettel mitdrucken</span>
-                    <span class="block text-slate-500 text-sm" data-i18n="settings.packingSlipDesc">Nach jedem Versandetikett oder jeder Briefmarke wird ein Packzettel im Format 4×6 gedruckt: Produktfoto, Name, Menge und Lagerplatz.</span>
-                    <span class="block text-slate-500 text-xs mt-1" data-i18n="settings.packingSlipHint">Ob manuell oder automatisch gedruckt wird, stellst du weiter unten bei der Portokasse ein.</span>
-                </span>
-            </label>
-
-            <div id="mode-error" class="hidden bg-red-50 text-red-700 border border-red-200 p-2 rounded-lg text-sm"></div>
-            <button onclick="savePackingSlip()"
-                    class="bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition">
-                <span data-i18n="settings.savePackingSlip">Speichern</span>
-            </button>
-        </div>
 
         <!-- Default package size, used as a fallback for shipping labels -->
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
@@ -524,8 +506,6 @@
                 document.getElementById("field-default-length").value = data.default_package_length_cm ?? "";
                 document.getElementById("field-default-width").value = data.default_package_width_cm ?? "";
                 document.getElementById("field-default-height").value = data.default_package_height_cm ?? "";
-
-                document.getElementById("packing-slip").checked = data.print_mode === "INTEGRATED";
 
                 document.getElementById("subscription-plan-name").innerText = data.plan_name || t("settings.subscriptionNoPlan");
 
@@ -865,35 +845,6 @@
             }
         }
 
-        async function savePackingSlip() {
-            const errorBox = document.getElementById("mode-error");
-            errorBox.classList.add("hidden");
-            // "Manual" and "combined" were the only working modes; the checkbox picks between them.
-            const mode = document.getElementById("packing-slip").checked ? "INTEGRATED" : "DASHBOARD_MANUAL";
-
-            try {
-                const response = await fetch(`${API_URL}/tenants/me/print-mode`, {
-                    method: "PATCH",
-                    headers: authHeaders(true),
-                    body: JSON.stringify({ print_mode: mode }),
-                });
-
-                if (response.status === 401) { logout(); return; }
-
-                const data = await response.json();
-
-                if (!response.ok) {
-                    errorBox.innerText = data.detail || t("settings.saveFailed");
-                    errorBox.classList.remove("hidden");
-                    return;
-                }
-
-                showBanner(t("settings.packingSlipSaved"), false);
-            } catch (err) {
-                errorBox.innerText = t("settings.serverErrorRetry");
-                errorBox.classList.remove("hidden");
-            }
-        }
 
         let dhlStatus = undefined;
 
