@@ -15,7 +15,7 @@ from app.models.product import Product
 from app.models.stock_movement import StockMovement
 from app.models.user import User
 from app.services import ebay_quantity_push, order_money
-from app.schemas.order import OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate
+from app.schemas.order import OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, PackedUpdate, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate
 router = APIRouter(prefix="/orders", tags=["orders"])
 def _is_manual(order: Order) -> bool:
     """Typed in by the seller, not imported. The account links alone are not enough: they are
@@ -107,6 +107,7 @@ def _serialize_order(order: Order) -> OrderOut:
         recipient_address=recipient_address,
         tracking_number=order.tracking_number,
         ebay_report_error=order.ebay_report_error if order.status != "shipped" else None,
+        packed_at=order.packed_at,
     )
 @router.get("", response_model=list[OrderOut])
 def list_orders(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -290,6 +291,24 @@ def create_order(
     out = _serialize_order(order)
     out.ebay_quantity_results = sent
     return out
+
+
+@router.patch("/packed")
+def set_packed(payload: PackedUpdate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Marks orders as packed (or not packed again). Only the seller's own orders are touched."""
+    orders = (db.query(Order)
+              .filter(Order.tenant_id == current_user.tenant_id, Order.id.in_(payload.order_ids))
+              .all())
+    if not orders:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    now = datetime.now(timezone.utc)
+    for order in orders:
+        if payload.packed:
+            order.packed_at = order.packed_at or now  # packing twice keeps the first time
+        else:
+            order.packed_at = None
+    db.commit()
+    return {"updated": len(orders), "packed": payload.packed}
 
 
 @router.patch("/{order_id}/refund", response_model=OrderOut)

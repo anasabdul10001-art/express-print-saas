@@ -38,6 +38,11 @@ with engine.begin() as connection:
     for column in ("postage_code INTEGER", "postage_price_cents INTEGER", "postage_reason VARCHAR(255)"):
         connection.execute(text(f"ALTER TABLE orders ADD COLUMN IF NOT EXISTS {column}"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_report_error VARCHAR(500)"))
+    # Only when the column is new: everything shipped before the "Verpackt" button existed left long ago.
+    if not connection.execute(text("SELECT 1 FROM information_schema.columns "
+                                   "WHERE table_name = 'orders' AND column_name = 'packed_at'")).first():
+        connection.execute(text("ALTER TABLE orders ADD COLUMN packed_at TIMESTAMPTZ"))
+        connection.execute(text("UPDATE orders SET packed_at = now() WHERE status = 'shipped'"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS amazon_account_id UUID REFERENCES amazon_accounts(id) ON DELETE SET NULL"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS shopify_account_id UUID REFERENCES shopify_accounts(id) ON DELETE SET NULL"))
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS supplier_shipping_cost DECIMAL(10,2)"))

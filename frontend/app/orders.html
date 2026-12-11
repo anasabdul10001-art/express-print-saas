@@ -257,10 +257,11 @@
                 <button type="button" data-filter="shipped" onclick="setFilter('shipped')" class="px-3 py-1.5 rounded-full border transition"></button>
                 <button type="button" data-filter="all" onclick="setFilter('all')" class="px-3 py-1.5 rounded-full border transition"></button>
             </div>
-            <!-- Pick list: every shelf and how many pieces to take from it, for all orders not shipped yet. -->
+            <!-- Pick list: every shelf and how many pieces to take from it, for all orders not packed yet. -->
             <button type="button" id="pick-list-btn" onclick="openPickList()"
                     class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-4 rounded-lg transition">
                 <span data-i18n="orders.pickListButton">Pickliste (Regal + Menge)</span>
+                <span id="pick-list-count"></span>
             </button>
         </div>
 
@@ -901,9 +902,27 @@
             loadOrders();
         }
 
-        // Every order not shipped yet, whatever tab, product or period is chosen; cancelled/refunded ones are left out.
+        // Every order not packed yet, whatever tab, product or period is chosen; cancelled/refunded ones are left out.
+        // (Printing tells eBay "shipped" at once, so the status cannot say what is still on the shelves.)
         function pickListOrders() {
-            return allOrders.filter(o => o.status !== "shipped" && !isClosed(o));
+            return allOrders.filter(o => !o.packed_at && !isClosed(o));
+        }
+
+        async function markPacked(orderIds, packed = true) {
+            try {
+                const response = await fetch(`${API_URL}/orders/packed`, {
+                    method: "PATCH", headers: authHeaders(true),
+                    body: JSON.stringify({ order_ids: orderIds, packed }),
+                });
+                if (response.status === 401) { logout(); return false; }
+                const data = await response.json();
+                if (!response.ok) { showBanner(apiError(data, t("orders.packedFailed")), true); return false; }
+                await loadOrders();
+                return true;
+            } catch (err) {
+                showBanner(t("orders.serverErrorReload"), true);
+                return false;
+            }
         }
 
         // Adds up the pieces per shelf and product, so one walk through the warehouse is enough.
@@ -931,6 +950,11 @@
             const now = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
             const body = rows.map(r => `<tr><td class="shelf">${escapeHtml(r.shelf || t("orders.pickListNoShelf"))}</td>`
                 + `<td class="qty">${r.quantity}</td><td>${escapeHtml(r.title)}</td><td class="box"></td></tr>`).join("");
+            // The same pieces again, order by order, to share them out into the parcels.
+            const split = orders.map(o => `<div class="order"><b>${escapeHtml(o.external_order_ref || t("orders.noReference"))}</b>`
+                + `${o.recipient_address?.name ? " · " + escapeHtml(o.recipient_address.name) : ""}<ul>`
+                + o.items.map(i => `<li><b>${i.quantity}×</b> ${escapeHtml(i.shelf_location ? t("orders.pickListShelf") + " " + i.shelf_location : t("orders.pickListNoShelf"))} – ${escapeHtml(i.product_title)}</li>`).join("")
+                + `</ul></div>`).join("");
             const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(t("orders.pickListTitle"))} ${escapeHtml(now)}</title>
@@ -944,14 +968,37 @@ td.shelf{font-weight:bold;font-size:18px;white-space:nowrap} td.qty{font-weight:
 td.box{width:22px} td.box::after{content:"";display:inline-block;width:16px;height:16px;border:2px solid #111}
 .total{margin-top:12px;font-weight:bold;font-size:16px}
 button{margin:0 0 12px;padding:8px 16px;font-size:15px;font-weight:bold;cursor:pointer}
-@media print{button{display:none}body{margin:0}}
+h2{font-size:17px;margin:24px 0 8px;border-top:2px solid #111;padding-top:12px}
+.order{padding:6px 0;border-bottom:1px solid #ddd;font-size:14px;break-inside:avoid} .order ul{margin:4px 0 0;padding-left:20px}
+.packed-all{background:#059669;color:#fff;border:0;border-radius:6px} .packed-all:disabled{opacity:.5}
+.packed-msg{margin:0 0 12px;font-weight:bold;color:#065f46}
+@media print{button,.packed-msg{display:none}body{margin:0}}
 </style></head><body>
 <button onclick="window.print()">${escapeHtml(t("orders.pickListPrint"))}</button>
+<button class="packed-all" onclick="markAll()">${escapeHtml(t("orders.pickListMarkAll").replace("{n}", orders.length))}</button>
+<div class="packed-msg"></div>
 <h1>${escapeHtml(t("orders.pickListTitle"))}</h1>
 <p>${escapeHtml(now)} · ${orders.length} ${escapeHtml(t("orders.pickListOrders"))}</p>
 <table><thead><tr><th>${escapeHtml(t("orders.pickListShelf"))}</th><th>${escapeHtml(t("orders.pickListQty"))}</th>`
                 + `<th>${escapeHtml(t("orders.pickListProduct"))}</th><th></th></tr></thead><tbody>${body}</tbody></table>
 <div class="total">${escapeHtml(t("orders.pickListTotal"))}: ${pieces} ${escapeHtml(t("orders.pickListPieces"))}</div>
+<h2>${escapeHtml(t("orders.pickListSplit"))}</h2>
+${split}
+<button class="packed-all" onclick="markAll()">${escapeHtml(t("orders.pickListMarkAll").replace("{n}", orders.length))}</button>
+<div class="packed-msg"></div>
+<script>
+var ids = ${JSON.stringify(orders.map(o => o.id))};
+function say(text) { document.querySelectorAll(".packed-msg").forEach(function (m) { m.textContent = text; }); }
+function lock(on) { document.querySelectorAll(".packed-all").forEach(function (b) { b.disabled = on; }); }
+async function markAll() {
+    if (!window.opener || window.opener.closed || !window.opener.markPacked) { say(${JSON.stringify(t("orders.pickListNoOpener"))}); return; }
+    if (!confirm(${JSON.stringify(t("orders.pickListMarkAllConfirm").replace("{n}", orders.length))})) return;
+    lock(true);
+    var ok = await window.opener.markPacked(ids, true);
+    say(ok ? ${JSON.stringify(t("orders.pickListMarkedAll"))} : ${JSON.stringify(t("orders.packedFailed"))});
+    if (!ok) lock(false);
+}
+<\/script>
 </body></html>`;
             const win = window.open("", "_blank");
             if (!win) { showBanner(t("orders.pickListPopup"), true); return; }
@@ -962,6 +1009,8 @@ button{margin:0 0 12px;padding:8px 16px;font-size:15px;font-weight:bold;cursor:p
 
         function renderOrders(orders) {
             allOrders = orders;
+            const toPack = pickListOrders().length;
+            document.getElementById("pick-list-count").textContent = toPack ? ` · ${toPack} ${t("orders.toPack")}` : "";
             renderEbayReportAlert();
             renderProductOptions();
             orders = searchOrders();
