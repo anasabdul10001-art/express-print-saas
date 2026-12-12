@@ -219,3 +219,42 @@ def test_an_address_the_label_font_cannot_print_exactly_is_refused():
         except ValueError:
             continue
         raise AssertionError(f"accepted {line!r}")
+
+
+def test_automatic_mode_uses_a_kept_stamp_and_prints_it_when_the_program_is_back(client, register, monkeypatch):
+    import time
+    from app.database import SessionLocal
+    from app.routers import internetmarke as stamps
+    from app.services import agent_idle_cache
+    from tests.test_internetmarke import CONNECT, _order_of, _tiers
+    from tests.test_print_jobs import _make_agent
+    post = StampPost(monkeypatch)
+    headers, _ = register()
+    assert client.post("/internetmarke/connect", headers=headers, json=CONNECT).status_code == 200
+    client.put("/internetmarke/page-format", headers=headers, json={"page_format_id": 1})
+    agent = _make_agent(client, headers)
+    agent_idle_cache.touch(agent["id"])
+    _own_address_on(client, headers)
+    product = _make_product(client, headers)
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}])
+    assert client.put("/internetmarke/print-mode", headers=headers, json={"mode": "auto"}).status_code == 200
+    first = _order_of(client, headers, [(product, 1)])
+    tenant_id = _sql("SELECT tenant_id FROM orders WHERE id = :id", id=first)[0][0]
+    with SessionLocal() as db:
+        stamps.auto_print_orders(db, tenant_id, [uuid.UUID(first)])
+    assert len(post.checkouts) == 1
+    purchase_id = _sql("SELECT id FROM internetmarke_purchases")[0][0]
+    _refund(first)
+    assert client.post(f"/internetmarke/purchases/{purchase_id}/keep", headers=headers).status_code == 200
+
+    second = _order_of(client, headers, [(product, 1)])
+    _sql("UPDATE orders SET recipient_name = 'Erika Beispiel' WHERE id = :id", id=second)
+    agent_idle_cache._polled[agent["id"]] = time.monotonic() - 600  # laptop off
+    with SessionLocal() as db:
+        stamps.auto_print_orders(db, tenant_id, [uuid.UUID(second)])
+    assert len(post.checkouts) == 1  # the kept stamp, nothing bought
+    assert _sql("SELECT awaiting_print_since IS NOT NULL FROM internetmarke_purchases")[0][0] is True
+    job = client.get(f"/print-agents/{agent['id']}/next-job", headers={"Authorization": f"Bearer {agent['api_key']}"})
+    assert job.status_code == 200, job.text
+    rows = _sql("SELECT id FROM print_jobs WHERE order_id = :id", id=second)
+    assert len(rows) == 1 and "Erika Beispiel" in _job_text(rows[0][0])
