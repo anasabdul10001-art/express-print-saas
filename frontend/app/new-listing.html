@@ -37,15 +37,18 @@
 
     <form id="form" class="bg-white border border-slate-200 rounded-xl p-4 grid gap-3 sm:grid-cols-2 text-sm" onsubmit="return false">
         <label class="block sm:col-span-2">eBay-Konto <select id="account_id" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
+        <label class="block">eBay-Marktplatz <select id="market" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="DE" data-currency="EUR" data-language="de">eBay.de (Deutschland)</option></select></label>
+        <label class="block">Artikelstandort (Land) <select id="country" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
+        <p id="market_note" class="sm:col-span-2 text-slate-500 -mt-1">Preis und Versandkosten in <b class="currency">EUR</b>. Kategorie, Versand und Rahmenbedingungen gelten nur für diesen Marktplatz.</p>
         <label class="block sm:col-span-2">Titel (max. 80 Zeichen) <input id="title" maxlength="80" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block sm:col-span-2">Beschreibung <textarea id="description" rows="6" maxlength="20000" required class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
         <label class="block">Kategorie-Nummer <input id="category_id" inputmode="numeric" required class="mt-1 w-full p-2 border border-slate-300 rounded">
             <select id="category_choice" class="hidden mt-1 w-full p-2 border border-slate-300 rounded text-xs"></select></label>
         <label class="block">Zustand <select id="condition_id" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="1000">Neu</option><option value="1500">Neu: Sonstige</option><option value="3000">Gebraucht</option></select></label>
-        <label class="block">Preis (€) <input id="price" type="number" step="0.01" min="1" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <label class="block">Preis (<span class="currency">EUR</span>) <input id="price" type="number" step="0.01" min="1" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">Menge <input id="quantity" type="number" min="1" value="1" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">Standort (Ort) <input id="location" maxlength="45" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
-        <label class="block">PLZ <input id="postal_code" inputmode="numeric" maxlength="5" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <label class="block">PLZ <input id="postal_code" maxlength="10" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block sm:col-span-2">Bild-Adressen (https, eine pro Zeile, max. 12) <textarea id="picture_urls" rows="3" required class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
         <label class="block sm:col-span-2">Artikelmerkmale (eine pro Zeile, „Name: Wert“) <textarea id="specifics" rows="3" placeholder="Marke: Markenlos" class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
         <div id="policy-fields" class="contents">
@@ -55,8 +58,8 @@
         </div>
         <div id="direct-fields" class="hidden sm:col-span-2 grid gap-3 sm:grid-cols-2">
         <p class="sm:col-span-2 text-slate-600">Für dieses Konto gibt es keine eBay-Rahmenbedingungen. Versand und Rückgabe werden direkt mit dem Angebot gesendet, die Zahlung wickelt eBay ab. Bitte prüfen:</p>
-        <label class="block">Versandart <select id="shipping_service" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="DE_DeutschePostBrief">Deutsche Post Brief</option><option value="DE_DeutschePostWarensendung">Deutsche Post Warensendung</option><option value="DE_DHLPaket">DHL Paket</option><option value="DE_HermesPaket">Hermes Paket</option></select></label>
-        <label class="block">Versandkosten für Käufer (€, 0 = kostenlos) <input id="shipping_cost" type="number" step="0.01" min="0" value="0" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <label class="block">Versandart <select id="shipping_service" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
+        <label class="block">Versandkosten für Käufer (<span class="currency">EUR</span>, 0 = kostenlos) <input id="shipping_cost" type="number" step="0.01" min="0" value="0" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">Versand innerhalb von (Werktage) <select id="dispatch_days" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="0">Am selben Tag</option></select></label>
         <label class="block">Rückgabefrist <select id="return_days" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="30">30 Tage</option><option value="60">60 Tage</option></select></label>
         <label class="block">Rückversandkosten trägt <select id="return_paid_by" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="Seller">Verkäufer</option><option value="Buyer">Käufer</option></select></label>
@@ -104,18 +107,50 @@ async function call(path, options) {
     return data;
 }
 // The seller's usual choices are remembered in this browser and filled in next time.
-const REMEMBERED = ["location", "postal_code", "shipping_service", "shipping_cost", "dispatch_days", "return_days", "return_paid_by", "schedule_time"];
+const REMEMBERED = ["market", "country", "location", "postal_code", "shipping_service", "shipping_cost", "dispatch_days", "return_days", "return_paid_by", "schedule_time"];
 const STORE = "new_listing_defaults";
 let directTerms = false;
+function savedDefaults() {
+    try { return JSON.parse(localStorage.getItem(STORE) || "{}"); }
+    catch (e) { return {}; /* nothing saved or storage blocked */ }
+}
 function restoreDefaults() {
-    try {
-        const saved = JSON.parse(localStorage.getItem(STORE) || "{}");
-        REMEMBERED.forEach(k => { if (saved[k] !== undefined && saved[k] !== "") $(k).value = saved[k]; });
-    } catch (e) { /* nothing saved or storage blocked */ }
+    const saved = savedDefaults();
+    REMEMBERED.forEach(k => { if (saved[k] !== undefined && saved[k] !== "") $(k).value = saved[k]; });
 }
 function rememberDefaults() {
-    try { localStorage.setItem(STORE, JSON.stringify(Object.fromEntries(REMEMBERED.map(k => [k, $(k).value])))); }
+    // a shipping service only belongs to its marketplace: remembered per marketplace
+    const values = { ...savedDefaults(), ...Object.fromEntries(REMEMBERED.map(k => [k, $(k).value])) };
+    values["shipping_service_" + $("market").value] = $("shipping_service").value;
+    try { localStorage.setItem(STORE, JSON.stringify(values)); }
     catch (e) { /* storage blocked */ }
+}
+// ---- Marketplace and item location
+// The countries a seller usually ships from; the names come from the browser in German.
+const COUNTRIES = ["DE", "AT", "CH", "NL", "BE", "LU", "FR", "IT", "ES", "PT", "PL", "CZ", "SK", "HU", "SI", "HR", "RO", "BG",
+    "GR", "DK", "SE", "NO", "FI", "IE", "GB", "US", "CA", "AU", "NZ", "CN", "HK", "TW", "JP", "KR", "SG", "MY", "TH", "VN",
+    "IN", "TR", "AE", "SA", "QA", "KW", "JO", "LB", "EG", "MA", "TN", "IL", "UA", "LT", "LV", "EE", "MX", "BR", "ZA"];
+const regionName = (() => { try { const n = new Intl.DisplayNames(["de"], { type: "region" }); return c => n.of(c); } catch (e) { return c => c; } })();
+$("country").innerHTML = COUNTRIES.map(c => [c, regionName(c)]).sort((a, b) => a[1].localeCompare(b[1], "de"))
+    .map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join("");
+$("country").value = "DE";
+const marketOption = () => $("market").selectedOptions[0];
+const currency = () => marketOption() ? marketOption().dataset.currency : "EUR";
+function showCurrency() { document.querySelectorAll(".currency").forEach(el => el.textContent = currency()); }
+async function loadMarkets() {
+    const markets = await call("/ebay/new-listing/markets");
+    $("market").innerHTML = markets.map(m => `<option value="${esc(m.code)}" data-currency="${esc(m.currency)}" data-language="${esc(m.language)}">${esc(m.name)} – ${esc(m.currency)}</option>`).join("");
+    const saved = savedDefaults().market;
+    $("market").value = markets.some(m => m.code === saved) ? saved : "DE";
+    showCurrency();
+}
+// Without business policies the shipping services come from eBay, for the chosen marketplace.
+async function loadServices() {
+    const list = await call(`/ebay/new-listing/shipping-services?account_id=${encodeURIComponent($("account_id").value)}&market=${encodeURIComponent($("market").value)}`);
+    $("shipping_service").innerHTML = list.map(s => `<option value="${esc(s.code)}">${esc(s.name)}</option>`).join("");
+    const all = savedDefaults(), m = $("market").value;
+    const saved = all["shipping_service_" + m] ?? (m === "DE" ? all.shipping_service : undefined);
+    if (list.some(s => s.code === saved)) $("shipping_service").value = saved;
 }
 function useDirectTerms(on) {
     directTerms = on;
@@ -124,20 +159,31 @@ function useDirectTerms(on) {
     $("direct-fields").classList.toggle("hidden", !on);
 }
 restoreDefaults();
+$("market").onchange = () => {
+    showCurrency();
+    const lang = marketOption().dataset.language;
+    if ([...$("listing_language").options].some(o => o.value === lang)) $("listing_language").value = lang;
+    // category numbers differ from one eBay site to the next
+    if ($("category_id").value.trim()) show("Achtung: Die Kategorie-Nummer gilt nur für einen Marktplatz. Bitte für diesen Marktplatz prüfen oder neu über den Lieferanten-Link vorschlagen lassen.", "warning");
+    $("category_choice").innerHTML = "";
+    $("category_choice").classList.add("hidden");
+    loadPolicies().catch(e => show(e.message, "error"));
+};
 async function loadPolicies() {
     ["shipping", "return", "payment"].forEach(k => $(k + "_policy_id").innerHTML = "");
     useDirectTerms(false);
     let p;
     try {
-        p = await call(`/ebay/new-listing/policies?account_id=${encodeURIComponent($("account_id").value)}`);
+        p = await call(`/ebay/new-listing/policies?account_id=${encodeURIComponent($("account_id").value)}&market=${encodeURIComponent($("market").value)}`);
     } catch (e) {
         // eBay error 20403: the account may not use business policies. Any other error is shown.
         if (!/not eligible for Business Policy|"errorId":\s*20403/i.test(e.message)) throw e;
         useDirectTerms(true);
+        await loadServices();
         return;
     }
     ["shipping", "return", "payment"].forEach(k => $(k + "_policy_id").innerHTML = p[k].map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join(""));
-    if (["shipping", "return", "payment"].every(k => !p[k].length)) useDirectTerms(true);
+    if (["shipping", "return", "payment"].every(k => !p[k].length)) { useDirectTerms(true); await loadServices(); }
     else if (["shipping", "return", "payment"].some(k => !p[k].length)) show("Für dieses Konto fehlen Rahmenbedingungen (Versand, Rückgabe, Zahlung) bei eBay.", "warning");
 }
 // Opened from a product's "Anbieten" button: fill in what NettoDesk already knows.
@@ -159,13 +205,14 @@ async function init() {
         const accounts = (await call("/ebay/accounts")).filter(a => a.status === "CONNECTED");
         $("account_id").innerHTML = accounts.map(a => `<option value="${esc(a.id)}">${esc(a.ebay_user_id || "eBay")}</option>`).join("");
         if (!accounts.length) { show("Kein verbundenes eBay-Konto gefunden.", "warning"); return; }
+        await loadMarkets();
         $("account_id").onchange = () => loadPolicies().catch(e => show(e.message, "error"));
         await loadPolicies();
     } catch (e) { show(e.message, "error"); }
 }
 function draft() {
     const body = {};
-    ["account_id", "title", "description", "category_id", "price", "location", "postal_code", "shipping_policy_id", "return_policy_id", "payment_policy_id", "sku"].forEach(k => body[k] = $(k).value.trim());
+    ["account_id", "market", "country", "title", "description", "category_id", "price", "location", "postal_code", "shipping_policy_id", "return_policy_id", "payment_policy_id", "sku"].forEach(k => body[k] = $(k).value.trim());
     body.draft_id = draftId;
     if (directTerms) {
         ["shipping_policy_id", "return_policy_id", "payment_policy_id"].forEach(k => body[k] = "");
@@ -212,7 +259,7 @@ showWhen();
 const whenText = () => planned().toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) + " Uhr";
 function showResult(data) {
     (data.messages || []).forEach(m => show(m.text, m.severity === "warning" ? "warning" : "error"));
-    (data.fees || []).forEach(f => show(`Gebühr laut eBay: ${f.name} ${f.amount} €`, "warning"));
+    (data.fees || []).forEach(f => show(`Gebühr laut eBay: ${f.name} ${f.amount} ${f.currency || "EUR"}`, "warning"));
 }
 async function run(button, path, extra) {
     $("result").innerHTML = "";
@@ -233,7 +280,7 @@ $("publish").onclick = async () => {
     if (planError()) { $("result").innerHTML = ""; show(planError(), "error"); return; }
     const plannedAt = isPlanned() ? whenText() : "";
     const when = plannedAt ? `geplant für ${plannedAt}` : "SOFORT";
-    if (!confirm(`„${$("title").value}“ für ${$("price").value} € (Menge ${$("quantity").value}) ${when} bei eBay einstellen? Es können eBay-Gebühren entstehen.`)) return;
+    if (!confirm(`„${$("title").value}“ für ${$("price").value} ${currency()} (Menge ${$("quantity").value}) ${when} auf ${marketOption().textContent} einstellen? Es können eBay-Gebühren entstehen.`)) return;
     const data = await run($("publish"), "/ebay/new-listing/publish", { confirm: true, listing_draft_id: savedDraftId });
     if (data && data.ok) {
         show(plannedAt ? `Angebot geplant für ${plannedAt}. eBay-Artikelnummer: ${data.item_id}`
@@ -247,7 +294,7 @@ $("form").addEventListener("input", () => { if ($("publish").disabled) { draftId
 init().then(() => { const id = new URLSearchParams(location.search).get("draft"); if (id) openDraft(id); });
 
 // ---- Drafts ("Entwürfe"): saved in NettoDesk, nothing is sent to eBay
-const DRAFT_FIELDS = ["title", "description", "category_id", "condition_id", "price", "quantity", "location", "postal_code",
+const DRAFT_FIELDS = ["market", "country", "title", "description", "category_id", "condition_id", "price", "quantity", "location", "postal_code",
     "picture_urls", "specifics", "shipping_policy_id", "return_policy_id", "payment_policy_id", "shipping_service",
     "shipping_cost", "dispatch_days", "return_days", "return_paid_by", "sku", "schedule_date", "schedule_time",
     "supplier_url", "listing_language"];
@@ -265,7 +312,13 @@ function draftData() {
     data.categories = [...$("category_choice").options].map(o => ({ value: o.value, text: o.textContent }));
     return data;
 }
-function fillFromDraft(data) {
+async function fillFromDraft(data) {
+    // The marketplace decides which policies and shipping services exist: set it and load those first.
+    if (data.market && [...$("market").options].some(o => o.value === data.market) && data.market !== $("market").value) {
+        $("market").value = data.market;
+        showCurrency();
+        await loadPolicies().catch(e => show(e.message, "error"));
+    }
     DRAFT_FIELDS.forEach(k => {
         if (data[k] === undefined) return;
         const el = $(k);
@@ -301,7 +354,7 @@ async function openDraft(id) {
     if (unsaved && !confirm("Nicht gespeicherte Änderungen gehen verloren. Trotzdem öffnen?")) return;
     try {
         const d = await call(`/ebay/new-listing/drafts/${encodeURIComponent(id)}`);
-        fillFromDraft(d.data);
+        await fillFromDraft(d.data);
         savedDraftId = d.id;
         unsaved = false;
         draftId = crypto.randomUUID();
@@ -366,7 +419,7 @@ $("from_supplier").onclick = async () => {
     button.textContent = "Wird erstellt… (bis zu 1 Minute)";
     try {
         const d = await call("/ebay/new-listing/from-supplier", { method: "POST",
-            body: JSON.stringify({ account_id: $("account_id").value, url, language: $("listing_language").value }) });
+            body: JSON.stringify({ account_id: $("account_id").value, url, language: $("listing_language").value, market: $("market").value }) });
         setField("title", d.title.slice(0, 80));
         setField("description", d.description);
         setField("picture_urls", d.picture_urls.slice(0, 12).join("\n"));

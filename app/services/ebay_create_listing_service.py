@@ -1,5 +1,5 @@
 """
-Creates a new fixed-price listing on eBay.de with the Trading API.
+Creates a new fixed-price listing on one of the eBay sites in ebay_markets with the Trading API.
 
 verify() uses VerifyAddFixedPriceItem: eBay checks the listing and reports errors
 and fees, but nothing is listed. publish() uses AddFixedPriceItem and really lists
@@ -13,6 +13,7 @@ Not handled here: variations, GPSR / WEEE fields, auctions, picture upload (the
 pictures must already be reachable by https).
 """
 
+import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from xml.sax.saxutils import escape
@@ -22,8 +23,9 @@ from sqlalchemy.orm import Session
 
 from app.models.ebay_account import EbayAccount
 from app.services import ebay_oauth_service
-from app.services.ebay_extras_service import API, MARKETPLACE
-from app.services.ebay_listing_service import NS, TRADING_URL, _headers, _text
+from app.services import ebay_markets
+from app.services.ebay_extras_service import API
+from app.services.ebay_listing_service import NS, TRADING_URL, _text
 
 POLICY_KINDS = {
     "shipping": ("fulfillment_policy", "fulfillmentPolicies", "fulfillmentPolicyId"),
@@ -36,16 +38,56 @@ class PublishUncertain(Exception):
     """No usable answer from eBay: the listing may or may not exist."""
 
 
-def business_policies(account: EbayAccount, db: Session) -> dict:
+def _headers(token: str, call: str, market: str) -> dict:
+    return {"X-EBAY-API-IAF-TOKEN": token, "X-EBAY-API-SITEID": ebay_markets.get(market)["site_id"],
+            "X-EBAY-API-COMPATIBILITY-LEVEL": "1193", "X-EBAY-API-CALL-NAME": call, "Content-Type": "text/xml"}
+
+
+def business_policies(account: EbayAccount, db: Session, market: str = "DE") -> dict:
+    """The seller's business policies for that eBay site (each site has its own)."""
     token = ebay_oauth_service.get_valid_access_token(account, db)
     out = {}
     for kind, (path, list_key, id_key) in POLICY_KINDS.items():
         response = httpx.get(f"{API[account.environment]}/sell/account/v1/{path}",
                              headers={"Authorization": f"Bearer {token}"},
-                             params={"marketplace_id": MARKETPLACE}, timeout=20.0)
+                             params={"marketplace_id": ebay_markets.get(market)["marketplace"]}, timeout=20.0)
         if response.status_code != 200:
             raise ValueError(f"eBay-Rahmenbedingungen: HTTP {response.status_code} {response.text[:200]}")
         out[kind] = [{"id": p.get(id_key), "name": p.get("name")} for p in response.json().get(list_key, [])]
+    return out
+
+
+# The shipping services of an eBay site hardly ever change: asked once a day per site.
+_SERVICES_CACHE: dict[tuple[str, str], tuple[float, list[dict]]] = {}
+SERVICES_TTL = 24 * 3600
+
+
+def shipping_services(account: EbayAccount, db: Session, market: str) -> list[dict]:
+    """Shipping services a seller can pick on that eBay site (GeteBayDetails), for
+    listings without business policies. Only reads from eBay."""
+    key = (account.environment, market)
+    cached = _SERVICES_CACHE.get(key)
+    if cached and time.time() - cached[0] < SERVICES_TTL:
+        return cached[1]
+    token = ebay_oauth_service.get_valid_access_token(account, db)
+    body = ('<?xml version="1.0" encoding="utf-8"?><GeteBayDetailsRequest xmlns="urn:ebay:apis:eBLBaseComponents">'
+            "<DetailName>ShippingServiceDetails</DetailName></GeteBayDetailsRequest>")
+    response = httpx.post(TRADING_URL[account.environment], headers=_headers(token, "GeteBayDetails", market),
+                          content=body.encode(), timeout=30.0)
+    if response.status_code != 200:
+        raise ValueError(f"eBay antwortet {response.status_code}: {response.text[:200]}")
+    root = ET.fromstring(response.text)
+    out = []
+    for d in root.findall("e:ShippingServiceDetails", NS):
+        code = _text(d, "e:ShippingService")
+        if (not code or _text(d, "e:ValidForSellingFlow") != "true" or _text(d, "e:InternationalService") == "true"
+                or "pickup" in code.lower() or (_text(d, "e:ShippingCategory") or "").upper() in ("PICKUP", "NONE")):
+            continue
+        out.append({"code": code, "name": _text(d, "e:Description") or code})
+    if not out:
+        raise ValueError("eBay hat für diesen Marktplatz keine Versandarten genannt.")
+    out.sort(key=lambda s: s["name"].lower())
+    _SERVICES_CACHE[key] = (time.time(), out)
     return out
 
 
@@ -78,6 +120,7 @@ def _terms_xml(draft: dict) -> str:
 
 def build_item_xml(call: str, draft: dict) -> str:
     """draft: already validated by the router."""
+    market = ebay_markets.get(draft.get("market") or "DE")
     item = [
         _tag("UUID", draft["draft_id"].replace("-", "").upper()),
         _tag("Title", draft["title"]),
@@ -87,7 +130,9 @@ def build_item_xml(call: str, draft: dict) -> str:
         _tag("StartPrice", f"{draft['price']:.2f}"),
         _tag("Quantity", draft["quantity"]),
         _tag("ConditionID", draft["condition_id"]),
-        "<Country>DE</Country><Currency>EUR</Currency>",
+        _tag("Site", market["site"]),
+        _tag("Country", draft.get("country") or market["country"]),
+        _tag("Currency", market["currency"]),
         _tag("Location", draft["location"]),
         _tag("PostalCode", draft["postal_code"]),
         "<ListingType>FixedPriceItem</ListingType><ListingDuration>GTC</ListingDuration>",
@@ -121,7 +166,9 @@ def parse_response(xml_text: str) -> dict:
         amount = _text(fee, "e:Fee")
         try:
             if amount and float(amount) > 0:
-                fees.append({"name": _text(fee, "e:Name"), "amount": amount})
+                node = fee.find("e:Fee", NS)
+                fees.append({"name": _text(fee, "e:Name"), "amount": amount,
+                             "currency": node.get("currencyID", "") if node is not None else ""})
         except ValueError:
             pass
     return {"ok": ack in ("Success", "Warning"), "item_id": _text(root, "e:ItemID"),
@@ -130,7 +177,7 @@ def parse_response(xml_text: str) -> dict:
 
 def _call(account: EbayAccount, db: Session, call: str, draft: dict) -> dict:
     token = ebay_oauth_service.get_valid_access_token(account, db)
-    response = httpx.post(TRADING_URL[account.environment], headers=_headers(token, call),
+    response = httpx.post(TRADING_URL[account.environment], headers=_headers(token, call, draft.get("market") or "DE"),
                           content=build_item_xml(call, draft).encode(), timeout=45.0)
     if response.status_code != 200:
         raise ValueError(f"eBay antwortet {response.status_code}: {response.text[:200]}")
