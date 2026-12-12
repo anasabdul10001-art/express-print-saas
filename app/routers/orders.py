@@ -94,6 +94,7 @@ def _serialize_order(order: Order) -> OrderOut:
         total_profit=total_profit if profit_known else None,
         ebay_fees=order_money.fees(order),
         shipping_label_cost=order.shipping_label_cost,
+        stamp_cost=order_money.stamp(order) or None,
         ordered_at=order.ordered_at or order.created_at,
         refund_amount=order.refund_amount,
         fully_refunded=order_money.fully_refunded(order),

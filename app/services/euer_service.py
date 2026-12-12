@@ -8,6 +8,8 @@ How this differs from the management overview (routers/accounting.py):
   whose cost has to wait for the sale. The product costs are therefore NOT used.
 - refunds, returned fees and shipping labels count on the day of their own
   transaction (CashEvent), also when the sale was in an earlier period.
+- Deutsche Post stamps bought through NettoDesk count on the day they were bought
+  (paid from the Portokasse then), also a stamp kept for a later order.
 
 Assumptions, shown to the user next to the figures:
 - a sale is received when the buyer pays, taken as the order date. Whether the
@@ -30,6 +32,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.cash_event import CashEvent
 from app.models.expense import Expense
+from app.models.internetmarke import InternetmarkePurchase
 from app.models.order import Order
 from app.models.purchase import Purchase
 from app.services import order_money
@@ -113,7 +116,7 @@ def entries(db: Session, tenant_id, start: date, end: date) -> tuple[list[dict],
             full = order.ebay_payment_status == "FULLY_REFUNDED"
             returned_fees = (order.ebay_fees or ZERO) if full else ZERO
         totals = {"sale_fees": ("sale_fee", order.ebay_fees or ZERO), "refunds": ("refund", order_money.refund(order)),
-                  "fee_credits": ("fee_credit", returned_fees), "labels": ("label", order_money.labels(order))}
+                  "fee_credits": ("fee_credit", returned_fees), "labels": ("label", order_money.ebay_label(order))}
         for kind, (event_kind, total) in totals.items():
             if canceled and kind != "labels":
                 continue  # the sale is not counted, so neither is its money back
@@ -127,6 +130,26 @@ def entries(db: Session, tenant_id, start: date, end: date) -> tuple[list[dict],
                 add(sale_day, kind, rest, reference, None if own_sale_fee else order.id)
         if not canceled and order.return_shipping_cost:
             add(sale_day, "return_shipping", order.return_shipping_cost, reference, order.id)
+
+    # Stamps bought through NettoDesk: paid from the Portokasse on the day of purchase. Topping up the
+    # Portokasse is only moving money, so the stamps are the expense (Portokasse page says the same).
+    stamps_unclear = 0
+    for purchase in (db.query(InternetmarkePurchase.created_at, InternetmarkePurchase.price_cents,
+                              InternetmarkePurchase.status, Order.external_order_ref)
+                     .outerjoin(Order, Order.id == InternetmarkePurchase.order_id)
+                     .filter(InternetmarkePurchase.tenant_id == tenant_id,
+                             InternetmarkePurchase.status.in_(("BOUGHT", "UNKNOWN")),
+                             InternetmarkePurchase.created_at >= lo, InternetmarkePurchase.created_at < hi)):
+        day = _day(purchase.created_at)
+        if purchase.status == "UNKNOWN":
+            if start <= day <= end:
+                stamps_unclear += 1
+            continue
+        reference = purchase.external_order_ref
+        if reference and reference.startswith("deleted:"):
+            reference = "(Käuferdaten gelöscht)"
+        text = f"Briefmarke Deutsche Post ({reference})" if reference else "Briefmarke Deutsche Post (Portokasse)"
+        add(day, "labels", Decimal(purchase.price_cents) / 100, text)
 
     purchases_without_paid_date = 0
     paid_on = func.coalesce(Purchase.paid_date, Purchase.invoice_date)
@@ -165,6 +188,7 @@ def entries(db: Session, tenant_id, start: date, end: date) -> tuple[list[dict],
     rows.sort(key=lambda r: (r["day"], r["kind"], r["text"]))
     return rows, {
         "orders_with_estimated_dates": len(estimated),
+        "stamps_unclear": stamps_unclear,
         "sales_without_fees": sales_without_fees,
         "purchases_without_paid_date": purchases_without_paid_date,
         "large_expenses": large,
@@ -185,6 +209,9 @@ def warnings_for(checks: dict, totals: dict, vat_mode: str) -> list[str]:
         out.append(f"Bei {checks['orders_with_estimated_dates']} Bestellung(en) fehlt für Gebühren, Erstattung, "
                    "Etikett oder Rücksendung das Zahlungsdatum: es zählt das Bestelldatum. "
                    "Ein neuer eBay-Abgleich kann fehlende Daten ergänzen, soweit eBay sie noch liefert.")
+    if checks.get("stamps_unclear"):
+        out.append(f"{checks['stamps_unclear']} Briefmarkenkauf/-käufe ist unklar (Deutsche Post hat nicht geantwortet) "
+                   "und hier nicht gezählt. Bitte in der Portokasse prüfen und unter „Bestellungen“ klären.")
     if checks["sales_without_fees"]:
         out.append(f"Bei {checks['sales_without_fees']} eBay-Verkauf/Verkäufen sind die Gebühren noch unbekannt.")
     if checks["expenses_without_receipt"]:

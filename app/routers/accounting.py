@@ -11,7 +11,9 @@ Definitions (management view, not a tax return):
                  shipping + packaging) * quantity; 0 for a refunded order
                  whose item came back to stock (nothing was lost)
 - expenses     = manually entered costs (electricity, internet, ...) by date
-- shipping_labels = label costs bought through eBay (Finances API)
+- shipping_labels = label costs bought through eBay (Finances API) plus the Deutsche
+                 Post stamps bought through NettoDesk: with their order; a stamp kept
+                 for a later order (or whose order is gone) on the day it was bought
 - net_profit   = revenue - refunds - ebay_fees - goods_cost - return_shipping - shipping_labels - expenses
 Do NOT also enter goods purchases as expenses: they are already counted
 through the product costs.
@@ -30,6 +32,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.core.deps import get_current_user, get_db
 from app.models.expense import Expense
+from app.models.internetmarke import InternetmarkePurchase
 from app.models.order import Order
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -150,6 +153,20 @@ def summary(
             refunded_orders += 1
         add(day, "goods_cost", goods)
         add(day, "ebay_fees", order_money.fees(order))
+
+    # Stamps that belong to no order right now (kept for the next order, or the order is gone): paid all
+    # the same, so they count on the day they were bought. Once given to an order they count with it.
+    for purchase in (
+        db.query(InternetmarkePurchase)
+        .filter(InternetmarkePurchase.tenant_id == current_user.tenant_id,
+                InternetmarkePurchase.status == "BOUGHT", InternetmarkePurchase.order_id.is_(None),
+                InternetmarkePurchase.created_at >= lo, InternetmarkePurchase.created_at < hi)
+        .with_entities(InternetmarkePurchase.created_at, InternetmarkePurchase.price_cents)
+        .all()
+    ):
+        day = purchase.created_at.astimezone(BERLIN).date()
+        if start <= day <= end:
+            add(day, "shipping_labels", Decimal(purchase.price_cents) / 100)
 
     by_category: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for expense in (

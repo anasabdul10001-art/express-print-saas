@@ -295,8 +295,8 @@ def _business_notes(via_nettodesk: int, has_other: bool) -> list[str]:
         "Das Buchungsjournal als CSV mit den Zahlungsbelegen der Aufladungen aufbewahren.",
     ]
     if via_nettodesk:
-        notes.append(f"{via_nettodesk} Briefmarke(n) wurden über NettoDesk gekauft. Sie stehen schon bei den "
-                     "Bestellungen (EÜR: Versandetiketten). Nicht zusätzlich als Ausgabe erfassen.")
+        notes.append(f"{via_nettodesk} Briefmarke(n) wurden über NettoDesk gekauft. Sie sind in Buchhaltung und EÜR "
+                     "schon als „Versandetiketten“ am Kauftag gezählt. Nicht zusätzlich als Ausgabe erfassen.")
     if has_other:
         notes.append("Einige Buchungen hatten eine unbekannte Buchungsart (\"Bitte prüfen\"); sie sind nicht in "
                      "den Portokosten enthalten.")
