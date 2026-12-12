@@ -26,6 +26,15 @@ router = APIRouter(prefix="/ebay/new-listing", tags=["ebay-new-listing"])
 Market = Literal[tuple(ebay_markets.MARKETS)]
 
 
+def _valid_gtin(code: str) -> bool:
+    """EAN-8, UPC-A (12), EAN-13 or GTIN-14 with a correct check digit."""
+    if not code.isdigit() or len(code) not in (8, 12, 13, 14):
+        return False
+    digits = [int(c) for c in code]
+    total = sum(d * (3 if i % 2 == 0 else 1) for i, d in enumerate(reversed(digits[:-1])))
+    return (10 - total % 10) % 10 == digits[-1]
+
+
 class DraftIn(BaseModel):
     account_id: uuid.UUID
     # The eBay site the listing goes on; price and shipping costs are in its currency.
@@ -54,6 +63,9 @@ class DraftIn(BaseModel):
     return_days: Literal[30, 60] = 30
     return_paid_by: Literal["Seller", "Buyer"] = "Seller"
     sku: str = Field("", max_length=50)
+    # "": no EAN sent, "none": the product has none ("Nicht zutreffend"), "code": the EAN below.
+    ean_mode: Literal["", "none", "code"] = ""
+    ean: str = Field("", max_length=20)
     specifics: dict[str, str] = Field(default_factory=dict, max_length=30)
     schedule_at: AwareDatetime | None = None
     confirm: bool = False
@@ -73,6 +85,13 @@ class DraftIn(BaseModel):
     def german_postcode(self):
         if self.country == "DE" and not (self.postal_code.isdigit() and len(self.postal_code) == 5):
             raise ValueError("Eine deutsche PLZ hat 5 Ziffern.")
+        return self
+
+    @model_validator(mode="after")
+    def valid_ean(self):
+        self.ean = self.ean.replace(" ", "")
+        if self.ean_mode == "code" and not _valid_gtin(self.ean):
+            raise ValueError("Die EAN ist ungültig: 8 oder 13 Ziffern mit richtiger Prüfziffer (UPC: 12 Ziffern).")
         return self
 
     @field_validator("picture_urls")

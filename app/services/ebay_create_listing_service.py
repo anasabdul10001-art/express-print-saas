@@ -9,7 +9,7 @@ never retried. Item.UUID makes eBay reject a second submission of the same draft
 Shipping, return and payment terms come from the seller's eBay business policies.
 Sellers eBay does not allow to use those send shipping and returns with the listing
 itself (payment is handled by eBay, so nothing is sent for it).
-Not handled here: variations, GPSR / WEEE fields, auctions, picture upload (the
+Not handled here: variations, GPSR / WEEE fields, UPC / ISBN (only EAN), auctions, picture upload (the
 pictures must already be reachable by https).
 """
 
@@ -141,6 +141,10 @@ def build_item_xml(call: str, draft: dict) -> str:
     ]
     if draft.get("sku"):
         item.append(_tag("SKU", draft["sku"]))
+    # EAN: the code, or the site's own "does not apply" for products without one.
+    ean = draft["ean"] if draft.get("ean_mode") == "code" else market["no_id"] if draft.get("ean_mode") == "none" else ""
+    if ean:
+        item.append(f"<ProductListingDetails>{_tag('EAN', ean)}</ProductListingDetails>")
     if draft.get("specifics"):
         item.append("<ItemSpecifics>" + "".join(
             f"<NameValueList>{_tag('Name', n)}{_tag('Value', v)}</NameValueList>"

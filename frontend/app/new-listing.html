@@ -65,6 +65,10 @@
         <label class="block">Rückversandkosten trägt <select id="return_paid_by" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="Seller">Verkäufer</option><option value="Buyer">Käufer</option></select></label>
         </div>
         <label class="block">Eigene Artikelnummer (SKU, optional) <input id="sku" maxlength="50" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <label class="block">EAN (Barcode) <select id="ean_mode" class="mt-1 w-full p-2 border border-slate-300 rounded">
+            <option value="">Keine Angabe</option><option value="none">Produkt hat keine EAN („Nicht zutreffend“)</option><option value="code">EAN eingeben</option></select>
+            <input id="ean" inputmode="numeric" maxlength="20" placeholder="z. B. 4006381333931" class="hidden mt-1 w-full p-2 border border-slate-300 rounded">
+            <span class="block mt-1 text-xs text-slate-500">Manche Kategorien verlangen eine EAN. Steht keine auf der Verpackung: „Produkt hat keine EAN“.</span></label>
         <fieldset class="sm:col-span-2 border border-slate-200 rounded-lg p-3">
             <legend class="px-1 font-semibold">Wann soll das Angebot starten?</legend>
             <div class="flex flex-wrap gap-2">
@@ -159,6 +163,8 @@ function useDirectTerms(on) {
     $("direct-fields").classList.toggle("hidden", !on);
 }
 restoreDefaults();
+function showEan() { $("ean").classList.toggle("hidden", $("ean_mode").value !== "code"); }
+$("ean_mode").onchange = () => { showEan(); if ($("ean_mode").value === "code") $("ean").focus(); };
 $("market").onchange = () => {
     showCurrency();
     const lang = marketOption().dataset.language;
@@ -222,6 +228,8 @@ function draft() {
         body.return_days = Number($("return_days").value);
         body.return_paid_by = $("return_paid_by").value;
     }
+    body.ean_mode = $("ean_mode").value;
+    body.ean = body.ean_mode === "code" ? $("ean").value.trim() : "";
     rememberDefaults();
     body.quantity = Number($("quantity").value);
     body.condition_id = Number($("condition_id").value);
@@ -294,7 +302,7 @@ $("form").addEventListener("input", () => { if ($("publish").disabled) { draftId
 init().then(() => { const id = new URLSearchParams(location.search).get("draft"); if (id) openDraft(id); });
 
 // ---- Drafts ("Entwürfe"): saved in NettoDesk, nothing is sent to eBay
-const DRAFT_FIELDS = ["market", "country", "title", "description", "category_id", "condition_id", "price", "quantity", "location", "postal_code",
+const DRAFT_FIELDS = ["market", "country", "ean_mode", "ean", "title", "description", "category_id", "condition_id", "price", "quantity", "location", "postal_code",
     "picture_urls", "specifics", "shipping_policy_id", "return_policy_id", "payment_policy_id", "shipping_service",
     "shipping_cost", "dispatch_days", "return_days", "return_paid_by", "sku", "schedule_date", "schedule_time",
     "supplier_url", "listing_language"];
@@ -326,6 +334,7 @@ async function fillFromDraft(data) {
         if (el.tagName === "SELECT" && ![...el.options].some(o => o.value === data[k])) return;
         el.value = data[k];
     });
+    showEan();
     document.querySelector(`input[name="when"][value="${data.when === "plan" ? "plan" : "now"}"]`).checked = true;
     showWhen();
     if (Array.isArray(data.categories) && data.categories.length) {

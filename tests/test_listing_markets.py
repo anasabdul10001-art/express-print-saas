@@ -163,3 +163,36 @@ def test_without_ai_english_frame():
     r = s.basic_listing({"title": "Card reader", "text": ""}, "en")
     assert r["specifics"] == {"Brand": "Unbranded", "MPN": "Does not apply"}
     assert "Features:" in r["description"] and "In the box:" in r["description"]
+
+
+def _ean(ebay):  # noqa: F811
+    item = ET.fromstring(ebay.calls[-1][1].encode()).find("e:Item", NS)
+    return item.findtext("e:ProductListingDetails/e:EAN", namespaces=NS)
+
+
+def test_ean_is_sent(client, register, ebay):  # noqa: F811
+    headers, account_id = _seller(client, register)
+    r = client.post("/ebay/new-listing/verify", headers=headers,
+                    json=_body(account_id, ean_mode="code", ean="4006381 333931"))
+    assert r.status_code == 200 and _ean(ebay) == "4006381333931"
+
+
+@pytest.mark.parametrize("market,text", [("DE", "Nicht zutreffend"), ("US", "Does not apply"), ("FR", "Non applicable")])
+def test_no_ean_uses_the_sites_words(client, register, ebay, market, text):  # noqa: F811
+    headers, account_id = _seller(client, register)
+    client.post("/ebay/new-listing/verify", headers=headers, json=_body(account_id, market=market, ean_mode="none"))
+    assert _ean(ebay) == text
+
+
+def test_without_ean_choice_nothing_is_sent(client, register, ebay):  # noqa: F811
+    headers, account_id = _seller(client, register)
+    client.post("/ebay/new-listing/verify", headers=headers, json=_body(account_id, ean="123"))
+    assert _ean(ebay) is None
+
+
+@pytest.mark.parametrize("ean", ["4006381333932", "12345", "40063813339a1", ""])
+def test_wrong_ean_never_reaches_ebay(client, register, ebay, ean):  # noqa: F811
+    headers, account_id = _seller(client, register)
+    r = client.post("/ebay/new-listing/publish", headers=headers,
+                    json=_body(account_id, confirm=True, ean_mode="code", ean=ean))
+    assert r.status_code == 422 and ebay.calls == []
