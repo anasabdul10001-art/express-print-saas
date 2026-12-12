@@ -5,7 +5,9 @@ Only the common letter formats are considered; the seller can always set own tie
 
 from app.services import internetmarke_products
 
-# Cheapest first wins, so the order here does not matter.
+# Cheapest first wins, so the order here does not matter. A code missing from today's price list is skipped:
+# 41, 1042, 10091 and 11096 end with list 6.00 on 31.12.2026. From 1.1.2027 (list 6.10) Großbrief (21, 1022)
+# goes up to 1000 g and Maxibrief (31, 1032) up to 2000 g, both at most 3 cm thick; abroad stops at 1000 g.
 DOMESTIC = (11, 21, 31, 41)
 DOMESTIC_TRACKED = (1012, 1022, 1032, 1042)  # Einschreiben Einwurf
 ABROAD = (10011, 10051, 10071, 10091)

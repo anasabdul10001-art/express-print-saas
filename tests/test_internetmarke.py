@@ -212,7 +212,8 @@ def test_the_list_is_complete_with_kompaktbrief_first():
     assert len(offered) == 51 and sum(p.international for p in offered) == 14
     assert [(p.code, p.price_cents) for p in offered[:2]] == [(11, 110), (21, 180)]
     assert all(p.max_length_mm and p.max_width_mm and p.max_height_mm for p in offered)
-    assert internetmarke_products.available(date(2027, 1, 1)) == []
+    # from 1.1.2027 list 6.10 takes over (tests/test_internetmarke_ppl610.py)
+    assert {p.code for p in internetmarke_products.available(date(2027, 1, 1))} < {p.code for p in offered}
 
 
 @pytest.mark.parametrize("country,international,expected", [
