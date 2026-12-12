@@ -14,7 +14,7 @@ pictures must already be reachable by https).
 """
 
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from xml.sax.saxutils import escape
 
 import httpx
@@ -152,3 +152,11 @@ def publish(account: EbayAccount, db: Session, draft: dict) -> dict:
 
 def is_future(when: datetime) -> bool:
     return when.astimezone(timezone.utc) > datetime.now(timezone.utc)
+
+
+# eBay lets a listing be scheduled at most three weeks ahead.
+MAX_SCHEDULE_DAYS = 21
+
+
+def is_within_schedule_limit(when: datetime) -> bool:
+    return when.astimezone(timezone.utc) <= datetime.now(timezone.utc) + timedelta(days=MAX_SCHEDULE_DAYS)

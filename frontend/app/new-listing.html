@@ -15,13 +15,32 @@
         <h1 class="text-2xl font-bold">Neues eBay-Angebot</h1>
         <a href="products.html" class="text-sm text-slate-500 hover:text-brand-deep">← Produkte</a>
     </div>
-    <p class="text-sm text-slate-500">„Prüfen“ lässt eBay das Angebot kontrollieren, ohne es einzustellen. Eingestellt wird erst nach „Veröffentlichen“ und deiner Bestätigung. Varianten, GPSR- und WEEE-Angaben werden noch nicht unterstützt.</p>
+    <p class="text-sm text-slate-500">„Als Entwurf speichern“ hebt das Angebot in NettoDesk auf, ohne es bei eBay einzustellen – du machst später weiter. „Prüfen“ lässt eBay das Angebot kontrollieren, ohne es einzustellen. Eingestellt wird erst nach „Jetzt veröffentlichen“ bzw. „Planen“ und deiner Bestätigung. Varianten, GPSR- und WEEE-Angaben werden noch nicht unterstützt.</p>
+
+    <section id="drafts_box" class="hidden bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-sm">
+        <h2 class="font-semibold text-base">Meine Entwürfe <span id="drafts_count" class="text-slate-400 font-normal"></span></h2>
+        <p class="text-slate-500">Gespeicherte Angebote, die noch nicht veröffentlicht oder geplant sind.</p>
+        <ul id="drafts_list" class="divide-y divide-slate-100"></ul>
+    </section>
+
+    <section class="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm">
+        <h2 class="font-semibold text-base">Aus dem Link deines Lieferanten erstellen</h2>
+        <p class="text-slate-500">Link der Produktseite einfügen, bei der du das Produkt gekauft hast (z. B. AliExpress oder Alibaba). NettoDesk übernimmt Titel und Bilder, bereitet die Bilder quadratisch auf weißem Grund auf, lässt die KI Titel, Beschreibung und Artikelmerkmale schreiben und schlägt eine eBay-Kategorie vor. Es wird nichts eingestellt.</p>
+        <div class="grid gap-3 sm:grid-cols-[1fr_auto_auto] items-end">
+            <label class="block">Link der Produktseite <input id="supplier_url" type="url" placeholder="https://de.aliexpress.com/item/…" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Sprache des Angebots <select id="listing_language" class="mt-1 w-full p-2 border border-slate-300 rounded">
+                <option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="it">Italiano</option><option value="es">Español</option><option value="nl">Nederlands</option><option value="pl">Polski</option></select></label>
+            <button type="button" id="from_supplier" class="bg-brand text-ink font-semibold px-4 py-2 rounded">Übernehmen</button>
+        </div>
+        <div id="supplier_result" class="space-y-2"></div>
+    </section>
 
     <form id="form" class="bg-white border border-slate-200 rounded-xl p-4 grid gap-3 sm:grid-cols-2 text-sm" onsubmit="return false">
         <label class="block sm:col-span-2">eBay-Konto <select id="account_id" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
         <label class="block sm:col-span-2">Titel (max. 80 Zeichen) <input id="title" maxlength="80" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block sm:col-span-2">Beschreibung <textarea id="description" rows="6" maxlength="20000" required class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
-        <label class="block">Kategorie-Nummer <input id="category_id" inputmode="numeric" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <label class="block">Kategorie-Nummer <input id="category_id" inputmode="numeric" required class="mt-1 w-full p-2 border border-slate-300 rounded">
+            <select id="category_choice" class="hidden mt-1 w-full p-2 border border-slate-300 rounded text-xs"></select></label>
         <label class="block">Zustand <select id="condition_id" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="1000">Neu</option><option value="1500">Neu: Sonstige</option><option value="3000">Gebraucht</option></select></label>
         <label class="block">Preis (€) <input id="price" type="number" step="0.01" min="1" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">Menge <input id="quantity" type="number" min="1" value="1" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
@@ -43,10 +62,22 @@
         <label class="block">Rückversandkosten trägt <select id="return_paid_by" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="Seller">Verkäufer</option><option value="Buyer">Käufer</option></select></label>
         </div>
         <label class="block">Eigene Artikelnummer (SKU, optional) <input id="sku" maxlength="50" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
-        <label class="block sm:col-span-2">Geplanter Start (optional, deine Ortszeit) <input id="schedule_at" type="datetime-local" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <fieldset class="sm:col-span-2 border border-slate-200 rounded-lg p-3">
+            <legend class="px-1 font-semibold">Wann soll das Angebot starten?</legend>
+            <div class="flex flex-wrap gap-2">
+                <label class="flex items-center gap-2 border border-slate-300 rounded px-3 py-2 cursor-pointer has-[:checked]:border-brand has-[:checked]:bg-orange-50"><input type="radio" name="when" value="now" checked> Sofort veröffentlichen</label>
+                <label class="flex items-center gap-2 border border-slate-300 rounded px-3 py-2 cursor-pointer has-[:checked]:border-brand has-[:checked]:bg-orange-50"><input type="radio" name="when" value="plan"> Planen (Datum und Uhrzeit)</label>
+            </div>
+            <div id="plan-fields" class="hidden mt-3 grid gap-3 sm:grid-cols-2">
+                <label class="block">Datum <input id="schedule_date" type="date" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+                <label class="block">Uhrzeit (deine Ortszeit) <input id="schedule_time" type="time" value="17:00" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+                <p class="sm:col-span-2 text-slate-500">eBay stellt das Angebot zu diesem Zeitpunkt selbst ein. Planbar bis zu 3 Wochen im Voraus.</p>
+            </div>
+        </fieldset>
         <div class="sm:col-span-2 flex flex-wrap gap-2">
+            <button type="button" id="save_draft" class="bg-white border border-slate-300 font-semibold px-4 py-2 rounded">Als Entwurf speichern</button>
             <button type="button" id="verify" class="bg-white border border-slate-300 font-semibold px-4 py-2 rounded">Prüfen (stellt nichts ein)</button>
-            <button type="button" id="publish" class="bg-brand text-ink font-semibold px-4 py-2 rounded">Veröffentlichen…</button>
+            <button type="button" id="publish" class="bg-brand text-ink font-semibold px-4 py-2 rounded">Jetzt veröffentlichen…</button>
         </div>
     </form>
     <div id="result" class="space-y-2 text-sm"></div>
@@ -73,7 +104,7 @@ async function call(path, options) {
     return data;
 }
 // The seller's usual choices are remembered in this browser and filled in next time.
-const REMEMBERED = ["location", "postal_code", "shipping_service", "shipping_cost", "dispatch_days", "return_days", "return_paid_by"];
+const REMEMBERED = ["location", "postal_code", "shipping_service", "shipping_cost", "dispatch_days", "return_days", "return_paid_by", "schedule_time"];
 const STORE = "new_listing_defaults";
 let directTerms = false;
 function restoreDefaults() {
@@ -149,9 +180,36 @@ function draft() {
     body.condition_id = Number($("condition_id").value);
     body.picture_urls = $("picture_urls").value.split("\n").map(s => s.trim()).filter(Boolean);
     body.specifics = Object.fromEntries($("specifics").value.split("\n").filter(l => l.includes(":")).map(l => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]));
-    body.schedule_at = $("schedule_at").value ? new Date($("schedule_at").value).toISOString() : null;
+    body.schedule_at = planned() ? planned().toISOString() : null;
     return body;
 }
+// "Sofort" or "Planen": a planned start is the chosen date and time in the seller's own time zone.
+const MAX_PLAN_DAYS = 21;
+const isPlanned = () => document.querySelector('input[name="when"]:checked').value === "plan";
+function planned() {
+    if (!isPlanned() || !$("schedule_date").value || !$("schedule_time").value) return null;
+    return new Date(`${$("schedule_date").value}T${$("schedule_time").value}`);
+}
+const isoDate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+function planError() {
+    if (!isPlanned()) return "";
+    const when = planned();
+    if (!when || isNaN(when)) return "Bitte Datum und Uhrzeit für den geplanten Start wählen.";
+    if (when <= new Date()) return "Der geplante Zeitpunkt muss in der Zukunft liegen.";
+    if (when - new Date() > MAX_PLAN_DAYS * 86400000) return "eBay erlaubt das Planen höchstens 3 Wochen im Voraus.";
+    return "";
+}
+function showWhen() {
+    $("plan-fields").classList.toggle("hidden", !isPlanned());
+    $("publish").textContent = isPlanned() ? "Planen…" : "Jetzt veröffentlichen…";
+    const today = new Date(), last = new Date(Date.now() + MAX_PLAN_DAYS * 86400000);
+    $("schedule_date").min = isoDate(today);
+    $("schedule_date").max = isoDate(last);
+    if (isPlanned() && !$("schedule_date").value) $("schedule_date").value = isoDate(new Date(Date.now() + 86400000));
+}
+document.querySelectorAll('input[name="when"]').forEach(r => r.addEventListener("change", showWhen));
+showWhen();
+const whenText = () => planned().toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) + " Uhr";
 function showResult(data) {
     (data.messages || []).forEach(m => show(m.text, m.severity === "warning" ? "warning" : "error"));
     (data.fees || []).forEach(f => show(`Gebühr laut eBay: ${f.name} ${f.amount} €`, "warning"));
@@ -167,20 +225,163 @@ async function run(button, path, extra) {
     finally { button.disabled = false; }
 }
 $("verify").onclick = async () => {
+    if (planError()) { $("result").innerHTML = ""; show(planError(), "error"); return; }
     const data = await run($("verify"), "/ebay/new-listing/verify");
     if (data && data.ok) show("eBay hat keine Fehler gemeldet. Es wurde nichts eingestellt.", "ok");
 };
 $("publish").onclick = async () => {
-    const when = $("schedule_at").value ? "zum geplanten Zeitpunkt" : "SOFORT";
+    if (planError()) { $("result").innerHTML = ""; show(planError(), "error"); return; }
+    const plannedAt = isPlanned() ? whenText() : "";
+    const when = plannedAt ? `geplant für ${plannedAt}` : "SOFORT";
     if (!confirm(`„${$("title").value}“ für ${$("price").value} € (Menge ${$("quantity").value}) ${when} bei eBay einstellen? Es können eBay-Gebühren entstehen.`)) return;
-    const data = await run($("publish"), "/ebay/new-listing/publish", { confirm: true });
+    const data = await run($("publish"), "/ebay/new-listing/publish", { confirm: true, listing_draft_id: savedDraftId });
     if (data && data.ok) {
-        show(`Angebot angelegt. eBay-Artikelnummer: ${data.item_id}`, "ok");
+        show(plannedAt ? `Angebot geplant für ${plannedAt}. eBay-Artikelnummer: ${data.item_id}`
+                       : `Angebot ist online. eBay-Artikelnummer: ${data.item_id}`, "ok");
         $("publish").disabled = true;
+        if (savedDraftId) { forgetDraft(); show("Der Entwurf wurde entfernt, weil das Angebot jetzt bei eBay ist.", "ok"); loadDrafts(); }
     }
 };
 $("form").addEventListener("input", () => { if ($("publish").disabled) { draftId = crypto.randomUUID(); $("publish").disabled = false; } });
-init();
+// Opened as ...?draft=<id> (after saving, or from a bookmark): load it once the account and policies are there.
+init().then(() => { const id = new URLSearchParams(location.search).get("draft"); if (id) openDraft(id); });
+
+// ---- Drafts ("Entwürfe"): saved in NettoDesk, nothing is sent to eBay
+const DRAFT_FIELDS = ["title", "description", "category_id", "condition_id", "price", "quantity", "location", "postal_code",
+    "picture_urls", "specifics", "shipping_policy_id", "return_policy_id", "payment_policy_id", "shipping_service",
+    "shipping_cost", "dispatch_days", "return_days", "return_paid_by", "sku", "schedule_date", "schedule_time",
+    "supplier_url", "listing_language"];
+let savedDraftId = null;
+let unsaved = false;
+function forgetDraft() {
+    savedDraftId = null;
+    unsaved = false;
+    history.replaceState(null, "", location.pathname);
+    $("save_draft").textContent = "Als Entwurf speichern";
+}
+function draftData() {
+    const data = Object.fromEntries(DRAFT_FIELDS.map(k => [k, $(k).value]));
+    data.when = isPlanned() ? "plan" : "now";
+    data.categories = [...$("category_choice").options].map(o => ({ value: o.value, text: o.textContent }));
+    return data;
+}
+function fillFromDraft(data) {
+    DRAFT_FIELDS.forEach(k => {
+        if (data[k] === undefined) return;
+        const el = $(k);
+        // a policy saved earlier may no longer exist: keep the choice the page offers then
+        if (el.tagName === "SELECT" && ![...el.options].some(o => o.value === data[k])) return;
+        el.value = data[k];
+    });
+    document.querySelector(`input[name="when"][value="${data.when === "plan" ? "plan" : "now"}"]`).checked = true;
+    showWhen();
+    if (Array.isArray(data.categories) && data.categories.length) {
+        $("category_choice").innerHTML = data.categories.map(c => `<option value="${esc(c.value)}">${esc(c.text)}</option>`).join("");
+        $("category_choice").value = data.category_id;
+        $("category_choice").classList.remove("hidden");
+    }
+}
+function draftDate(iso) {
+    return iso ? new Date(iso).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) : "";
+}
+async function loadDrafts() {
+    try {
+        const drafts = await call("/ebay/new-listing/drafts");
+        $("drafts_box").classList.toggle("hidden", !drafts.length);
+        $("drafts_count").textContent = `(${drafts.length})`;
+        $("drafts_list").innerHTML = drafts.map(d => `<li class="py-2 flex items-center gap-3">
+            ${d.picture_url ? `<img src="${esc(d.picture_url)}" alt="" class="w-12 h-12 object-contain border border-slate-200 rounded bg-white">` : `<div class="w-12 h-12 border border-slate-200 rounded bg-slate-50"></div>`}
+            <div class="flex-1 min-w-0"><div class="font-medium truncate">${esc(d.title || "(ohne Titel)")}</div>
+            <div class="text-xs text-slate-500">Gespeichert: ${esc(draftDate(d.updated_at))}${d.id === savedDraftId ? " · gerade geöffnet" : ""}</div></div>
+            <button type="button" data-open="${esc(d.id)}" class="border border-slate-300 rounded px-3 py-1 font-semibold">Weiter bearbeiten</button>
+            <button type="button" data-delete="${esc(d.id)}" class="text-red-700 px-2 py-1">Löschen</button></li>`).join("");
+    } catch (e) { /* the page still works without the list */ }
+}
+async function openDraft(id) {
+    if (unsaved && !confirm("Nicht gespeicherte Änderungen gehen verloren. Trotzdem öffnen?")) return;
+    try {
+        const d = await call(`/ebay/new-listing/drafts/${encodeURIComponent(id)}`);
+        fillFromDraft(d.data);
+        savedDraftId = d.id;
+        unsaved = false;
+        draftId = crypto.randomUUID();
+        $("publish").disabled = false;
+        $("save_draft").textContent = "Entwurf speichern";
+        history.replaceState(null, "", `${location.pathname}?draft=${encodeURIComponent(d.id)}`);
+        $("result").innerHTML = "";
+        show(`Entwurf geöffnet (gespeichert: ${draftDate(d.updated_at)}).`, "ok");
+        loadDrafts();
+        $("form").scrollIntoView({ behavior: "smooth" });
+    } catch (e) { show(e.message, "error"); }
+}
+$("drafts_list").onclick = async e => {
+    const open = e.target.closest("[data-open]"), del = e.target.closest("[data-delete]");
+    if (open) return openDraft(open.dataset.open);
+    if (del && confirm("Diesen Entwurf löschen? Das kann nicht rückgängig gemacht werden.")) {
+        try {
+            await call(`/ebay/new-listing/drafts/${encodeURIComponent(del.dataset.delete)}`, { method: "DELETE" });
+            if (del.dataset.delete === savedDraftId) forgetDraft();
+            loadDrafts();
+        } catch (err) { show(err.message, "error"); }
+    }
+};
+$("save_draft").onclick = async () => {
+    $("result").innerHTML = "";
+    const button = $("save_draft");
+    button.disabled = true;
+    try {
+        const body = JSON.stringify({ data: draftData() });
+        const d = savedDraftId
+            ? await call(`/ebay/new-listing/drafts/${encodeURIComponent(savedDraftId)}`, { method: "PUT", body })
+            : await call("/ebay/new-listing/drafts", { method: "POST", body });
+        savedDraftId = d.id;
+        unsaved = false;
+        history.replaceState(null, "", `${location.pathname}?draft=${encodeURIComponent(d.id)}`);
+        button.textContent = "Entwurf speichern";
+        show("Entwurf gespeichert. Du findest ihn oben unter „Meine Entwürfe“. Bei eBay wurde nichts eingestellt.", "ok");
+        loadDrafts();
+    } catch (e) { show(e.message, "error"); }
+    finally { button.disabled = false; }
+};
+document.addEventListener("input", e => { if (e.target.closest("#form, #supplier_url, #listing_language")) unsaved = true; });
+window.addEventListener("beforeunload", e => { if (unsaved) { e.preventDefault(); e.returnValue = ""; } });
+loadDrafts();
+// ---- Drafting from the supplier's product page
+$("listing_language").value = ["de", "en", "fr", "it", "es", "nl", "pl"].includes(localStorage.getItem("lang")) ? localStorage.getItem("lang") : "de";
+function supplierNote(text, kind) {
+    const colour = { error: "bg-red-100 text-red-800", ok: "bg-emerald-100 text-emerald-800", warning: "bg-amber-50 text-amber-900" }[kind];
+    $("supplier_result").insertAdjacentHTML("beforeend", `<div class="p-3 rounded ${colour}">${esc(text)}</div>`);
+}
+const setField = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event("input", { bubbles: true })); };
+$("category_choice").onchange = () => setField("category_id", $("category_choice").value);
+$("from_supplier").onclick = async () => {
+    const url = $("supplier_url").value.trim();
+    $("supplier_result").innerHTML = "";
+    if (!/^https?:\/\/\S+$/.test(url)) { supplierNote("Bitte den vollständigen Link der Produktseite einfügen.", "error"); return; }
+    if (!$("account_id").value) { supplierNote("Kein verbundenes eBay-Konto gefunden.", "error"); return; }
+    const filled = ["title", "description", "picture_urls", "specifics"].some(id => $(id).value.trim());
+    if (filled && !confirm("Titel, Beschreibung, Bilder und Artikelmerkmale werden ersetzt. Fortfahren?")) return;
+    const button = $("from_supplier");
+    button.disabled = true;
+    button.textContent = "Wird erstellt… (bis zu 1 Minute)";
+    try {
+        const d = await call("/ebay/new-listing/from-supplier", { method: "POST",
+            body: JSON.stringify({ account_id: $("account_id").value, url, language: $("listing_language").value }) });
+        setField("title", d.title.slice(0, 80));
+        setField("description", d.description);
+        setField("picture_urls", d.picture_urls.slice(0, 12).join("\n"));
+        setField("specifics", Object.entries(d.specifics).map(([k, v]) => `${k}: ${v}`).join("\n"));
+        if (d.categories.length) {
+            $("category_choice").innerHTML = d.categories.map(c => `<option value="${esc(c.id)}">${esc(c.id)} – ${esc(c.name)}</option>`).join("");
+            $("category_choice").classList.remove("hidden");
+            setField("category_id", d.categories[0].id);
+        }
+        const by = d.provider === "ohne KI" ? "Titel vom Lieferanten" : `Text von der KI (${d.provider})`;
+        supplierNote(`Fertig: ${d.picture_urls.length} Bilder, ${by}. Bitte alles lesen und „Prüfen“ drücken – Stellen mit [BITTE PRÜFEN] oder [BITTE ERGÄNZEN] ausfüllen. Preis und Menge trägst du selbst ein.`, "ok");
+        (d.warnings || []).forEach(w => supplierNote(w, "warning"));
+    } catch (e) { supplierNote(e.message, "error"); }
+    finally { button.disabled = false; button.textContent = "Übernehmen"; }
+};
 </script>
 </body>
 </html>

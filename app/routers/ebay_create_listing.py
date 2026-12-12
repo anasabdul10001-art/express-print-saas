@@ -1,5 +1,6 @@
 """New eBay listings: business policies, a dry-run check, and the confirmed publish."""
 
+import json
 import uuid
 from datetime import datetime
 from decimal import Decimal
@@ -12,10 +13,12 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
 from app.models.ebay_account import EbayAccount
+from app.models.listing_draft import ListingDraft
 from app.models.product import Product
 from app.services import stock_listing_service
 from app.models.user import User
 from app.services import ebay_create_listing_service as service
+from app.services import ebay_oauth_service, supplier_listing_service
 
 router = APIRouter(prefix="/ebay/new-listing", tags=["ebay-new-listing"])
 
@@ -47,6 +50,8 @@ class DraftIn(BaseModel):
     specifics: dict[str, str] = Field(default_factory=dict, max_length=30)
     schedule_at: AwareDatetime | None = None
     confirm: bool = False
+    # The saved draft ("Entwurf") this listing came from: deleted once eBay took the listing.
+    listing_draft_id: uuid.UUID | None = None
 
     @model_validator(mode="after")
     def one_kind_of_terms(self):
@@ -83,7 +88,9 @@ def _account(db: Session, tenant_id, account_id) -> EbayAccount:
 def _draft(payload: DraftIn) -> dict:
     if payload.schedule_at and not service.is_future(payload.schedule_at):
         raise HTTPException(status_code=400, detail="Der geplante Zeitpunkt muss in der Zukunft liegen.")
-    draft = payload.model_dump(exclude={"account_id", "confirm"})
+    if payload.schedule_at and not service.is_within_schedule_limit(payload.schedule_at):
+        raise HTTPException(status_code=400, detail="eBay erlaubt das Planen höchstens 3 Wochen im Voraus.")
+    draft = payload.model_dump(exclude={"account_id", "confirm", "listing_draft_id"})
     draft["draft_id"] = str(payload.draft_id)
     draft["specifics"] = {k.strip(): v.strip() for k, v in payload.specifics.items() if k.strip() and v.strip()}
     return draft
@@ -96,6 +103,42 @@ def policies(account_id: uuid.UUID, current_user: User = Depends(get_current_use
         return service.business_policies(account, db)
     except (ValueError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+class SupplierIn(BaseModel):
+    account_id: uuid.UUID
+    url: str = Field(..., min_length=10, max_length=2000)
+    language: Literal["de", "en", "fr", "it", "es", "nl", "pl"] = "de"
+
+
+@router.post("/from-supplier")
+def from_supplier(payload: SupplierIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Drafts title, description, item specifics, pictures and categories from a supplier's page.
+
+    Nothing is listed: the answer only fills the form."""
+    account = _account(db, current_user.tenant_id, payload.account_id)
+    try:
+        source = supplier_listing_service.read_page(payload.url.strip())
+    except supplier_listing_service.SupplierPageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    try:
+        token = ebay_oauth_service.get_valid_access_token(account, db)
+    except (ValueError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail=f"eBay-Anmeldung fehlgeschlagen: {exc}")
+    pictures, for_ai, warnings = supplier_listing_service.prepare_pictures(
+        current_user.tenant_id, source["pictures"], account.environment, token)
+    if not pictures:
+        raise HTTPException(status_code=422, detail="Keines der Bilder konnte übernommen werden. " + " ".join(warnings))
+    try:
+        written = supplier_listing_service.write_listing(source, payload.language, for_ai)
+    except ValueError as exc:
+        written = supplier_listing_service.basic_listing(source)
+        warnings.insert(0, f"{exc} Titel und Bilder wurden übernommen, die Beschreibung bitte selbst ergänzen.")
+    categories = supplier_listing_service.suggest_categories(written.pop("category_query"), payload.language)
+    if not categories:
+        warnings.append("eBay hat keine Kategorie vorgeschlagen: bitte die Kategorie-Nummer selbst eintragen.")
+    return {**written, "picture_urls": pictures, "categories": categories,
+            "supplier_title": source["title"], "warnings": warnings}
 
 
 @router.post("/verify")
@@ -123,6 +166,10 @@ def publish(payload: DraftIn, current_user: User = Depends(get_current_user), db
     except (ValueError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     if result["ok"] and result["item_id"]:
+        if payload.listing_draft_id:
+            db.query(ListingDraft).filter(ListingDraft.id == payload.listing_draft_id,
+                                          ListingDraft.tenant_id == current_user.tenant_id).delete()
+            db.commit()
         sku = draft["sku"] or result["item_id"]
         stock_listing_service.seen_in_shop(db, current_user.tenant_id,
                                            [(sku, draft["picture_urls"][0], payload.price)])
@@ -133,3 +180,81 @@ def publish(payload: DraftIn, current_user: User = Depends(get_current_user), db
                            image_url=draft["picture_urls"][0]))
             db.commit()
     return result
+
+
+# ---------------------------------------------------------------- drafts ("Entwürfe")
+# A draft may be incomplete: only its size is limited. It is checked like any
+# listing when the seller later presses "Prüfen" or publishes it.
+
+MAX_DRAFT_CHARS = 200_000
+
+
+class SavedDraftIn(BaseModel):
+    data: dict
+
+    @field_validator("data")
+    @classmethod
+    def not_too_big(cls, data):
+        if len(json.dumps(data, ensure_ascii=False)) > MAX_DRAFT_CHARS:
+            raise ValueError("Der Entwurf ist zu groß.")
+        return data
+
+
+def _summary(d: ListingDraft) -> dict:
+    return {"id": str(d.id), "title": d.title, "picture_url": d.picture_url,
+            "updated_at": d.updated_at.isoformat() if d.updated_at else None}
+
+
+def _fill(d: ListingDraft, data: dict) -> None:
+    pictures = data.get("picture_urls") or []
+    first = pictures[0] if isinstance(pictures, list) and pictures else (str(pictures).split("\n")[0] if pictures else "")
+    d.title = str(data.get("title") or "")[:300]
+    d.picture_url = first[:500] if str(first).startswith("https://") else ""
+    d.data = json.dumps(data, ensure_ascii=False)
+
+
+def _saved(db: Session, tenant_id, draft_id) -> ListingDraft:
+    d = db.query(ListingDraft).filter(ListingDraft.id == draft_id, ListingDraft.tenant_id == tenant_id).first()
+    if not d:
+        raise HTTPException(status_code=404, detail="Entwurf nicht gefunden.")
+    return d
+
+
+@router.get("/drafts")
+def list_drafts(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    drafts = db.query(ListingDraft).filter(ListingDraft.tenant_id == current_user.tenant_id) \
+        .order_by(ListingDraft.updated_at.desc()).all()
+    return [_summary(d) for d in drafts]
+
+
+@router.post("/drafts")
+def create_draft(payload: SavedDraftIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    d = ListingDraft(tenant_id=current_user.tenant_id)
+    _fill(d, payload.data)
+    db.add(d)
+    db.commit()
+    db.refresh(d)
+    return _summary(d)
+
+
+@router.get("/drafts/{draft_id}")
+def get_draft(draft_id: uuid.UUID, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    d = _saved(db, current_user.tenant_id, draft_id)
+    return {**_summary(d), "data": json.loads(d.data)}
+
+
+@router.put("/drafts/{draft_id}")
+def update_draft(draft_id: uuid.UUID, payload: SavedDraftIn, current_user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    d = _saved(db, current_user.tenant_id, draft_id)
+    _fill(d, payload.data)
+    db.commit()
+    db.refresh(d)
+    return _summary(d)
+
+
+@router.delete("/drafts/{draft_id}")
+def delete_draft(draft_id: uuid.UUID, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.delete(_saved(db, current_user.tenant_id, draft_id))
+    db.commit()
+    return {"deleted": True}
