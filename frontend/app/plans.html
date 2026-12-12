@@ -252,10 +252,32 @@
                 </li>`;
         }
 
+        const isFreePlan = plan => plan.price_monthly !== null && plan.price_monthly !== undefined && Number(plan.price_monthly) === 0;
+
+        async function chooseFreePlan(planId, nextPage) {
+            try {
+                const response = await fetch(`${API_URL}/billing/free-plan`, {
+                    method: "POST",
+                    headers: { "Authorization": `Bearer ${localStorage.getItem("access_token")}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({ plan_id: planId }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { alert(data.detail || t("pricing.subscribeError")); return; }
+                alert(t("pricing.freeDone"));
+                window.location.href = nextPage;
+            } catch (err) {
+                alert(t("pricing.subscribeError"));
+            }
+        }
+
         function planCta(plan, highlight) {
             const ctaClasses = `mt-8 block w-full text-center font-semibold py-2.5 rounded-lg transition ${highlight ? "bg-brand hover:bg-brand-hover text-ink" : "bg-cream border border-line hover:border-brand text-ink"}`;
             if (stripeRunning()) {
                 return `<a href="settings.html" class="${ctaClasses}">${t("settings.subscriptionManage")}</a>`;
+            }
+            if (isFreePlan(plan)) {
+                if (tenant && tenant.plan_id === plan.id) return "";
+                return `<button type="button" onclick='chooseFreePlan(${JSON.stringify(plan.id)}, "plans.html")' class="${ctaClasses}">${t("pricing.freeCta")}</button>`;
             }
             const buttons = [];
             if (payReady.stripe) {

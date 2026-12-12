@@ -127,3 +127,51 @@ def test_automatic_mode_skips_orders_over_the_limit_without_paying(client, regis
 def internetmarke_products_first():
     from app.services import internetmarke_products
     return internetmarke_products.PRODUCTS[0]
+
+
+# ---- the free plan: price 0, no trial, only its monthly limit ----
+
+def _free_plan_id(limit=50):
+    return str(_sql("INSERT INTO plans (id, name, price_monthly, currency, order_limit, features, is_active, "
+                    "is_recommended, display_order) VALUES (gen_random_uuid(), 'Free', 0, 'EUR', :limit, '{}', true, "
+                    "false, 0) RETURNING id", limit=limit).scalar())
+
+
+def test_registering_on_the_free_plan_has_no_trial_and_its_limit(client, register):
+    _free_plan_id(limit=1)
+    headers, _ = register(plan_name="Free")
+    me = client.get("/tenants/me", headers=headers).json()
+    assert me["plan_name"] == "Free" and me["trial_ends_at"] is None and me["order_limit"] == 1
+
+    _make_agent(client, headers)
+    product = _make_product(client, headers)
+    first, second = (_make_order(client, headers, product)["id"] for _ in range(2))
+    assert _upload(client, headers, first).status_code == 201
+    assert _upload(client, headers, second).status_code == 403
+
+
+def test_choosing_the_free_plan_ends_the_trial_and_lets_an_expired_account_back_in(client, register):
+    free_id = _free_plan_id()
+    headers, _ = register()
+    _sql("UPDATE tenants SET trial_ends_at = now() - interval '1 day'")
+    assert client.get("/tenants/me", headers=headers).status_code == 402
+
+    chosen = client.post("/billing/free-plan", headers=headers, json={"plan_id": free_id})
+    assert chosen.status_code == 200 and chosen.json()["plan_name"] == "Free"
+    me = client.get("/tenants/me", headers=headers)
+    assert me.status_code == 200 and me.json()["trial_ends_at"] is None and me.json()["order_limit"] == 50
+
+
+def test_only_a_free_plan_can_be_chosen_without_paying(client, register):
+    headers, _ = register()
+    paid_id = _sql("INSERT INTO plans (id, name, price_monthly, currency, order_limit, features, is_active, "
+                   "is_recommended, display_order) VALUES (gen_random_uuid(), 'Start', 9, 'EUR', 300, '{}', true, "
+                   "false, 1) RETURNING id").scalar()
+    assert client.post("/billing/free-plan", headers=headers, json={"plan_id": str(paid_id)}).status_code == 400
+
+    free_id = _free_plan_id()
+    _sql("UPDATE tenants SET subscription_status = 'active', stripe_subscription_id = 'sub_1'")
+    running = client.post("/billing/free-plan", headers=headers, json={"plan_id": free_id})
+    assert running.status_code == 409  # a running card subscription is cancelled in Stripe first
+    # and a free plan can never be paid for
+    assert client.post("/billing/checkout-session", headers=headers, json={"plan_id": free_id}).status_code in (400, 503)

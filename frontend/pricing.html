@@ -125,6 +125,24 @@
                 </div>`;
         }
 
+        const isFreePlan = plan => plan.price_monthly !== null && plan.price_monthly !== undefined && Number(plan.price_monthly) === 0;
+
+        async function chooseFreePlan(planId, nextPage) {
+            try {
+                const response = await fetch(`${API_URL}/billing/free-plan`, {
+                    method: "POST",
+                    headers: { "Authorization": `Bearer ${localStorage.getItem("access_token")}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({ plan_id: planId }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { alert(data.detail || t("pricing.subscribeError")); return; }
+                alert(t("pricing.freeDone"));
+                window.location.href = nextPage;
+            } catch (err) {
+                alert(t("pricing.subscribeError"));
+            }
+        }
+
         // Logged-in tenants (typically arriving here from a trial-expired
         // redirect) subscribe directly via Stripe instead of registering
         // again; a logged-out visitor gets the normal signup CTA.
@@ -133,7 +151,10 @@
             const isLoggedIn = !!localStorage.getItem("access_token");
 
             if (!isLoggedIn) {
-                return `<a href="register.html?plan=${encodeURIComponent(plan.name)}" class="${ctaClasses}">${t("pricing.cta")}</a>`;
+                return `<a href="register.html?plan=${encodeURIComponent(plan.name)}" class="${ctaClasses}">${isFreePlan(plan) ? t("pricing.freeCta") : t("pricing.cta")}</a>`;
+            }
+            if (isFreePlan(plan)) {
+                return `<button onclick='chooseFreePlan(${JSON.stringify(plan.id)}, "app/dashboard.html")' class="${ctaClasses} w-full">${t("pricing.freeCta")}</button>`;
             }
             const buttons = [];
             if (payReady.stripe) {

@@ -93,6 +93,29 @@ def _plan_and_tenant_for_payment(db: Session, plan_id, current_user: User) -> tu
     return plan, tenant
 
 
+@router.post("/free-plan")
+def choose_free_plan(
+    payload: CheckoutSessionRequest,
+    current_user: User = Depends(get_current_user_ignoring_trial),
+    db: Session = Depends(get_db),
+):
+    """Moves the account to a plan that costs nothing (price 0). No trial clock and no payment: the plan's
+    monthly order limit (plan_limit.py) is what keeps it free. Also the way back in after a trial ended."""
+    plan = db.query(Plan).filter(Plan.id == payload.plan_id, Plan.is_active == True).first()  # noqa: E712
+    if not plan:
+        raise HTTPException(status_code=404, detail="Plan nicht gefunden")
+    if plan.price_monthly is None or plan.price_monthly != 0 or plan.stripe_price_id_monthly:
+        raise HTTPException(status_code=400, detail="Dieser Plan ist nicht kostenlos.")
+    tenant = db.query(Tenant).filter(Tenant.id == current_user.tenant_id).first()
+    if tenant.subscription_status == "active" and tenant.stripe_subscription_id:
+        raise HTTPException(status_code=409, detail="Du hast ein laufendes Abo. Bitte kündige es zuerst unter "
+                                                    "Einstellungen → Abo verwalten.")
+    tenant.plan_id = plan.id
+    tenant.trial_ends_at = None
+    db.commit()
+    return {"plan_name": plan.name}
+
+
 def _require_stripe_configured() -> None:
     if not settings.stripe_secret_key:
         raise HTTPException(status_code=503, detail="Stripe ist nicht konfiguriert.")
