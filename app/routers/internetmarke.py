@@ -3,7 +3,7 @@ import logging
 import time
 import uuid
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -25,7 +25,7 @@ from app.models.user import User
 from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeChoice, InternetmarkeConnect,
                                        InternetmarkePageFormat, InternetmarkePrintMode, InternetmarkePrintSettings,
                                        InternetmarkeSendStampNumber, PostageTiers, PostageWeight, DefaultPostage)
-from app.services import internetmarke_products, internetmarke_service, label_paper_service, postage_auto, stamp_ship_service
+from app.services import internetmarke_products, internetmarke_service, label_paper_service, order_money, postage_auto, stamp_ship_service
 from app.services.dhl_service import _to_alpha3
 from app.services.internetmarke_service import InternetmarkeError, InternetmarkeOutcomeUnknown
 
@@ -277,29 +277,89 @@ def _receiver(order: Order) -> dict:
     return receiver
 
 
-def _queue_print(base_url: str, db: Session, purchase: InternetmarkePurchase) -> str | None:
-    """Sends a bought label to the printer. Without an agent it stays available as a download."""
+# A stamp bought unattended is printed later only while it is fresh; an older one is left for the button.
+CATCH_UP_HOURS = 48
+
+
+def _add_print_job(base_url: str, db: Session, purchase: InternetmarkePurchase, agent: PrintAgent,
+                   order: Order, created_at=None) -> str:
+    """One job for exactly this purchase's own label, tied to the order the purchase was made for."""
+    job_id = uuid.uuid4()
+    job = PrintJob(id=job_id, tenant_id=purchase.tenant_id, print_agent_id=agent.id, order_id=purchase.order_id,
+                   label_pdf_url=f"{base_url.rstrip('/')}/print-jobs/{job_id}/label",
+                   label_pdf_data=_for_paper(purchase.label_pdf, _account(db, purchase.tenant_id),
+                                             _note_for_order(order)),
+                   rotation_degrees=0, label_format="4x6", status="pending")
+    if created_at is not None:
+        job.created_at = created_at  # keeps waiting stamps in the order they were bought
+    db.add(job)
+    purchase.awaiting_print_since = None
+    order.status = "ready_to_print"
+    return str(job_id)
+
+
+def _queue_print(base_url: str, db: Session, purchase: InternetmarkePurchase,
+                 wait_if_offline: bool = False) -> str | None:
+    """Sends a bought label to the printer. Without an agent it stays available as a download.
+    wait_if_offline: nobody is watching (automatic mode), so the label is printed as soon as the
+    print program asks for work again."""
     agent = (db.query(PrintAgent)
              .filter(PrintAgent.tenant_id == purchase.tenant_id, PrintAgent.status != "disabled")
              .order_by(PrintAgent.last_seen_at.desc().nullslast()).first())
     order = db.get(Order, purchase.order_id) if purchase.order_id else None
-    if not agent or not order:
+    if not order:
         return None
-    if not agent_idle_cache.is_online(agent.id):
+    if not agent or not agent_idle_cache.is_online(agent.id):
         # A job for a program that is not running would just wait, and the buyer would think it printed.
+        if wait_if_offline:
+            purchase.awaiting_print_since = datetime.now(timezone.utc)
+            db.commit()
+            agent_idle_cache.forget()  # the program's next "anything to print?" must look at the database
         return None
-    job_id = uuid.uuid4()
-    db.add(PrintJob(id=job_id, tenant_id=purchase.tenant_id, print_agent_id=agent.id, order_id=order.id,
-                    label_pdf_url=f"{base_url.rstrip('/')}/print-jobs/{job_id}/label",
-                    label_pdf_data=_for_paper(purchase.label_pdf, _account(db, purchase.tenant_id),
-                                              _note_for_order(order)),
-                    rotation_degrees=0, label_format="4x6", status="pending"))
-    order.status = "ready_to_print"
+    job_id = _add_print_job(base_url, db, purchase, agent, order)
     db.commit()
-    return str(job_id)
+    return job_id
 
 
-def _fetch_label(base_url: str, db: Session, purchase: InternetmarkePurchase) -> dict:
+def queue_waiting_stamps(db: Session, agent: PrintAgent) -> int:
+    """Called when this seller's print program asks for work: stamps bought unattended while it was not
+    running are sent now, oldest first. Each one only for its own order, and never one whose order was
+    printed, shipped, canceled or refunded in the meantime, or that got a print job since. Never raises."""
+    try:
+        waiting = (db.query(InternetmarkePurchase)
+                   .filter(InternetmarkePurchase.tenant_id == agent.tenant_id,
+                           InternetmarkePurchase.awaiting_print_since.isnot(None))
+                   .order_by(InternetmarkePurchase.created_at.asc()).all())
+        if not waiting:
+            return 0
+        oldest_allowed = datetime.now(timezone.utc) - timedelta(hours=CATCH_UP_HOURS)
+        base_url = settings.public_base_url
+        queued = 0
+        for purchase in waiting:
+            order = db.get(Order, purchase.order_id) if purchase.order_id else None
+            fresh = purchase.awaiting_print_since >= oldest_allowed
+            printable = (purchase.status == "BOUGHT" and purchase.label_pdf is not None and order is not None
+                         and order.tenant_id == purchase.tenant_id
+                         and order.status not in ("printed", "shipped", "canceled")
+                         and not order_money.fully_refunded(order))
+            already_sent = order is not None and db.query(PrintJob.id).filter(
+                PrintJob.order_id == order.id, PrintJob.created_at >= purchase.created_at).first() is not None
+            if fresh and printable and not already_sent:
+                _add_print_job(base_url, db, purchase, agent, order, created_at=purchase.created_at)
+                queued += 1
+            else:
+                purchase.awaiting_print_since = None  # left for the button on the orders page
+        db.commit()
+        if queued:
+            log.info("sent %s waiting stamp(s) to print agent %s", queued, agent.id)
+        return queued
+    except Exception:  # noqa: BLE001 - the program's poll must keep working
+        db.rollback()
+        log.exception("waiting stamps for print agent %s not sent", agent.id)
+        return 0
+
+
+def _fetch_label(base_url: str, db: Session, purchase: InternetmarkePurchase, wait_if_offline: bool = False) -> dict:
     """The stamp is paid at this point, so a failed download must never look like a failed purchase."""
     try:
         purchase.label_pdf = internetmarke_service.download_label(purchase.label_link)
@@ -308,7 +368,7 @@ def _fetch_label(base_url: str, db: Session, purchase: InternetmarkePurchase) ->
         return {**_purchase_out(purchase), "print_job_id": None,
                 "message": f"Die Marke ist bezahlt. {exc} Bitte \"Etikett erneut laden\" - nicht neu kaufen."}
     db.commit()
-    job_id = _queue_print(base_url, db, purchase)
+    job_id = _queue_print(base_url, db, purchase, wait_if_offline)
     return {**_purchase_out(purchase), "print_job_id": job_id,
             "message": "Marke gekauft und an den Drucker gesendet." if job_id
                        else "Marke gekauft. Das Druckprogramm läuft nicht - das PDF wird heruntergeladen. Bitte das Druckprogramm starten."}
@@ -320,7 +380,7 @@ def _check_product_for_order(order: Order, product) -> None:
 
 
 def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, order: Order, product,
-                 terms_accepted_at) -> dict:
+                 terms_accepted_at, unattended: bool = False) -> dict:
     """Pays for one stamp and sends it to the printer. The one place where money is spent."""
     receiver = _receiver(order)
     if db.query(InternetmarkePurchase.id).filter(
@@ -370,7 +430,7 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
     if result.track_id and not order.tracking_number:
         order.tracking_number = result.track_id[:50]
     db.commit()
-    return {**_fetch_label(base_url, db, purchase), "wallet_cents": result.wallet_cents}
+    return {**_fetch_label(base_url, db, purchase, wait_if_offline=unattended), "wallet_cents": result.wallet_cents}
 
 
 def _open_order(db: Session, tenant_id, order_id) -> Order:
@@ -726,7 +786,8 @@ def auto_print_orders(db: Session, tenant_id, order_ids) -> None:
                     # Several products: the stamp is a careful guess, so the seller confirms it with one click.
                     log.info("auto stamp skipped for order %s: several different products", order_id)
                     continue
-                _execute_buy(settings.public_base_url, db, account, order, plan["product"], account.terms_accepted_at)
+                _execute_buy(settings.public_base_url, db, account, order, plan["product"], account.terms_accepted_at,
+                             unattended=True)
             except HTTPException as exc:
                 db.rollback()
                 log.warning("auto stamp for order %s not done: %s", order_id, exc.detail)
