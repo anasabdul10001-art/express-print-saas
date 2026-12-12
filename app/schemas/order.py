@@ -62,6 +62,8 @@ class OrderOut(BaseModel):
     # When the sale happened (eBay creation date, else import time); the list is newest first.
     ordered_at: datetime | None = None
     shipping_label_cost: Decimal | None = None
+    # Deutsche Post stamp bought through NettoDesk (counted in total_profit like the eBay label).
+    stamp_cost: Decimal | None = None
     # Return handling (see models/order.py).
     refund_amount: Decimal | None = None
     item_returned_to_stock: bool = False

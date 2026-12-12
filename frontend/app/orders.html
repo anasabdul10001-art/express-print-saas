@@ -1083,6 +1083,7 @@ async function markAll() {
                                 <div class="text-brand-deep font-bold">${euro(total)}</div>
                                 ${order.ebay_fees !== null && order.ebay_fees !== undefined ? `<div class="text-xs text-slate-500">${t("orders.ebayFees")} −${euro(order.ebay_fees)}</div>` : ""}
                                 ${order.shipping_label_cost ? `<div class="text-xs text-slate-500">Etikett −${euro(order.shipping_label_cost)}</div>` : ""}
+                                ${order.stamp_cost ? `<div class="text-xs text-slate-500">Briefmarke −${euro(order.stamp_cost)}</div>` : ""}
                                 <div class="text-xs ${order.total_profit >= 0 ? "text-emerald-600" : "text-red-600"}">${t("orders.profit")} ${euro(order.total_profit)}</div>
                                 ${order.refund_amount ? `<div class="text-xs font-semibold text-amber-700">Erstattet −${euro(order.refund_amount)}${order.item_returned_to_stock ? " (Ware zurück)" : " (Ware verloren)"}</div>` : ""}
                                 ${order.can_delete ? `<button type="button" onclick='deleteOrder(${JSON.stringify(order.id)}, this)' class="block ml-auto mt-1 text-xs text-red-600 hover:underline">${t("orders.delete")}</button>` : ""}

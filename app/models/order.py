@@ -1,11 +1,12 @@
 import uuid
 
-from sqlalchemy import Column, Date, String, DateTime, Integer, DECIMAL, ForeignKey, CheckConstraint, Boolean, text
+from sqlalchemy import Column, Date, String, DateTime, Integer, DECIMAL, ForeignKey, CheckConstraint, Boolean, select, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import column_property, relationship
 
 from app.database import Base
+from app.models.internetmarke import InternetmarkePurchase
 
 
 class Order(Base):
@@ -104,6 +105,16 @@ class Order(Base):
     ebay_account = relationship("EbayAccount", foreign_keys=[ebay_account_id])
     shopify_account = relationship("ShopifyAccount", foreign_keys=[shopify_account_id])
     amazon_account = relationship("AmazonAccount", foreign_keys=[amazon_account_id])
+
+    # What the Deutsche Post stamp of this order cost (bought through NettoDesk, paid from the seller's
+    # Portokasse), in cents; 0 without one. Read with the order itself, so lists need no extra query.
+    # A stamp kept for a later order no longer belongs to this one (its order_id moved on).
+    stamp_cost_cents = column_property(
+        select(func.coalesce(func.sum(InternetmarkePurchase.price_cents), 0))
+        .where(InternetmarkePurchase.order_id == id, InternetmarkePurchase.status == "BOUGHT")
+        .correlate_except(InternetmarkePurchase)
+        .scalar_subquery()
+    )
 
 
 class OrderItem(Base):
