@@ -134,9 +134,12 @@ def from_supplier(payload: SupplierIn, current_user: User = Depends(get_current_
     except ValueError as exc:
         written = supplier_listing_service.basic_listing(source)
         warnings.insert(0, f"{exc} Titel und Bilder wurden übernommen, die Beschreibung bitte selbst ergänzen.")
-    categories = supplier_listing_service.suggest_categories(written.pop("category_query"), payload.language)
+    title_words = " ".join(written["title"].split()[:4])
+    categories, problem = supplier_listing_service.suggest_categories(
+        [written.pop("category_query"), written["specifics"].get("Produktart", ""), title_words,
+         " ".join(source["title"].split()[:4])], payload.language)
     if not categories:
-        warnings.append("eBay hat keine Kategorie vorgeschlagen: bitte die Kategorie-Nummer selbst eintragen.")
+        warnings.append(f"Keine Kategorie vorgeschlagen ({problem}): bitte die Kategorie-Nummer selbst eintragen.")
     return {**written, "picture_urls": pictures, "categories": categories,
             "supplier_title": source["title"], "warnings": warnings}
 
