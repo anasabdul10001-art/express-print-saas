@@ -3,8 +3,8 @@ Subscription plans, managed by the Super Admin. `stripe_price_id_monthly`
 links a plan to a real Stripe Price for Checkout (see app/routers/billing.py) -
 a plan with it unset simply can't be checked out via Stripe (the manual
 "confirm payment" admin action still works regardless, for payment methods
-Stripe doesn't handle). Plan limits (order_limit/printer_limit/user_limit)
-are still not enforced anywhere.
+Stripe doesn't handle). order_limit is enforced when an order is printed
+(app/services/plan_limit.py); printer_limit/user_limit are still not enforced.
 """
 
 import uuid
@@ -26,7 +26,7 @@ class Plan(Base):
     price_monthly = Column(DECIMAL(10, 2))
     currency = Column(String(3), nullable=False, default="EUR")
 
-    # Null = unlimited. Not enforced anywhere yet - see module docstring.
+    # Null = unlimited. order_limit is enforced (plan_limit.py), the other two are not - see module docstring.
     order_limit = Column(Integer, nullable=True)
     printer_limit = Column(Integer, nullable=True)
     user_limit = Column(Integer, nullable=True)

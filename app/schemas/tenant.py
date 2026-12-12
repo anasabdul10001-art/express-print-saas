@@ -73,6 +73,9 @@ class TenantOut(BaseModel):
     # stored, same pattern as app/schemas/admin.py's TenantAdminOut.
     plan_id: uuid.UUID | None = None
     plan_name: str | None = None
+    # This calendar month's printed orders against the plan's limit (None = unlimited) - see plan_limit.py.
+    order_limit: int | None = None
+    orders_used: int | None = None
     trial_ends_at: datetime | None = None
     subscription_status: str | None = None
     current_period_end: datetime | None = None
