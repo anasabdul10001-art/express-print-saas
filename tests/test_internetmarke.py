@@ -228,7 +228,7 @@ def test_postage_must_match_the_destination(client, register, monkeypatch, count
     assert _buy(client, headers, order_id).status_code == expected
     assert len(post.checkouts) == (1 if expected == 201 else 0)
     if expected == 201:
-        assert post.checkouts[0][-1]["country"] == "AUT"
+        assert post.checkouts[0][6]["country"] == "AUT" and post.checkouts[0][7] == "ADDRESS_ZONE"
 
 
 @pytest.mark.parametrize("cleanup", ["retention", "ebay_deletion"])

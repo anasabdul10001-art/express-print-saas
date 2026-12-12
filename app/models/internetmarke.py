@@ -46,6 +46,9 @@ class InternetmarkeAccount(Base):
     # The seller's usual stamp, offered for products without own tiers or weight.
     default_product_code = Column(Integer, nullable=True)
     default_intl_product_code = Column(Integer, nullable=True)
+    # Buy stamps without the address in them and print the address next to the stamp, so a stamp
+    # whose letter was never sent can go on the next one. Off until the seller turns it on.
+    own_address = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     terms_accepted_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -98,6 +101,16 @@ class InternetmarkePurchase(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     # Bought unattended while the print program was not running: printed as soon as it asks for work again.
     awaiting_print_since = Column(DateTime(timezone=True), nullable=True)
+
+    # "FRANKING_ZONE": bought without an address, NettoDesk prints it next to the stamp. Empty means the
+    # address is inside Deutsche Post's file (ADDRESS_ZONE), as for every stamp bought before.
+    layout = Column(String(15), nullable=True)
+    # Kept for the next order: the seller confirmed its letter was never sent (order_id is then empty).
+    spare_since = Column(DateTime(timezone=True), nullable=True)
+    # The order it was first bought for, once it has been kept or moved on.
+    previous_order_id = Column(UUID(as_uuid=True), ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
+    # When a kept stamp was given to a new order (its print file is kept from then on, as for a new stamp).
+    reassigned_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         # The database itself refuses a second stamp for the same order.
