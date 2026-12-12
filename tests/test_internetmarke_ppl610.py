@@ -113,3 +113,24 @@ def test_an_order_planned_in_2026_gets_the_new_price_in_2027(client, register, m
                          json={"product_code": 11, "price_cents": 125})
     assert bought.status_code == 201, bought.text
     assert post.checkouts[0][2:4] == (11, 125)
+
+
+def test_a_stamp_kept_at_the_2026_price_is_not_used_in_2027(client, register, monkeypatch):
+    from tests.test_internetmarke import _buy, _ready
+    from tests.test_stamp_own_address import StampPost, _own_address_on, _refund, _second_order
+    post = StampPost(monkeypatch)
+    monkeypatch.setattr(internetmarke_products, "PRODUCTS", internetmarke_products._load())
+    _at(monkeypatch, datetime(2026, 12, 30, 12, tzinfo=timezone.utc))
+    headers, order_id = _ready(client, register)
+    _own_address_on(client, headers)
+    first = _buy(client, headers, order_id, product_code=11, price_cents=110)
+    assert first.status_code == 201, first.text
+    _refund(order_id)
+    assert client.post(f"/internetmarke/purchases/{first.json()['id']}/keep", headers=headers).status_code == 200
+
+    _at(monkeypatch, datetime(2027, 1, 2, 12, tzinfo=timezone.utc))
+    # 1,10 EUR is too little postage for a Kompaktbrief in 2027: a new stamp at 1,25 EUR is bought
+    later = _buy(client, headers, _second_order(client, headers), product_code=11, price_cents=125)
+    assert later.status_code == 201, later.text
+    assert [c[2:4] for c in post.checkouts] == [(11, 110), (11, 125)]
+    assert later.json()["id"] != first.json()["id"]
