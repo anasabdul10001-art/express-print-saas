@@ -71,6 +71,8 @@ class OrderOut(BaseModel):
     ebay_quantity_results: list[dict] | None = None
     # Printed, but eBay was not told it shipped: why (see stamp_ship_service).
     ebay_report_error: str | None = None
+    # Set once the seller marked it as packed; the pick list only adds up orders without it.
+    packed_at: datetime | None = None
 
     class Config:
         from_attributes = True
@@ -86,6 +88,11 @@ class ProfitHistoryPoint(BaseModel):
     profit: Decimal
     revenue: Decimal = Decimal("0")  # what buyers paid, minus refunds
     orders: int = 0
+
+
+class PackedUpdate(BaseModel):
+    order_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=500)
+    packed: bool = True
 
 
 class RefundUpdate(BaseModel):

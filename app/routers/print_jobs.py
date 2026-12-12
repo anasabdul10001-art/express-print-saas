@@ -13,7 +13,7 @@ from app.models.print_job import PrintJob
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.print_job import PrintJobStatusUpdate, TestPrintJobCreate
-from app.services import dhl_service, label_paper_service, picking_slip_service, stamp_ship_service
+from app.services import dhl_service, label_paper_service, stamp_ship_service
 from app.services.dhl_service import DhlShipmentError
 
 router = APIRouter(prefix="/print-jobs", tags=["print-jobs"])
@@ -119,8 +119,7 @@ def trigger_print_for_order(
     if not agent:
         raise HTTPException(status_code=400, detail="No active print agent found for this account")
 
-    # All print modes queue a shipping-label job here (the integrated mode adds the
-    # picking slip when the label is downloaded). If this tenant has connected their own DHL account, buy a
+    # All print modes queue a shipping-label job here. If this tenant has connected their own DHL account, buy a
     # real label from DHL now; otherwise fall back to the placeholder URL,
     # same as before this integration existed - connecting DHL is optional,
     # and everyone who hasn't shouldn't lose the ability to print at all.
@@ -259,18 +258,8 @@ def get_print_job_label(job_id: str, db: Session = Depends(get_db)):
     job = db.query(PrintJob).filter(PrintJob.id == job_id).first()
     if not job or not job.label_pdf_data:
         raise HTTPException(status_code=404, detail="Label not found")
-    content = job.label_pdf_data
-    # Composed on download, so the stored label stays untouched and a reprint never gets two slips.
-    tenant = db.get(Tenant, job.tenant_id)
-    if tenant and tenant.print_mode == "INTEGRATED" and job.order_id:
-        order = (db.query(Order).options(joinedload(Order.items).joinedload(OrderItem.product))
-                 .filter(Order.id == job.order_id).first())
-        if order:
-            try:
-                content = picking_slip_service.combine(content, order)
-            except Exception:  # noqa: BLE001 - the label alone is better than no label
-                log.warning("picking slip failed for job %s", job.id, exc_info=True)
-    return Response(content=content, media_type="application/pdf")
+    # Only the label or stamp itself: the packing slip was removed on purpose.
+    return Response(content=job.label_pdf_data, media_type="application/pdf")
 
 
 @router.patch("/{job_id}/status")

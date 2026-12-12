@@ -38,6 +38,11 @@ with engine.begin() as connection:
     for column in ("postage_code INTEGER", "postage_price_cents INTEGER", "postage_reason VARCHAR(255)"):
         connection.execute(text(f"ALTER TABLE orders ADD COLUMN IF NOT EXISTS {column}"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_report_error VARCHAR(500)"))
+    # Only when the column is new: everything shipped before the "Verpackt" button existed left long ago.
+    if not connection.execute(text("SELECT 1 FROM information_schema.columns "
+                                   "WHERE table_name = 'orders' AND column_name = 'packed_at'")).first():
+        connection.execute(text("ALTER TABLE orders ADD COLUMN packed_at TIMESTAMPTZ"))
+        connection.execute(text("UPDATE orders SET packed_at = now() WHERE status = 'shipped'"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS amazon_account_id UUID REFERENCES amazon_accounts(id) ON DELETE SET NULL"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS shopify_account_id UUID REFERENCES shopify_accounts(id) ON DELETE SET NULL"))
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS supplier_shipping_cost DECIMAL(10,2)"))
@@ -158,6 +163,8 @@ with engine.begin() as connection:
         connection.execute(text("ALTER TABLE invoices DROP CONSTRAINT invoices_tenant_id_fkey, "
                                 "ADD CONSTRAINT invoices_tenant_id_fkey FOREIGN KEY (tenant_id) "
                                 "REFERENCES tenants(id) ON DELETE RESTRICT"))
+    # The packing slip (print_mode INTEGRATED) was removed: nobody gets one printed any more.
+    connection.execute(text("UPDATE tenants SET print_mode = 'DASHBOARD_MANUAL' WHERE print_mode = 'INTEGRATED'"))
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)

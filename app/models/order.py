@@ -55,6 +55,9 @@ class Order(Base):
     refund_date = Column(Date, nullable=True)
     item_returned_to_stock = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     return_shipping_cost = Column(DECIMAL(10, 2), nullable=True)
+    # When the seller packed it ("Verpackt" on the orders page). Printing marks an order as shipped at
+    # eBay at once, so this - not the status - tells which orders still have to be picked from the shelves.
+    packed_at = Column(DateTime(timezone=True), nullable=True)
 
     # What eBay itself reports for the sale (Fulfillment API): the amount the buyer paid
     # (items - multi-buy discount + shipping), what is due to the seller after fees and
