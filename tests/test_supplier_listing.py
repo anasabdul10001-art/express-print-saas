@@ -127,13 +127,13 @@ def test_without_ai_the_form_still_gets_title_and_pictures(client, register, eba
 def test_category_search_falls_back_to_other_words(monkeypatch):
     asked = []
 
-    def fake(query, language):
+    def fake(query, market):
         asked.append(query)
         if query == "boom":
             raise s.httpx.ConnectError("x")
         return [{"id": "51082", "name": "Kartenleser"}] if query == "Kartenleser" else []
     monkeypatch.setattr(s, "_category_suggestions", fake)
-    assert s.suggest_categories(["", "boom", "OTG Dings", "Kartenleser", "nie"], "de") == ([{"id": "51082", "name": "Kartenleser"}], "")
+    assert s.suggest_categories(["", "boom", "OTG Dings", "Kartenleser", "nie"], "DE") == ([{"id": "51082", "name": "Kartenleser"}], "")
     assert asked == ["boom", "OTG Dings", "Kartenleser"]
-    found, problem = s.suggest_categories(["boom"], "de")
+    found, problem = s.suggest_categories(["boom"], "DE")
     assert found == [] and "fehlgeschlagen" in problem

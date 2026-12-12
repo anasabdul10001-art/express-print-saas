@@ -62,7 +62,7 @@ def test_verify_never_lists(client, register, ebay):
     ebay.response = _reply(extra="<Fees><Fee><Name>InsertionFee</Name><Fee>0.35</Fee></Fee></Fees>")
     r = client.post("/ebay/new-listing/verify", headers=headers, json=_body(account_id))
     assert r.status_code == 200 and r.json()["ok"] and "item_id" not in r.json()
-    assert r.json()["fees"] == [{"name": "InsertionFee", "amount": "0.35"}]
+    assert r.json()["fees"] == [{"name": "InsertionFee", "amount": "0.35", "currency": ""}]
     assert [c[0] for c in ebay.calls] == ["VerifyAddFixedPriceItem"]
     assert client.get("/products", headers=headers).json() == []
 
