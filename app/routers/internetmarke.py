@@ -3,7 +3,8 @@ import logging
 import time
 import uuid
 from dataclasses import asdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -23,11 +24,12 @@ from app.models.print_job import PrintJob
 from app.services import agent_idle_cache
 from app.models.user import User
 from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeChoice, InternetmarkeConnect,
-                                       InternetmarkePageFormat, InternetmarkePrintMode, InternetmarkePrintSettings,
-                                       InternetmarkeSendStampNumber, PostageTiers, PostageWeight, DefaultPostage)
+                                       InternetmarkeOwnAddress, InternetmarkePageFormat, InternetmarkePrintMode,
+                                       InternetmarkePrintSettings, InternetmarkeSendStampNumber, PostageTiers, PostageWeight, DefaultPostage)
 from app.services import internetmarke_products, internetmarke_service, label_paper_service, order_money, postage_auto, stamp_ship_service
 from app.services.dhl_service import _to_alpha3
-from app.services.internetmarke_service import InternetmarkeError, InternetmarkeOutcomeUnknown
+from app.services.internetmarke_service import (ADDRESS_ZONE, FRANKING_ZONE, InternetmarkeError,
+                                                InternetmarkeOutcomeUnknown)
 
 router = APIRouter(prefix="/internetmarke", tags=["internetmarke"])
 log = logging.getLogger("internetmarke")
@@ -55,6 +57,8 @@ def _login(account: InternetmarkeAccount):
 
 # What the samples show in the note, so the seller sees where it will be printed.
 SAMPLE_NOTE = ["2 Stück", "Regal: A3-14"]
+SAMPLE_ADDRESS = ["Max Mustermann", "Musterstraße 12", "10115 Berlin"]
+BERLIN = ZoneInfo("Europe/Berlin")
 NOTE_MAX_SHELF_LINES = 3
 
 
@@ -115,7 +119,10 @@ SAMPLE_SECONDS = 600
 
 
 def _sample(account: InternetmarkeAccount, page_format_id: int) -> bytes:
-    key = (str(account.id), page_format_id)
+    """Deutsche Post's sample as it will print: with the own-address setting, the stamp alone with
+    a sample address printed next to it by NettoDesk."""
+    layout = FRANKING_ZONE if account.own_address else ADDRESS_ZONE
+    key = (str(account.id), page_format_id, layout)
     cached = _samples.get(key)
     if cached and time.monotonic() - cached[0] < SAMPLE_SECONDS:
         return cached[1]
@@ -123,10 +130,16 @@ def _sample(account: InternetmarkeAccount, page_format_id: int) -> bytes:
     if not products:
         raise HTTPException(status_code=400, detail="Zurzeit ist keine Preisliste hinterlegt.")
     try:
-        pdf = internetmarke_service.preview(_login(account), products[0].code, page_format_id)
+        pdf = internetmarke_service.preview(_login(account), products[0].code, page_format_id, layout)
     except InternetmarkeError as exc:
         log.warning("stamp preview failed: %s", exc)
         raise HTTPException(status_code=502, detail=str(exc))
+    if layout == FRANKING_ZONE:
+        try:
+            pdf = label_paper_service.add_address(pdf, _sender_line(account), SAMPLE_ADDRESS)
+        except ValueError as exc:
+            log.warning("sample address could not be added: %s", exc)
+            raise HTTPException(status_code=502, detail="Die Vorschau mit Adresse konnte nicht erstellt werden.")
     if len(_samples) >= 200:
         _samples.clear()
     _samples[key] = (time.monotonic(), pdf)
@@ -138,7 +151,9 @@ def _purchase_out(p: InternetmarkePurchase) -> dict:
             "product_code": p.product_code, "price_cents": p.price_cents, "shop_order_id": p.shop_order_id,
             "track_id": p.track_id, "voucher_id": p.voucher_id, "has_label": p.label_pdf is not None,
             "can_fetch_label": p.status == "BOUGHT" and p.label_pdf is None and p.label_link is not None,
-            "created_at": p.created_at}
+            "created_at": p.created_at, "own_address": p.layout == FRANKING_ZONE, "spare": p.spare_since is not None,
+            "previous_order_id": str(p.previous_order_id) if p.previous_order_id else None,
+            "valid_until": _valid_until(p).isoformat() if p.created_at else None}
 
 
 @router.get("/status")
@@ -152,6 +167,7 @@ def get_status(current_user: User = Depends(get_current_user), db: Session = Dep
         "print_settings": _print_settings(account) if account else None,
         "print_mode": account.print_mode if account else "manual",
         "send_stamp_number": account.send_stamp_number if account else True,
+        "own_address": account.own_address if account else False,
         "default_product_code": account.default_product_code if account else None,
         "default_intl_product_code": account.default_intl_product_code if account else None,
         "sender": None if not account else {
@@ -277,18 +293,74 @@ def _receiver(order: Order) -> dict:
     return receiver
 
 
+def _sender_line(account: InternetmarkeAccount) -> str:
+    return f"{account.sender_name}, {account.sender_street}, {account.sender_zip} {account.sender_city}"
+
+
+def _address_lines(order: Order | None) -> list[str] | None:
+    """The receiver as NettoDesk prints it next to a stamp, or None where Deutsche Post must print it:
+    abroad (country names and formats), or a character the label font cannot print exactly."""
+    if order is None or (order.recipient_country_code or "DE").upper() != "DE":
+        return None
+    parts = [order.recipient_name, order.recipient_street2, order.recipient_street1,
+             f"{(order.recipient_zip or '').strip()} {(order.recipient_city or '').strip()}"]
+    if not all(value and value.strip() for value in (order.recipient_name, order.recipient_street1,
+                                                     order.recipient_zip, order.recipient_city)):
+        return None
+    lines = [part.strip() for part in parts if part and part.strip()]
+    return lines if all(label_paper_service.printable_in_label(line) for line in lines) else None
+
+
+def _can_print_address(account: InternetmarkeAccount, order: Order, product) -> bool:
+    """A stamp without the address fits this order: a plain domestic letter (an Einschreiben's number
+    belongs to one letter), with an address and sender NettoDesk can print exactly."""
+    return (not product.tracking and not product.international and _address_lines(order) is not None
+            and label_paper_service.printable_in_label(_sender_line(account)))
+
+
+def _layout_for(account: InternetmarkeAccount, order: Order, product) -> str:
+    return FRANKING_ZONE if account.own_address and _can_print_address(account, order, product) else ADDRESS_ZONE
+
+
+def _valid_until(purchase: InternetmarkePurchase) -> date:
+    """AGB INTERNETMARKE 2(3): a stamp is valid until the end of the third year after the year it was bought."""
+    bought = purchase.created_at or datetime.now(timezone.utc)
+    return date(bought.astimezone(BERLIN).year + 3, 12, 31)
+
+
+class LabelNotPrintable(Exception):
+    pass
+
+
+def _label(db: Session, purchase: InternetmarkePurchase, order: Order | None) -> bytes:
+    """What goes to the paper before fitting: Deutsche Post's file, plus the address for a stamp bought
+    without one. Raises LabelNotPrintable rather than print a stamp without its address."""
+    if purchase.layout != FRANKING_ZONE:
+        return purchase.label_pdf
+    account = _account(db, purchase.tenant_id)
+    lines = _address_lines(order)
+    if account is None or lines is None:
+        raise LabelNotPrintable("Für diese Bestellung kann NettoDesk die Adresse nicht neben die Marke drucken.")
+    try:
+        return label_paper_service.add_address(purchase.label_pdf, _sender_line(account), lines)
+    except Exception as exc:  # noqa: BLE001 - never print the stamp without the address instead
+        log.warning("address could not be added to purchase %s", purchase.id, exc_info=True)
+        raise LabelNotPrintable("Die Adresse konnte nicht neben die Marke gedruckt werden.") from exc
+
+
 # A stamp bought unattended is printed later only while it is fresh; an older one is left for the button.
 CATCH_UP_HOURS = 48
 
 
 def _add_print_job(base_url: str, db: Session, purchase: InternetmarkePurchase, agent: PrintAgent,
                    order: Order, created_at=None) -> str:
-    """One job for exactly this purchase's own label, tied to the order the purchase was made for."""
+    """One job for exactly this purchase's own label, tied to the order the purchase was made for.
+    Raises LabelNotPrintable (before anything is changed) if the address cannot go next to the stamp."""
+    label = _label(db, purchase, order)
     job_id = uuid.uuid4()
     job = PrintJob(id=job_id, tenant_id=purchase.tenant_id, print_agent_id=agent.id, order_id=purchase.order_id,
                    label_pdf_url=f"{base_url.rstrip('/')}/print-jobs/{job_id}/label",
-                   label_pdf_data=_for_paper(purchase.label_pdf, _account(db, purchase.tenant_id),
-                                             _note_for_order(order)),
+                   label_pdf_data=_for_paper(label, _account(db, purchase.tenant_id), _note_for_order(order)),
                    rotation_degrees=0, label_format="4x6", status="pending")
     if created_at is not None:
         job.created_at = created_at  # keeps waiting stamps in the order they were bought
@@ -309,6 +381,10 @@ def _queue_print(base_url: str, db: Session, purchase: InternetmarkePurchase,
     order = db.get(Order, purchase.order_id) if purchase.order_id else None
     if not order:
         return None
+    try:
+        _label(db, purchase, order)
+    except LabelNotPrintable:
+        return None  # never a stamp without its address, now or later
     if not agent or not agent_idle_cache.is_online(agent.id):
         # A job for a program that is not running would just wait, and the buyer would think it printed.
         if wait_if_offline:
@@ -345,10 +421,13 @@ def queue_waiting_stamps(db: Session, agent: PrintAgent) -> int:
             already_sent = order is not None and db.query(PrintJob.id).filter(
                 PrintJob.order_id == order.id, PrintJob.created_at >= purchase.created_at).first() is not None
             if fresh and printable and not already_sent:
-                _add_print_job(base_url, db, purchase, agent, order, created_at=purchase.created_at)
-                queued += 1
-            else:
-                purchase.awaiting_print_since = None  # left for the button on the orders page
+                try:
+                    _add_print_job(base_url, db, purchase, agent, order, created_at=purchase.created_at)
+                    queued += 1
+                    continue
+                except LabelNotPrintable:
+                    pass
+            purchase.awaiting_print_since = None  # left for the button on the orders page
         db.commit()
         if queued:
             log.info("sent %s waiting stamp(s) to print agent %s", queued, agent.id)
@@ -368,10 +447,23 @@ def _fetch_label(base_url: str, db: Session, purchase: InternetmarkePurchase, wa
         return {**_purchase_out(purchase), "print_job_id": None,
                 "message": f"Die Marke ist bezahlt. {exc} Bitte \"Etikett erneut laden\" - nicht neu kaufen."}
     db.commit()
+    problem = _label_problem(db, purchase)
+    if problem:
+        return {**_purchase_out(purchase), "print_job_id": None,
+                "message": f"Die Marke ist bezahlt. {problem} Bitte das PDF laden und die Adresse von Hand schreiben."}
     job_id = _queue_print(base_url, db, purchase, wait_if_offline)
     return {**_purchase_out(purchase), "print_job_id": job_id,
             "message": "Marke gekauft und an den Drucker gesendet." if job_id
                        else "Marke gekauft. Das Druckprogramm läuft nicht - das PDF wird heruntergeladen. Bitte das Druckprogramm starten."}
+
+
+def _label_problem(db: Session, purchase: InternetmarkePurchase) -> str | None:
+    order = db.get(Order, purchase.order_id) if purchase.order_id else None
+    try:
+        _label(db, purchase, order)
+    except LabelNotPrintable as exc:
+        return str(exc)
+    return None
 
 
 def _check_product_for_order(order: Order, product) -> None:
@@ -387,6 +479,10 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
             InternetmarkePurchase.order_id == order.id,
             InternetmarkePurchase.status.in_(BLOCKING_STATES)).first():
         raise HTTPException(status_code=409, detail="Für diese Bestellung gibt es bereits einen Kauf.")
+    spare = _take_spare(db, account, order, product)
+    if spare is not None:
+        return {**_fetch_label_kept(base_url, db, spare, unattended), "wallet_cents": None}
+    layout = _layout_for(account, order, product)
     sender = {"name": account.sender_name, "addressLine1": account.sender_street,
               "postalCode": account.sender_zip, "city": account.sender_city, "country": "DEU"}
 
@@ -401,7 +497,7 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
     purchase = InternetmarkePurchase(
         tenant_id=account.tenant_id, order_id=order.id, shop_order_id=shop_order_id,
         product_code=product.code, price_cents=product.price_cents, status="PENDING",
-        terms_accepted_at=terms_accepted_at)
+        terms_accepted_at=terms_accepted_at, layout=FRANKING_ZONE if layout == FRANKING_ZONE else None)
     db.add(purchase)
     try:
         db.commit()  # on record before any money moves; a parallel click fails here
@@ -411,7 +507,8 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
 
     try:
         result = internetmarke_service.checkout(session, shop_order_id, product.code, product.price_cents,
-                                                account.page_format_id, sender, receiver)
+                                                account.page_format_id, sender,
+                                                receiver if layout == ADDRESS_ZONE else None, layout)
     except InternetmarkeOutcomeUnknown as exc:
         purchase.status, purchase.error = "UNKNOWN", str(exc)
         db.commit()
@@ -431,6 +528,62 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
         order.tracking_number = result.track_id[:50]
     db.commit()
     return {**_fetch_label(base_url, db, purchase, wait_if_offline=unattended), "wallet_cents": result.wallet_cents}
+
+
+def _take_spare(db: Session, account: InternetmarkeAccount, order: Order, product) -> InternetmarkePurchase | None:
+    """A kept stamp of exactly this product and price (an older price is no longer enough postage),
+    still valid, given to the order instead of buying a new one. Oldest first."""
+    if not _can_print_address(account, order, product):
+        return None
+    today = datetime.now(BERLIN).date()
+    candidates = (db.query(InternetmarkePurchase)
+                  .filter(InternetmarkePurchase.tenant_id == account.tenant_id,
+                          InternetmarkePurchase.status == "BOUGHT",
+                          InternetmarkePurchase.spare_since.isnot(None),
+                          InternetmarkePurchase.order_id.is_(None),
+                          InternetmarkePurchase.layout == FRANKING_ZONE,
+                          InternetmarkePurchase.product_code == product.code,
+                          InternetmarkePurchase.price_cents == product.price_cents,
+                          InternetmarkePurchase.label_pdf.isnot(None))
+                  .order_by(InternetmarkePurchase.created_at.asc())
+                  .with_for_update(skip_locked=True).all())  # two orders at once never get the same stamp
+    spare = next((c for c in candidates if _valid_until(c) >= today), None)
+    if spare is None:
+        return None  # nothing changed; the purchase's own commit ends the transaction
+    spare.order_id = order.id
+    spare.spare_since = None
+    spare.reassigned_at = datetime.now(timezone.utc)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Für diese Bestellung läuft bereits ein Kauf.")
+    return spare
+
+
+def _fetch_label_kept(base_url: str, db: Session, purchase: InternetmarkePurchase, unattended: bool = False) -> dict:
+    result = _fetch_label(base_url, db, purchase, wait_if_offline=unattended)
+    if result.get("print_job_id"):
+        result["message"] = "Aufgehobene Marke verwendet (nichts neu gekauft) und an den Drucker gesendet."
+    elif not _label_problem(db, purchase):
+        result["message"] = ("Aufgehobene Marke verwendet (nichts neu gekauft). Das Druckprogramm läuft nicht - "
+                             "das PDF wird heruntergeladen.")
+    return result
+
+
+def _keep_problem(purchase: InternetmarkePurchase, order: Order | None) -> str | None:
+    """Why this stamp cannot be kept for another order, or None."""
+    if purchase.status != "BOUGHT" or purchase.layout != FRANKING_ZONE:
+        return "Nur Marken, die ohne Adresse gekauft wurden, können für eine andere Bestellung aufgehoben werden."
+    if purchase.spare_since is not None:
+        return "Diese Marke ist schon aufgehoben."
+    if purchase.label_pdf is None:
+        return "Die Datei dieser Marke ist nicht mehr gespeichert."
+    if purchase.created_at and _valid_until(purchase) < datetime.now(BERLIN).date():
+        return "Diese Marke ist nicht mehr gültig."
+    if order is None or not (order.status == "canceled" or order_money.fully_refunded(order)):
+        return "Nur bei stornierten oder voll erstatteten Bestellungen."
+    return None
 
 
 def _open_order(db: Session, tenant_id, order_id) -> Order:
@@ -657,6 +810,16 @@ def set_send_stamp_number(payload: InternetmarkeSendStampNumber,
     return {"send_stamp_number": account.send_stamp_number}
 
 
+@router.put("/own-address")
+def set_own_address(payload: InternetmarkeOwnAddress,
+                    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """New stamps without the address in them; NettoDesk prints the address next to the stamp."""
+    account = _require_account(db, current_user.tenant_id)
+    account.own_address = payload.own_address
+    db.commit()
+    return {"own_address": account.own_address}
+
+
 @router.put("/print-mode")
 def set_print_mode(payload: InternetmarkePrintMode,
                    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -829,6 +992,11 @@ def print_again(request: Request, purchase_id: uuid.UUID,
     purchase = _own_purchase(db, current_user.tenant_id, purchase_id)
     if purchase.status != "BOUGHT" or purchase.label_pdf is None:
         raise HTTPException(status_code=400, detail="Für diesen Kauf gibt es kein Etikett zum Drucken.")
+    if purchase.spare_since is not None or purchase.order_id is None:
+        raise HTTPException(status_code=400, detail="Diese Marke ist aufgehoben und gehört zu keiner Bestellung.")
+    problem = _label_problem(db, purchase)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
     job_id = _queue_print(str(request.base_url), db, purchase)
     if not job_id:
         raise HTTPException(status_code=400, detail="Das Druckprogramm läuft nicht - bitte starten und noch einmal versuchen.")
@@ -881,6 +1049,54 @@ def get_label(purchase_id: uuid.UUID, current_user: User = Depends(get_current_u
     if purchase.label_pdf is None:
         raise HTTPException(status_code=404, detail="Label not found")
     order = db.get(Order, purchase.order_id) if purchase.order_id else None
-    content = _for_paper(purchase.label_pdf, _account(db, current_user.tenant_id), _note_for_order(order))
+    label = purchase.label_pdf
+    if order is not None:
+        try:
+            label = _label(db, purchase, order)
+        except LabelNotPrintable:
+            pass  # the seller was told; the stamp alone, to write the address by hand
+    content = _for_paper(label, _account(db, current_user.tenant_id), _note_for_order(order))
     return Response(content=content, media_type="application/pdf", headers={
         "Content-Disposition": 'attachment; filename="internetmarke.pdf"', "Cache-Control": "no-store"})
+
+
+@router.post("/purchases/{purchase_id}/keep")
+def keep_for_next_order(purchase_id: uuid.UUID,
+                        current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The seller confirms the letter of a cancelled or refunded order was never sent: its stamp (bought
+    without an address) is kept and used for the next order with the same postage instead of buying
+    one. Nothing is sent to Deutsche Post. The printed label of the first order must be thrown away."""
+    purchase = _own_purchase(db, current_user.tenant_id, purchase_id)
+    order = db.get(Order, purchase.order_id) if purchase.order_id else None
+    problem = _keep_problem(purchase, order)
+    if problem:
+        raise HTTPException(status_code=400, detail=problem)
+    # A print job still waiting for this order must not print the stamp a second time.
+    db.query(PrintJob).filter(PrintJob.order_id == order.id, PrintJob.status == "pending").update(
+        {PrintJob.status: "failed", PrintJob.error_message: "Marke aufgehoben", PrintJob.label_pdf_data: None},
+        synchronize_session=False)
+    purchase.previous_order_id = order.id
+    purchase.order_id = None
+    purchase.spare_since = datetime.now(timezone.utc)
+    purchase.awaiting_print_since = None  # the catch-up printing must not print it for the old order
+    db.commit()
+    return _purchase_out(purchase)
+
+
+@router.post("/purchases/{purchase_id}/unkeep")
+def undo_keep(purchase_id: uuid.UUID, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Undo: the kept stamp goes back to the order it was bought for (for example, the letter was sent after all)."""
+    purchase = _own_purchase(db, current_user.tenant_id, purchase_id)
+    if purchase.spare_since is None:
+        raise HTTPException(status_code=400, detail="Diese Marke ist nicht aufgehoben.")
+    previous = db.get(Order, purchase.previous_order_id) if purchase.previous_order_id else None
+    if previous is None or previous.tenant_id != current_user.tenant_id:
+        raise HTTPException(status_code=400, detail="Die ursprüngliche Bestellung gibt es nicht mehr.")
+    purchase.order_id = previous.id
+    purchase.spare_since = None
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Die ursprüngliche Bestellung hat inzwischen eine andere Marke.")
+    return _purchase_out(purchase)

@@ -153,9 +153,13 @@ with engine.begin() as connection:
                    "print_turn BOOLEAN NOT NULL DEFAULT false",
                    "print_mode VARCHAR(10) NOT NULL DEFAULT 'manual'",
                    "send_stamp_number BOOLEAN NOT NULL DEFAULT true",
-                   "default_product_code INTEGER", "default_intl_product_code INTEGER"):
+                   "default_product_code INTEGER", "default_intl_product_code INTEGER",
+                   "own_address BOOLEAN NOT NULL DEFAULT false"):
         connection.execute(text(f"ALTER TABLE internetmarke_accounts ADD COLUMN IF NOT EXISTS {column}"))
     connection.execute(text("ALTER TABLE internetmarke_purchases ADD COLUMN IF NOT EXISTS awaiting_print_since TIMESTAMPTZ"))
+    for column in ("layout VARCHAR(15)", "spare_since TIMESTAMPTZ",
+                   "previous_order_id UUID REFERENCES orders(id) ON DELETE SET NULL", "reassigned_at TIMESTAMPTZ"):
+        connection.execute(text(f"ALTER TABLE internetmarke_purchases ADD COLUMN IF NOT EXISTS {column}"))
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_stripe_invoice_id ON invoices (stripe_invoice_id)"))
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_cancels_id ON invoices (cancels_id)"))
     # Older databases delete invoices together with their account; they have to be kept.

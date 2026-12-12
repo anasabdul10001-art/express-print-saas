@@ -78,8 +78,11 @@ def run(db: Session, now: datetime | None = None) -> dict:
         PrintJob.status.in_(("printed", "failed")), PrintJob.label_pdf_data.isnot(None),
         PrintJob.created_at < now - timedelta(days=PRINT_FILE_DAYS),
     ).update({PrintJob.label_pdf_data: None, PrintJob.error_message: None}, synchronize_session=False)
+    # A kept stamp (no address in it) stays until it is used; one given to a new order counts from then.
     remove_buyer_data(db, InternetmarkePurchase.status.in_(("BOUGHT", "FAILED")),
-                      InternetmarkePurchase.created_at < now - timedelta(days=PRINT_FILE_DAYS))
+                      InternetmarkePurchase.spare_since.is_(None),
+                      func.coalesce(InternetmarkePurchase.reassigned_at, InternetmarkePurchase.created_at)
+                      < now - timedelta(days=PRINT_FILE_DAYS))
     tokens = 0
     for model in (PasswordResetToken, AffiliatePasswordToken, EbayOAuthState, AmazonOAuthState,
                   ShopifyOAuthState):
