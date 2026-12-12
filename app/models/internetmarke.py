@@ -96,6 +96,8 @@ class InternetmarkePurchase(Base):
     error = Column(Text, nullable=True)
     terms_accepted_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # Bought unattended while the print program was not running: printed as soon as it asks for work again.
+    awaiting_print_since = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         # The database itself refuses a second stamp for the same order.

@@ -98,16 +98,21 @@ def get_next_job(
     expected case most of the time, not an error.
     """
     # While there is nothing to do, answer from memory without touching the database
-    # (the session above only connects when it is first used).
+    # (the session above only connects when it is first used). A program that comes back after
+    # being off always looks at the database: stamps may have been bought while it was off.
+    was_running = agent_idle_cache.is_online(agent_id)
     agent_idle_cache.touch(agent_id)
     key_hash = hash_api_key(authorization.removeprefix("Bearer ").strip())
-    if authorization.startswith("Bearer ") and agent_idle_cache.is_idle(agent_id, key_hash):
+    if was_running and authorization.startswith("Bearer ") and agent_idle_cache.is_idle(agent_id, key_hash):
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     seen = agent_idle_cache.generation()
 
     agent = get_print_agent_from_api_key(authorization, db)
     if str(agent.id) != agent_id:
         raise HTTPException(status_code=403, detail="API key does not match this agent_id")
+
+    from app.routers.internetmarke import queue_waiting_stamps  # here: avoids a circular import at start
+    queue_waiting_stamps(db, agent)
 
     job = (
         db.query(PrintJob)
