@@ -326,18 +326,14 @@ def basic_listing(source: dict) -> dict:
 
 # ---------------------------------------------------------------- categories
 
-def suggest_categories(query: str, language: str) -> list[dict]:
-    if not query:
-        return []
-    try:
-        token = ebay_browse_service._get_app_token()
-        base = ebay_browse_service.EBAY_BROWSE_BASE[settings.ebay_environment]
-        resp = httpx.get(f"{base}/commerce/taxonomy/v1/category_tree/{CATEGORY_TREE.get(language, '77')}"
-                         f"/get_category_suggestions", params={"q": query}, timeout=15.0,
-                         headers={"Authorization": f"Bearer {token}"})
-        resp.raise_for_status()
-    except (httpx.HTTPError, ValueError, KeyError):
-        return []
+def _category_suggestions(query: str, language: str) -> list[dict]:
+    token = ebay_browse_service._get_app_token()
+    base = ebay_browse_service.EBAY_BROWSE_BASE[settings.ebay_environment]
+    resp = httpx.get(f"{base}/commerce/taxonomy/v1/category_tree/{CATEGORY_TREE.get(language, '77')}"
+                     f"/get_category_suggestions", params={"q": query}, timeout=15.0,
+                     headers={"Authorization": f"Bearer {token}"})
+    if resp.status_code != 200:
+        raise ValueError(f"HTTP {resp.status_code}")
     out = []
     for s in resp.json().get("categorySuggestions", [])[:5]:
         cat = s.get("category") or {}
@@ -345,3 +341,19 @@ def suggest_categories(query: str, language: str) -> list[dict]:
         if cat.get("categoryId"):
             out.append({"id": str(cat["categoryId"]), "name": " > ".join([*path[-2:], cat.get("categoryName", "")])})
     return out
+
+
+def suggest_categories(queries: list[str], language: str) -> tuple[list[dict], str]:
+    """Tries the search phrases in order until eBay suggests a category.
+
+    Returns (categories, why none were found)."""
+    problem = "eBay hat zu diesen Suchwörtern nichts gefunden"
+    for query in dict.fromkeys(q.strip()[:100] for q in queries if q and q.strip()):
+        try:
+            found = _category_suggestions(query, language)
+        except (httpx.HTTPError, ValueError, KeyError) as exc:
+            problem = f"eBay-Kategoriesuche fehlgeschlagen ({exc})"
+            continue
+        if found:
+            return found, ""
+    return [], problem

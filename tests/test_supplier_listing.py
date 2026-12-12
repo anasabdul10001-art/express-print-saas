@@ -90,7 +90,7 @@ def test_endpoint_fills_the_form_and_lists_nothing(client, register, ebay, monke
     monkeypatch.setattr(s, "write_listing", lambda source, lang, pics: {
         "title": "OTG Adapter", "description": "Beschreibung lang genug", "specifics": {"Marke": "Markenlos"},
         "category_query": "OTG Adapter", "provider": "Groq"})
-    monkeypatch.setattr(s, "suggest_categories", lambda q, lang: [{"id": "123", "name": "Adapter"}])
+    monkeypatch.setattr(s, "suggest_categories", lambda q, lang: ([{"id": "123", "name": "Adapter"}], ""))
     r = client.post("/ebay/new-listing/from-supplier", headers=headers,
                     json={"account_id": account_id, "url": "https://de.aliexpress.com/item/1.html", "language": "de"})
     assert r.status_code == 200
@@ -115,10 +115,25 @@ def test_without_ai_the_form_still_gets_title_and_pictures(client, register, eba
                                                      "text": "Farbe: weiß"})
     monkeypatch.setattr(s, "prepare_pictures", lambda *a: (["https://i.ebayimg.com/1.jpg"], [], []))
     monkeypatch.setattr(s.invoice_ai_service, "providers", lambda: [])
-    monkeypatch.setattr(s, "suggest_categories", lambda q, lang: [])
+    monkeypatch.setattr(s, "suggest_categories", lambda q, lang: ([], "nichts gefunden"))
     r = client.post("/ebay/new-listing/from-supplier", headers=headers,
                     json={"account_id": account_id, "url": "https://de.aliexpress.com/item/1.html"})
     assert r.status_code == 200
     d = r.json()
     assert d["title"] == "8-Pin auf SD Kartenleser" and "- Farbe: weiß" in d["description"]
     assert d["provider"] == "ohne KI" and "nicht eingerichtet" in d["warnings"][0]
+
+
+def test_category_search_falls_back_to_other_words(monkeypatch):
+    asked = []
+
+    def fake(query, language):
+        asked.append(query)
+        if query == "boom":
+            raise s.httpx.ConnectError("x")
+        return [{"id": "51082", "name": "Kartenleser"}] if query == "Kartenleser" else []
+    monkeypatch.setattr(s, "_category_suggestions", fake)
+    assert s.suggest_categories(["", "boom", "OTG Dings", "Kartenleser", "nie"], "de") == ([{"id": "51082", "name": "Kartenleser"}], "")
+    assert asked == ["boom", "OTG Dings", "Kartenleser"]
+    found, problem = s.suggest_categories(["boom"], "de")
+    assert found == [] and "fehlgeschlagen" in problem
