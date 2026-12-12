@@ -83,6 +83,8 @@ def _account(db: Session, tenant_id, account_id) -> EbayAccount:
 def _draft(payload: DraftIn) -> dict:
     if payload.schedule_at and not service.is_future(payload.schedule_at):
         raise HTTPException(status_code=400, detail="Der geplante Zeitpunkt muss in der Zukunft liegen.")
+    if payload.schedule_at and not service.is_within_schedule_limit(payload.schedule_at):
+        raise HTTPException(status_code=400, detail="eBay erlaubt das Planen höchstens 3 Wochen im Voraus.")
     draft = payload.model_dump(exclude={"account_id", "confirm"})
     draft["draft_id"] = str(payload.draft_id)
     draft["specifics"] = {k.strip(): v.strip() for k, v in payload.specifics.items() if k.strip() and v.strip()}
