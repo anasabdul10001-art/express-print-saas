@@ -26,7 +26,7 @@ from app.models.user import User
 from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeChoice, InternetmarkeConnect,
                                        InternetmarkeOwnAddress, InternetmarkePageFormat, InternetmarkePrintMode,
                                        InternetmarkePrintSettings, InternetmarkeSendStampNumber, PostageTiers, PostageWeight, DefaultPostage)
-from app.services import internetmarke_products, internetmarke_service, label_paper_service, order_money, postage_auto, stamp_ship_service
+from app.services import internetmarke_products, internetmarke_service, label_paper_service, order_money, plan_limit, postage_auto, stamp_ship_service
 from app.services.dhl_service import _to_alpha3
 from app.services.internetmarke_service import (ADDRESS_ZONE, FRANKING_ZONE, InternetmarkeError,
                                                 InternetmarkeOutcomeUnknown)
@@ -479,6 +479,7 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
             InternetmarkePurchase.order_id == order.id,
             InternetmarkePurchase.status.in_(BLOCKING_STATES)).first():
         raise HTTPException(status_code=409, detail="Für diese Bestellung gibt es bereits einen Kauf.")
+    plan_limit.ensure_can_print(db, account.tenant_id, order.id)  # before any money is spent
     spare = _take_spare(db, account, order, product)
     if spare is not None:
         return {**_fetch_label_kept(base_url, db, spare, unattended), "wallet_cents": None}

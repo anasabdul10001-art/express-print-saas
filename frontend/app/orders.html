@@ -146,6 +146,10 @@
 
     <main class="max-w-5xl mx-auto p-6 space-y-6">
         <div id="banner" class="hidden p-3 rounded text-sm text-center"></div>
+        <div id="limit-banner" class="hidden p-3 rounded text-sm text-center bg-red-50 text-red-700 border border-red-200">
+            <span data-i18n="plans.limitReached">Monatslimit erreicht.</span>
+            <a href="plans.html" class="underline font-semibold" data-i18n="plans.limitUpgrade">Plan wechseln</a>
+        </div>
 
         <div class="flex items-center justify-between gap-4 flex-wrap">
             <h2 class="text-2xl font-bold" data-i18n="orders.title">Bestellungen</h2>
@@ -331,6 +335,17 @@
             }
         }
         loadSidebarProfile();
+
+        async function loadLimitBanner() {
+            try {
+                const response = await fetch(`${API_URL}/tenants/me`, { headers: authHeaders() });
+                if (!response.ok) return;
+                const tenant = await response.json();
+                const full = tenant.order_limit !== null && tenant.order_limit !== undefined && tenant.orders_used >= tenant.order_limit;
+                document.getElementById("limit-banner").classList.toggle("hidden", !full);
+            } catch (err) { /* the orders still work without it */ }
+        }
+        loadLimitBanner();
 
         function logout(toHome) {
             localStorage.removeItem("access_token");

@@ -13,7 +13,7 @@ from app.models.print_job import PrintJob
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.print_job import PrintJobStatusUpdate, TestPrintJobCreate
-from app.services import dhl_service, label_paper_service, stamp_ship_service
+from app.services import dhl_service, label_paper_service, plan_limit, stamp_ship_service
 from app.services.dhl_service import DhlShipmentError
 
 router = APIRouter(prefix="/print-jobs", tags=["print-jobs"])
@@ -103,6 +103,7 @@ def trigger_print_for_order(
     )
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+    plan_limit.ensure_can_print(db, current_user.tenant_id, order.id)  # before a DHL label is paid for
 
     tenant = db.query(Tenant).filter(Tenant.id == current_user.tenant_id).first()
 
@@ -216,6 +217,7 @@ async def upload_label_for_order(
     order = db.query(Order).filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id).first()
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
+    plan_limit.ensure_can_print(db, current_user.tenant_id, order.id)
     data = await file.read()
     if not data.startswith(b"%PDF"):
         raise HTTPException(status_code=400, detail="Bitte eine PDF-Datei hochladen.")
