@@ -566,6 +566,24 @@ def suggest_reply(body: SuggestReplyIn, current_user: User = Depends(get_current
         raise HTTPException(status_code=503, detail=str(exc))
 
 
+class TranslateIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    target: str = "ar"
+    buyer_name: str | None = None  # only used to mask it, never sent
+
+
+@router.post("/translate")
+def translate_text(body: TranslateIn, current_user: User = Depends(get_current_user)):
+    """Translates a buyer message or a draft reply so the seller can read it.
+    Nothing is sent to eBay; only the masked text goes to the AI service."""
+    if re.search(r"<\s*(?:!doctype|html|head|body|table|div|style)\b", body.text, re.I):
+        raise HTTPException(status_code=422, detail="Bitte nur den Nachrichtentext einfügen, keine HTML-E-Mail.")
+    try:
+        return ai_reply_service.translate(body.text, body.target, [body.buyer_name] if body.buyer_name else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
 class ShipOrderIn(BaseModel):
     tracking_number: str
     carrier: str = "DHL"
