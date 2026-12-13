@@ -10,6 +10,7 @@ silently vanish, which is confusing for a non-technical user. Any
 unhandled exception is shown in a message box instead.
 """
 
+import ctypes
 import sys
 import traceback
 
@@ -24,7 +25,21 @@ def _start(config: dict) -> None:
     run_tray_app(config)
 
 
+def _already_running() -> bool:
+    # Two copies watching the same folder would print every label twice.
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    # The handle is deliberately never closed: it lives as long as the process.
+    kernel32.CreateMutexW(None, False, "NettoDeskAgent")
+    return ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
+
+
 def main() -> None:
+    if _already_running():
+        import tkinter.messagebox as messagebox
+
+        messagebox.showinfo("NettoDesk Agent", "Der Agent läuft bereits (Symbol unten rechts neben der Uhr).")
+        return
+
     config = load_config()
     if config is None:
         from setup_wizard import run_setup_wizard
