@@ -259,6 +259,7 @@
             <div id="filter-bar" class="flex gap-2 text-sm font-semibold">
                 <button type="button" data-filter="unshipped" onclick="setFilter('unshipped')" class="px-3 py-1.5 rounded-full border transition"></button>
                 <button type="button" data-filter="shipped" onclick="setFilter('shipped')" class="px-3 py-1.5 rounded-full border transition"></button>
+                <button type="button" data-filter="canceled" onclick="setFilter('canceled')" class="px-3 py-1.5 rounded-full border transition"></button>
                 <button type="button" data-filter="all" onclick="setFilter('all')" class="px-3 py-1.5 rounded-full border transition"></button>
             </div>
             <!-- Pick list: every shelf and how many pieces to take from it, for all orders not packed yet. -->
@@ -697,6 +698,7 @@
         function isUnshipped(order) { return !isPrinted(order) && order.status !== "canceled" && !order.fully_refunded; }
         // Nothing left to print or ship for these.
         function isClosed(order) { return order.status === "canceled" || order.fully_refunded; }
+        function isCanceled(order) { return order.status === "canceled"; }
 
         function setFilter(f) { currentFilter = f; renderOrders(allOrders); }
 
@@ -800,8 +802,9 @@
         function renderFilterBar(found) {
             const shipped = found.filter(isShipped).length;
             const unshipped = found.filter(isUnshipped).length;
-            const counts = { all: found.length, unshipped, shipped };
-            const names = { all: t("orders.filterAll"), unshipped: "Nicht gedruckt", shipped: "Gedruckt / Versendet" };
+            const canceled = found.filter(isCanceled).length;
+            const counts = { all: found.length, unshipped, shipped, canceled };
+            const names = { all: t("orders.filterAll"), unshipped: "Nicht gedruckt", shipped: "Gedruckt / Versendet", canceled: "Storniert" };
             document.querySelectorAll("#filter-bar button").forEach(b => {
                 const f = b.dataset.filter;
                 b.textContent = `${names[f]} (${counts[f]})`;
@@ -1074,6 +1077,7 @@ async function markAll() {
             renderFilterBar(orders);
             if (currentFilter === "unshipped") orders = orders.filter(isUnshipped);
             if (currentFilter === "shipped") orders = orders.filter(isShipped);
+            if (currentFilter === "canceled") orders = orders.filter(isCanceled);
             const list = document.getElementById("orders-list");
             const emptyState = document.getElementById("empty-state");
 
