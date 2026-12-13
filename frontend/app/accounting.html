@@ -181,63 +181,67 @@
         </div>
 
         <!-- The one profit figure: same calculation as the EÜR page -->
-        <div class="bg-white border-2 border-brand p-4 rounded-xl shadow-sm space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <h3 class="font-bold">Gewinn nach Zahlungsdatum (EÜR)</h3>
+        <div class="bg-white border-2 border-brand p-5 rounded-xl shadow-sm space-y-4">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                    <h3 class="font-bold text-lg">Dein Gewinn im Zeitraum</h3>
+                    <p class="text-sm text-slate-600">Nach Zahlungsdatum, gerechnet wie in der EÜR.</p>
+                </div>
                 <a href="euer.html" class="text-sm text-brand-deep underline">Einzelheiten und Annahmen</a>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div><p class="text-slate-500 text-sm">Betriebseinnahmen</p><p id="o-income" class="text-xl font-bold text-slate-900">—</p></div>
-                <div><p class="text-slate-500 text-sm">Betriebsausgaben</p><p id="o-costs" class="text-xl font-bold text-red-600">—</p></div>
-                <div><p class="text-slate-500 text-sm">Gewinn (Überschuss)</p><p id="o-surplus" class="text-2xl font-bold text-slate-900">—</p></div>
+            <div class="flex flex-wrap items-end gap-x-10 gap-y-4">
+                <div><p class="text-slate-600 text-sm font-semibold">Gewinn (Überschuss)</p><p id="o-surplus" class="text-4xl font-bold tracking-tight text-slate-900">—</p></div>
+                <div><p class="text-slate-600 text-sm">Betriebseinnahmen</p><p id="o-income" class="text-xl font-semibold text-slate-900">—</p></div>
+                <div><p class="text-slate-600 text-sm">Betriebsausgaben</p><p id="o-costs" class="text-xl font-semibold text-slate-700">—</p></div>
             </div>
             <div id="o-warnings" class="space-y-1 text-sm text-amber-800"></div>
-            <p class="text-xs text-slate-400">Gerechnet wie auf der EÜR-Seite. Vorbereitung, keine Steuererklärung. Für Jobcenter und Umsatzsteuer gelten eigene Seiten.</p>
+            <p class="text-xs text-slate-600">Vorbereitung, keine Steuererklärung. Für Jobcenter und Umsatzsteuer gelten eigene Seiten.</p>
         </div>
 
         <div>
             <h3 class="font-bold">Verkaufsanalyse nach Verkaufsdatum</h3>
-            <p class="text-xs text-slate-500">Nur zur Kontrolle deiner Verkäufe, nicht für die Steuer: Erstattungen und Gebühren stehen beim Verkauf, Ware zählt erst beim Verkauf.</p>
+            <p class="text-sm text-slate-600">Nur zur Kontrolle deiner Verkäufe, nicht für die Steuer. Hier zählt das Verkaufsdatum, oben das Zahlungsdatum – darum weicht das Verkaufsergebnis vom Gewinn oben ab.</p>
         </div>
 
         <!-- Totals -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-500 text-sm">Einnahmen</p>
+                <p class="text-slate-600 text-sm">Einnahmen</p>
                 <p id="t-revenue" class="text-xl font-bold text-slate-900">—</p>
-                <p id="t-orders" class="text-xs text-slate-400"></p>
-            </div>
-            <div class="bg-white border-2 border-emerald-500 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-500 text-sm">Netto-Einnahmen (nach Erstattungen)</p>
-                <p id="t-net-revenue" class="text-xl font-bold text-emerald-700">—</p>
-                <p class="text-xs text-slate-400">Einnahmen − Rückerstattungen = tatsächlich erhalten</p>
+                <p id="t-orders" class="text-xs text-slate-600"></p>
             </div>
             <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-500 text-sm">Rückerstattungen</p>
-                <p id="t-refunds" class="text-xl font-bold text-red-600">—</p>
-                <p id="t-refund-orders" class="text-xs text-slate-400"></p>
+                <p class="text-slate-600 text-sm">Netto-Einnahmen (nach Erstattungen)</p>
+                <p id="t-net-revenue" class="text-xl font-bold text-slate-900">—</p>
+                <p class="text-xs text-slate-600">Einnahmen − Rückerstattungen = tatsächlich erhalten</p>
             </div>
             <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-500 text-sm">Verkaufsgebühren (alle Plattformen)</p>
-                <p id="t-fees" class="text-xl font-bold text-red-600">—</p>
+                <p class="text-slate-600 text-sm">Rückerstattungen</p>
+                <p id="t-refunds" class="text-xl font-bold text-slate-700">—</p>
+                <p id="t-refund-orders" class="text-xs text-slate-600"></p>
             </div>
             <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-500 text-sm">Versandetiketten</p>
-                <p id="t-labels" class="text-xl font-bold text-red-600">—</p>
-                <p class="text-xs text-slate-400">bei eBay gekaufte Etiketten</p>
+                <p class="text-slate-600 text-sm">Verkaufsgebühren (alle Plattformen)</p>
+                <p id="t-fees" class="text-xl font-bold text-slate-700">—</p>
             </div>
             <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-500 text-sm">Warenkosten</p>
-                <p id="t-goods" class="text-xl font-bold text-red-600">—</p>
-                <p class="text-xs text-slate-400">Einkauf + Lieferantenversand + Verpackung</p>
+                <p class="text-slate-600 text-sm">Versandetiketten</p>
+                <p id="t-labels" class="text-xl font-bold text-slate-700">—</p>
+                <p class="text-xs text-slate-600">eBay-Etiketten und Briefmarken</p>
             </div>
             <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-500 text-sm">Sonstige Ausgaben</p>
-                <p id="t-expenses" class="text-xl font-bold text-red-600">—</p>
+                <p class="text-slate-600 text-sm">Warenkosten</p>
+                <p id="t-goods" class="text-xl font-bold text-slate-700">—</p>
+                <p class="text-xs text-slate-600">Einkauf + Lieferantenversand + Verpackung</p>
             </div>
-            <div class="bg-white border-2 border-brand p-4 rounded-xl shadow-sm col-span-2 lg:col-span-1">
-                <p class="text-slate-500 text-sm">Verkaufsergebnis (Kontrolle)</p>
-                <p id="t-net" class="text-2xl font-bold text-slate-900">—</p>
+            <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
+                <p class="text-slate-600 text-sm">Sonstige Ausgaben</p>
+                <p id="t-expenses" class="text-xl font-bold text-slate-700">—</p>
+            </div>
+            <div class="bg-slate-50 border border-slate-300 p-4 rounded-xl shadow-sm col-span-2 lg:col-span-1">
+                <p class="text-slate-600 text-sm font-semibold">Verkaufsergebnis (Kontrolle)</p>
+                <p id="t-net" class="text-xl font-bold text-slate-900">—</p>
+                <p class="text-xs text-slate-600">nicht dein Steuer-Gewinn, siehe oben</p>
             </div>
         </div>
 
@@ -255,6 +259,18 @@
         </div>
 
         <div id="warnings" class="space-y-2"></div>
+
+        <!-- Chart: Verkaufsergebnis per period -->
+        <div id="chart-wrap" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm p-4">
+            <div class="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+                <h3 class="font-bold">Verkaufsergebnis <span id="chart-unit">pro Tag</span></h3>
+                <p class="flex items-center gap-4 text-sm text-slate-600">
+                    <span class="flex items-center gap-1.5"><span class="inline-block w-2.5 h-2.5 rounded-sm" style="background:#059669"></span>Plus</span>
+                    <span class="flex items-center gap-1.5"><span class="inline-block w-2.5 h-2.5 rounded-sm" style="background:#dc2626"></span>Minus</span>
+                </p>
+            </div>
+            <div id="chart" class="relative" style="height:220px"></div>
+        </div>
 
         <!-- Series -->
         <div id="series-wrap" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
@@ -283,7 +299,7 @@
             <div id="cat-list" data-numbered="list" class="text-sm space-y-1"></div>
         </div>
 
-        <p class="text-xs text-slate-400">
+        <p class="text-xs text-slate-600">
             Hinweis: Wareneinkauf nicht zusätzlich unter „Ausgaben“ erfassen – er ist über die Produktkosten
             (Einkauf, Lieferantenversand, Verpackung) bereits enthalten. Dies ist eine betriebswirtschaftliche
             Übersicht, keine Steuererklärung.
@@ -404,11 +420,110 @@
         document.querySelectorAll("#presets button").forEach(b => b.addEventListener("click", () => applyPreset(b.dataset.preset)));
 
         function money(v) { return `${Number(v).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`; }
+        // Costs are normal business, not a loss: shown in grey with a minus sign.
+        // Red is kept for an actual loss only.
+        function cost(v) { return Number(v) > 0 ? `−${money(v)}` : money(v); }
         function colored(el, v) {
             el.innerText = money(v);
-            el.classList.toggle("text-emerald-600", Number(v) >= 0);
-            el.classList.toggle("text-brand-deep", Number(v) < 0);
+            el.classList.toggle("text-emerald-700", Number(v) >= 0);
+            el.classList.toggle("text-red-600", Number(v) < 0);
         }
+
+        // Bar chart of the Verkaufsergebnis per period: bars grow from the zero line,
+        // green above (plus), red below (minus); hover or focus a bar for its numbers.
+        const CHART_PLUS = "#059669", CHART_MINUS = "#dc2626";
+        let chartData = null;
+
+        function shortLabel(label, group) {
+            if (group === "day") return label.slice(0, 6);
+            if (group === "week") return label.split(" (")[0];
+            return label;
+        }
+
+        function niceStep(range) {
+            const raw = range / 4;
+            const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+            const n = raw / mag;
+            return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * mag;
+        }
+
+        function barPath(x, y0, y1, w) {
+            // Rounded (4px) at the data end, square at the zero line.
+            const up = y1 < y0, h = Math.abs(y1 - y0), r = Math.min(4, h, w / 2);
+            if (h < 0.5) return "";
+            const t = up ? y1 : y0, b = up ? y0 : y1;
+            return up
+                ? `M${x},${b} V${t + r} Q${x},${t} ${x + r},${t} H${x + w - r} Q${x + w},${t} ${x + w},${t + r} V${b} Z`
+                : `M${x},${t} V${b - r} Q${x},${b} ${x + r},${b} H${x + w - r} Q${x + w},${b} ${x + w},${b - r} V${t} Z`;
+        }
+
+        function renderChart() {
+            const wrap = document.getElementById("chart-wrap");
+            const box = document.getElementById("chart");
+            if (!chartData || chartData.series.length < 2) { wrap.classList.add("hidden"); return; }
+            wrap.classList.remove("hidden");
+            const { series, group } = chartData;
+            document.getElementById("chart-unit").innerText =
+                { day: "pro Tag", week: "pro Woche", month: "pro Monat", year: "pro Jahr" }[group] || "";
+
+            const W = box.clientWidth, H = box.clientHeight;
+            const m = { l: 56, r: 8, t: 10, b: 26 };
+            const pw = W - m.l - m.r, ph = H - m.t - m.b;
+            const vals = series.map(r => Number(r.net_profit));
+            let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+            if (hi === lo) hi = lo + 1;
+            const step = niceStep(hi - lo);
+            lo = Math.floor(lo / step) * step;
+            hi = Math.ceil(hi / step) * step;
+            const y = v => m.t + ph - ((v - lo) / (hi - lo)) * ph;
+            const fmt = v => Number(v).toLocaleString("de-DE", { maximumFractionDigits: step < 1 ? 2 : 0 }) + " €";
+
+            let svg = "";
+            for (let v = lo; v <= hi + step / 2; v += step) {
+                const yy = Math.round(y(v)) + 0.5;
+                const zero = Math.abs(v) < step / 1000;
+                svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${yy}" y2="${yy}" stroke="${zero ? "#94a3b8" : "#e2e8f0"}" stroke-width="1"/>`;
+                svg += `<text x="${m.l - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="#475569">${fmt(zero ? 0 : v)}</text>`;
+            }
+            const slot = pw / series.length;
+            const bw = Math.max(2, Math.min(24, slot - 2));
+            const every = Math.max(1, Math.ceil(46 / slot));
+            series.forEach((r, i) => {
+                const v = Number(r.net_profit);
+                const x = m.l + i * slot + (slot - bw) / 2;
+                svg += `<path d="${barPath(x, y(0), y(v), bw)}" fill="${v >= 0 ? CHART_PLUS : CHART_MINUS}"/>`;
+                if (i % every === 0) svg += `<text x="${m.l + i * slot + slot / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="#475569">${esc(shortLabel(r.label, group))}</text>`;
+                svg += `<rect data-i="${i}" x="${m.l + i * slot}" y="${m.t}" width="${slot}" height="${ph}" fill="transparent" tabindex="0" aria-label="${esc(r.label)}: ${esc(money(v))}" style="outline:none;cursor:default"/>`;
+            });
+            const total = vals.reduce((a, b) => a + b, 0);
+            box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="Verkaufsergebnis ${esc(document.getElementById("chart-unit").innerText)}, Summe ${esc(money(total))}. Die Zahlen stehen auch in der Tabelle darunter.">${svg}</svg>
+                <div id="chart-tip" class="hidden absolute pointer-events-none bg-white border border-slate-200 rounded-lg shadow-md px-3 py-2 text-xs text-slate-700 whitespace-nowrap"></div>`;
+
+            const tip = document.getElementById("chart-tip");
+            const show = el => {
+                const r = series[Number(el.dataset.i)];
+                const v = Number(r.net_profit);
+                tip.innerHTML = `<p class="font-semibold text-slate-900">${esc(r.label)}</p>
+                    <p>Verkaufsergebnis: <b class="${v >= 0 ? "text-emerald-700" : "text-red-600"}">${esc(money(v))}</b></p>
+                    <p>Bestellungen: ${r.orders} · Einnahmen: ${esc(money(r.revenue))}</p>`;
+                tip.classList.remove("hidden");
+                const cx = Number(el.getAttribute("x")) + slot / 2;
+                const left = Math.min(Math.max(cx - tip.offsetWidth / 2, 0), W - tip.offsetWidth);
+                tip.style.left = `${left}px`;
+                tip.style.top = `${Math.max(0, Math.min(y(v), y(0)) - tip.offsetHeight - 8)}px`;
+                el.setAttribute("fill", "rgba(148,163,184,0.12)");
+            };
+            const hide = el => { tip.classList.add("hidden"); el.setAttribute("fill", "transparent"); };
+            box.querySelectorAll("rect[data-i]").forEach(el => {
+                el.addEventListener("mouseenter", () => show(el));
+                el.addEventListener("mouseleave", () => hide(el));
+                el.addEventListener("focus", () => show(el));
+                el.addEventListener("blur", () => hide(el));
+            });
+        }
+
+        let chartResize;
+        window.addEventListener("resize", () => { clearTimeout(chartResize); chartResize = setTimeout(renderChart, 150); });
         function esc(s) {
             const map = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
             return String(s).replace(/[&<>"']/g, c => map[c]);
@@ -439,7 +554,7 @@
             const mine = ++officialRequest;
             const fields = ["o-income", "o-costs", "o-surplus"].map(id => document.getElementById(id));
             const warnings = document.getElementById("o-warnings");
-            fields.forEach(el => { el.innerText = "—"; el.classList.remove("text-emerald-600"); });
+            fields.forEach(el => { el.innerText = "—"; el.classList.remove("text-emerald-700", "text-red-600"); });
             warnings.innerHTML = "";
             try {
                 const response = await fetch(`${API_URL}/accounting/euer?start=${start}&end=${end}&group_by=year`, { headers: authHeaders() });
@@ -447,7 +562,7 @@
                 if (mine !== officialRequest) return;
                 if (!response.ok) throw new Error();
                 fields[0].innerText = money(data.total.income);
-                fields[1].innerText = money(data.total.costs);
+                fields[1].innerText = cost(data.total.costs);
                 colored(fields[2], data.total.surplus);
                 warnings.innerHTML = data.warnings.map(w => `<p>${esc(w)}</p>`).join("");
             } catch (err) {
@@ -471,12 +586,12 @@
                 document.getElementById("t-revenue").innerText = money(t.revenue);
                 document.getElementById("t-orders").innerText = `${t.orders} Bestellungen`;
                 document.getElementById("t-net-revenue").innerText = money(Number(t.revenue) - Number(t.refunds));
-                document.getElementById("t-refunds").innerText = money(Number(t.refunds) + Number(t.return_shipping));
+                document.getElementById("t-refunds").innerText = cost(Number(t.refunds) + Number(t.return_shipping));
                 document.getElementById("t-refund-orders").innerText = `${t.orders_refunded} Rückgabe(n), davon Rückversand ${money(t.return_shipping)}`;
-                document.getElementById("t-fees").innerText = money(t.ebay_fees);
-                document.getElementById("t-labels").innerText = money(t.shipping_labels);
-                document.getElementById("t-goods").innerText = money(t.goods_cost);
-                document.getElementById("t-expenses").innerText = money(t.expenses);
+                document.getElementById("t-fees").innerText = cost(t.ebay_fees);
+                document.getElementById("t-labels").innerText = cost(t.shipping_labels);
+                document.getElementById("t-goods").innerText = cost(t.goods_cost);
+                document.getElementById("t-expenses").innerText = cost(t.expenses);
                 colored(document.getElementById("t-net"), t.net_profit);
 
                 const warn = [];
@@ -484,6 +599,8 @@
                 if (t.orders_missing_fees > 0) warn.push(`${t.orders_missing_fees} Bestellung(en) ohne eBay-Gebühren – unter „Bestellungen“ mit eBay synchronisieren.`);
                 document.getElementById("warnings").innerHTML = warn.map(w => `<div class="bg-amber-50 text-amber-800 border border-amber-200 p-2 rounded-lg text-sm">${esc(w)}</div>`).join("");
 
+                chartData = { series: data.series, group };
+                renderChart();
                 document.getElementById("series-wrap").classList.toggle("hidden", data.series.length === 0);
                 document.getElementById("series-body").innerHTML = data.series.map(r => `
                     <tr class="border-b border-slate-100">
