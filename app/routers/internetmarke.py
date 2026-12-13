@@ -572,8 +572,8 @@ def _fetch_label_kept(base_url: str, db: Session, purchase: InternetmarkePurchas
     return result
 
 
-def _keep_problem(purchase: InternetmarkePurchase, order: Order | None) -> str | None:
-    """Why this stamp cannot be kept for another order, or None."""
+def _keep_problem(purchase: InternetmarkePurchase, order: Order | None, cancelling: bool = False) -> str | None:
+    """Why this stamp cannot be kept for another order, or None. cancelling: the order is about to be cancelled."""
     if purchase.status != "BOUGHT" or purchase.layout != FRANKING_ZONE:
         return "Nur Marken, die ohne Adresse gekauft wurden, können für eine andere Bestellung aufgehoben werden."
     if purchase.spare_since is not None:
@@ -582,7 +582,7 @@ def _keep_problem(purchase: InternetmarkePurchase, order: Order | None) -> str |
         return "Die Datei dieser Marke ist nicht mehr gespeichert."
     if purchase.created_at and _valid_until(purchase) < datetime.now(BERLIN).date():
         return "Diese Marke ist nicht mehr gültig."
-    if order is None or not (order.status == "canceled" or order_money.fully_refunded(order)):
+    if order is None or not (cancelling or order.status == "canceled" or order_money.fully_refunded(order)):
         return "Nur bei stornierten oder voll erstatteten Bestellungen."
     return None
 
@@ -1072,6 +1072,13 @@ def keep_for_next_order(purchase_id: uuid.UUID,
     problem = _keep_problem(purchase, order)
     if problem:
         raise HTTPException(status_code=400, detail=problem)
+    _keep(db, purchase, order)
+    db.commit()
+    return _purchase_out(purchase)
+
+
+def _keep(db: Session, purchase: InternetmarkePurchase, order: Order) -> None:
+    """Takes the stamp off the order and keeps it for the next one (no commit)."""
     # A print job still waiting for this order must not print the stamp a second time.
     db.query(PrintJob).filter(PrintJob.order_id == order.id, PrintJob.status == "pending").update(
         {PrintJob.status: "failed", PrintJob.error_message: "Marke aufgehoben", PrintJob.label_pdf_data: None},
@@ -1080,8 +1087,27 @@ def keep_for_next_order(purchase_id: uuid.UUID,
     purchase.order_id = None
     purchase.spare_since = datetime.now(timezone.utc)
     purchase.awaiting_print_since = None  # the catch-up printing must not print it for the old order
-    db.commit()
-    return _purchase_out(purchase)
+
+
+def stamp_of(db: Session, order: Order) -> InternetmarkePurchase | None:
+    """The stamp bought for this order, if any."""
+    return (db.query(InternetmarkePurchase)
+            .filter(InternetmarkePurchase.order_id == order.id, InternetmarkePurchase.status == "BOUGHT")
+            .order_by(InternetmarkePurchase.created_at.desc()).first())
+
+
+def keep_stamp_of_cancelled_order(db: Session, order: Order) -> dict:
+    """After an order was cancelled: keeps its stamp for the next order when that is possible (no commit).
+    {"stamp": False} without a stamp, else {"stamp": True, "kept": bool, "problem": str|None, "price_cents": int}."""
+    purchase = stamp_of(db, order)
+    if purchase is None:
+        return {"stamp": False, "kept": False, "problem": None}
+    problem = _keep_problem(purchase, order)
+    if problem is None:
+        _keep(db, purchase, order)
+    else:
+        purchase.awaiting_print_since = None  # never print it for a cancelled order
+    return {"stamp": True, "kept": problem is None, "problem": problem, "price_cents": purchase.price_cents}
 
 
 @router.post("/purchases/{purchase_id}/unkeep")
