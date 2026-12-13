@@ -5,13 +5,18 @@ and a right-click menu for the two things a seller might need mid-run:
 change settings, or quit.
 """
 
+import os
+import sys
 import threading
+import time
 
 import pystray
 from PIL import Image, ImageDraw
 
 from agent_core import PrintAgentWorker
 from folder_watcher import FolderWatcher, split_list
+from updater import UPDATED_FROM_ARG, Updater
+from version import VERSION
 
 
 def _make_icon_image(color: str) -> Image.Image:
@@ -82,9 +87,28 @@ def run_tray_app(config: dict) -> None:
         threading.Thread(target=lambda: run_setup_wizard(restart_with), daemon=True).start()
 
     def quit_app(icon, _item):
+        updater.stop()
         worker.stop()
         stop_folder_watchers()
         icon.stop()
+
+    def exit_for_update():
+        # The new version is already starting and waits for this one to end.
+        worker.stop()
+        stop_folder_watchers()
+        try:
+            icon.stop()
+        finally:
+            time.sleep(0.5)
+            os._exit(0)
+
+    updater = Updater(on_status, exit_for_update)
+
+    def on_visible(tray):
+        tray.visible = True
+        if UPDATED_FROM_ARG in sys.argv:
+            time.sleep(2)
+            notify(f"NettoDesk Agent wurde auf Version {VERSION} aktualisiert.")
 
     icon = pystray.Icon(
         "ExpressPrintAgent",
@@ -92,6 +116,7 @@ def run_tray_app(config: dict) -> None:
         "NettoDesk Agent",
         menu=pystray.Menu(
             pystray.MenuItem(status_menu_text, None, enabled=False),
+            pystray.MenuItem(f"Version {VERSION}", None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Einstellungen ändern", open_settings),
             pystray.MenuItem("Beenden", quit_app),
@@ -100,4 +125,5 @@ def run_tray_app(config: dict) -> None:
 
     worker.start()
     start_folder_watcher(config)
-    icon.run()
+    updater.start()
+    icon.run(setup=on_visible)

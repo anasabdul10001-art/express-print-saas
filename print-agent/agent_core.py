@@ -14,6 +14,7 @@ import requests
 
 from config import API_BASE_URL
 from printing import download_to_temp, print_pdf
+from version import VERSION
 
 POLL_INTERVAL_SECONDS = 7  # matches the cadence assumed in the backend's docstrings
 
@@ -35,7 +36,7 @@ class PrintAgentWorker:
         self._thread: threading.Thread | None = None
 
     def _headers(self) -> dict:
-        return {"Authorization": f"Bearer {self.api_key}"}
+        return {"Authorization": f"Bearer {self.api_key}", "X-Agent-Version": VERSION}
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._run, daemon=True)

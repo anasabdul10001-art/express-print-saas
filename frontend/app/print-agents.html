@@ -166,6 +166,14 @@
             </a>
         </div>
 
+        <div id="update-hint" class="hidden bg-amber-50 border border-amber-200 p-4 rounded-xl space-y-3" role="status">
+            <p class="text-sm text-amber-800" data-i18n="printAgents.updateHint">Mindestens ein Druckprogramm ist veraltet.</p>
+            <a href="https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/PrintAgentSetup.exe"
+               class="inline-block bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition text-sm">
+                <span data-i18n="printAgents.updateButton">⬇ Neue Version herunterladen</span>
+            </a>
+        </div>
+
         <!-- Setup guide -->
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
             <h3 class="text-lg font-bold" data-i18n="printAgents.guideTitle">So richtest du automatisches Drucken ein</h3>
@@ -263,6 +271,7 @@
                         <th class="p-3" data-i18n="printAgents.colName">Name</th>
                         <th class="p-3" data-i18n="printAgents.colStatus">Status</th>
                         <th class="p-3" data-i18n="printAgents.colLastSeen">Zuletzt gesehen</th>
+                        <th class="p-3" data-i18n="printAgents.colVersion">Version</th>
                         <th class="p-3" data-i18n="printAgents.colActions">Aktionen</th>
                     </tr>
                 </thead>
@@ -448,7 +457,40 @@
             }
         }
 
+        let latestVersion = null;
+
+        function parseVersion(v) {
+            return /^\d+(\.\d+)*$/.test(v || "") ? v.split(".").map(Number) : null;
+        }
+
+        // Older than the newest release? A program without a version is older than 1.2.
+        function isOutdated(agent) {
+            const latest = parseVersion(latestVersion);
+            if (!latest || agent.status === "disabled" || !agent.last_seen_at) return false;
+            const own = parseVersion(agent.agent_version);
+            if (!own) return true;
+            for (let i = 0; i < Math.max(own.length, latest.length); i++) {
+                const a = own[i] || 0, b = latest[i] || 0;
+                if (a !== b) return a < b;
+            }
+            return false;
+        }
+
+        function versionCell(agent) {
+            const text = agent.agent_version ? escapeHtml(agent.agent_version) : t("printAgents.versionUnknown");
+            if (!agent.last_seen_at) return `<span class="text-slate-400">–</span>`;
+            if (isOutdated(agent)) {
+                return `<span class="text-slate-700">${text}</span> <span class="ml-1 px-2 py-0.5 rounded text-xs bg-amber-100 text-amber-800">${t("printAgents.versionOutdated")}</span>`;
+            }
+            return `<span class="text-slate-700">${text}</span>`;
+        }
+
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+        }
+
         function renderAgents(agents) {
+            document.getElementById("update-hint").classList.toggle("hidden", !agents.some(isOutdated));
             const tbody = document.getElementById("agents-tbody");
             const emptyState = document.getElementById("empty-state");
             const tableWrap = document.getElementById("table-wrap");
@@ -470,6 +512,7 @@
                         <span class="px-2 py-1 rounded text-xs ${s.cls}">${s.text}</span>
                     </td>
                     <td class="p-3 text-slate-500">${formatDate(a.last_seen_at)}</td>
+                    <td class="p-3">${versionCell(a)}</td>
                     <td class="p-3">
                         ${a.status === "disabled"
                             ? `<button onclick='toggleAgent(${JSON.stringify(a.id)}, ${JSON.stringify(a.name)}, false)' class="text-emerald-600 hover:text-emerald-700 text-xs">${t("printAgents.enable")}</button>`
@@ -494,7 +537,17 @@
             }
         }
 
+        async function loadLatestVersion() {
+            try {
+                const response = await fetch(`${API_URL}/print-agents/latest-version`, { headers: authHeaders() });
+                if (!response.ok) return;
+                latestVersion = (await response.json()).version;
+                if (lastAgents) renderAgents(lastAgents);
+            } catch (err) { /* no hint without the newest version */ }
+        }
+
         loadAgents();
+        loadLatestVersion();
         document.addEventListener("langchange", () => { if (lastAgents) renderAgents(lastAgents); });
     </script>
 </body>
