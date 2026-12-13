@@ -173,3 +173,43 @@ def test_typed_text_gives_nothing_for_system_empty_or_broken_mails():
     assert ebay_extras_service.typed_text('<html><div id="UserInputtedText">offen<div>Max</html>') is None
     assert ebay_extras_service.typed_text(None) is None
     assert ebay_extras_service.typed_text("Passt das Kabel?") == "Passt das Kabel?"
+
+
+def test_translate_masks_data_and_asks_for_the_chosen_language(register, client, monkeypatch):
+    headers = _connect(register, client, monkeypatch)
+    body = {"text": "Guten Abend, falscher Artikel. Bitte an max@x.de schreiben.", "buyer_name": "Max Muster"}
+    # off until switched on, like the reply drafts
+    assert client.post("/ebay/translate", headers=headers, json=body).status_code == 503
+    monkeypatch.setattr(ai_reply_service.settings, "groq_api_key", "g")
+    monkeypatch.setattr(ai_reply_service.settings, "ai_reply_enabled", True)
+    seen = []
+
+    def fake_post(url, **k):
+        seen.append(k["json"])
+        return _Resp({"choices": [{"message": {"content": "مساء الخير، المنتج غلط."}}]})
+
+    monkeypatch.setattr(ai_reply_service.httpx, "post", fake_post)
+    out = client.post("/ebay/translate", headers=headers, json=body).json()
+    assert out["translation"] == "مساء الخير، المنتج غلط." and out["target"] == "ar" and out["provider"] == "groq"
+    assert "[E-MAIL]" in out["sent_text"] and "max@x.de" not in str(seen)
+    assert "Arabisch" in seen[0]["messages"][0]["content"]
+
+    tr = client.post("/ebay/translate", headers=headers, json=dict(body, target="tr")).json()
+    assert tr["target"] == "tr" and "Türkisch" in seen[-1]["messages"][0]["content"]
+    assert client.post("/ebay/translate", headers=headers, json=dict(body, target="xx")).status_code == 503
+    assert client.post("/ebay/translate", headers=headers, json={"text": "<html><body>x</body></html>"}).status_code == 422
+
+
+def test_empty_ai_answer_falls_through_to_the_next_provider(register, client, monkeypatch):
+    headers = _connect(register, client, monkeypatch)
+    monkeypatch.setattr(ai_reply_service.settings, "groq_api_key", "g")
+    monkeypatch.setattr(ai_reply_service.settings, "openrouter_api_key", "o")
+    monkeypatch.setattr(ai_reply_service.settings, "ai_reply_enabled", True)
+
+    def fake_post(url, **k):
+        content = "" if "groq" in url else "Hello"
+        return _Resp({"choices": [{"message": {"content": content}}]})
+
+    monkeypatch.setattr(ai_reply_service.httpx, "post", fake_post)
+    out = client.post("/ebay/translate", headers=headers, json={"text": "Hallo", "target": "en"}).json()
+    assert out["translation"] == "Hello" and out["provider"] == "openrouter"
