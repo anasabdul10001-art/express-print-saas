@@ -135,6 +135,7 @@ class Settings(BaseSettings):
     operator_small_business: bool = True
     # Daily removal of personal data that is no longer needed (services/retention_service.py)
     retention_enabled: bool = True
+    background_jobs_enabled: bool = True  # morning alert e-mail + automatic buyer feedback
     # AI safeguards. Reply drafts send buyer messages (eBay content) to AI services, so
     # they stay off until eBay's licence and the provider's data terms are checked.
     ai_reply_enabled: bool = False

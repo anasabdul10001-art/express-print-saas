@@ -14,6 +14,7 @@ from app.config import settings
 from app.core.deps import get_current_user, get_db
 from app.models.seller_watch import SellerDay, SellerListing, SellerListingDay, WatchedSeller
 from app.models.user import User
+from app.services import plan_features
 from app.services import ebay_browse_service as browse
 from app.services import seller_watch_service as svc
 
@@ -119,11 +120,7 @@ def add_watched(payload: WatchCreate, current_user: User = Depends(get_current_u
         return _summary(db, existing)
 
     count = db.query(func.count(WatchedSeller.id)).filter(WatchedSeller.tenant_id == current_user.tenant_id).scalar()
-    if count >= settings.seller_watch_max_per_tenant:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Höchstens {settings.seller_watch_max_per_tenant} Händler gleichzeitig. Bitte zuerst einen entfernen.",
-        )
+    plan_features.check_room(db, current_user.tenant_id, "seller_watch_limit", count, "Händler")
 
     try:
         if not _seller_exists(seller):

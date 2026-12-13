@@ -97,8 +97,16 @@
 
         function renderPlan(plan) {
             const price = formatPrice(plan);
+            const watch = (value, label) => featureLine(value === null || value === undefined ? label : `${value} ${label}`);
             const limits = [
                 limitLine(plan.order_limit, t("pricing.limitOrders")),
+                plan.seller_watch_limit === 0 ? "" : watch(plan.seller_watch_limit, t("pricing.limitSellers")),
+                plan.item_watch_limit === 0 ? "" : watch(plan.item_watch_limit, t("pricing.limitItems")),
+                plan.tracked_search_limit === 0 ? "" : limitLine(plan.tracked_search_limit, t("pricing.limitSearches")),
+                plan.accounting_enabled === false
+                    ? `<li class="flex items-start gap-3"><span class="mt-0.5 flex-shrink-0 w-5 h-5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-xs">–</span><span class="text-sm text-slate-400">${t("pricing.accountingNo")}</span></li>`
+                    : featureLine(t("pricing.accountingYes")),
+                featureLine(t("pricing.allPlansExtras")),
             ].join("");
             const features = (plan.features || []).map(featureLine).join("");
 

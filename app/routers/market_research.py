@@ -8,6 +8,7 @@ from app.config import settings
 from app.core.deps import get_current_user, get_db
 from app.models.market_research import MarketSnapshot, TrackedSearch
 from app.models.user import User
+from app.services import plan_features
 from app.schemas.market_research import (
     MarketResearchItem,
     MarketSnapshotOut,
@@ -72,6 +73,9 @@ def create_tracked_search(
     )
     if existing:
         return existing
+
+    count = db.query(TrackedSearch).filter(TrackedSearch.tenant_id == current_user.tenant_id).count()
+    plan_features.check_room(db, current_user.tenant_id, "tracked_search_limit", count, "verfolgte Suchen")
 
     tracked = TrackedSearch(tenant_id=current_user.tenant_id, query=payload.query)
     db.add(tracked)

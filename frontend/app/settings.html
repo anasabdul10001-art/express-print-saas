@@ -405,6 +405,26 @@
                 <span id="porto-mode-message" class="text-slate-500"></span>
             </div>
         </section>
+        <section id="benachrichtigungen" class="bg-white border border-slate-200 rounded-xl p-6 space-y-4 text-sm">
+            <h3 class="text-lg font-bold">Benachrichtigungen und Automatik</h3>
+            <div class="space-y-1">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="alert-email"> Hinweise jeden Morgen per E-Mail</label>
+                <p class="text-slate-500">Um 7 Uhr bekommst du die offenen Hinweise vom Dashboard: Bestellungen, die auf den Versand warten, knapper Bestand, Preisänderungen bei beobachteten Produkten, starke Verkäufe bei beobachteten Händlern. Keine Hinweise, keine E-Mail.</p>
+            </div>
+            <div class="space-y-2">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="auto-feedback"> Käufern automatisch eine positive Bewertung geben</label>
+                <p class="text-slate-500">Sobald eine eBay-Bestellung hier als versendet gilt und nicht erstattet wurde, gibt NettoDesk dem Käufer eine positive Bewertung (höchstens einmal pro Stunde geprüft). Offene, stornierte und erstattete Bestellungen bekommen keine.</p>
+                <label class="block">Bewertungstext (höchstens 80 Zeichen)
+                    <input id="auto-feedback-text" maxlength="80" placeholder="Vielen Dank für Ihren Einkauf! Gerne wieder." class="mt-1 block w-full max-w-lg p-2 border border-slate-300 rounded">
+                </label>
+                <button type="button" id="auto-feedback-preview" class="border border-slate-300 rounded px-3 py-1.5">Wer bekommt jetzt eine Bewertung?</button>
+                <ul id="auto-feedback-list" class="list-disc pl-5 text-slate-600"></ul>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="notifications-save" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">Speichern</button>
+                <span id="notifications-message" class="text-slate-500"></span>
+            </div>
+        </section>
         <section class="bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-sm">
             <h3 class="text-lg font-bold">Datenschutz</h3>
             <label class="block">Käuferdaten abgeschlossener Bestellungen entfernen nach
@@ -1072,6 +1092,36 @@
             const r = await fetch(`${API_URL}/account/retention`, { method: "PUT", headers: authHeaders(true), body: JSON.stringify({ months }) });
             if (r.ok) { savedRetention = months; privacyMessage("Gespeichert.", false); }
             else privacyMessage("Die Frist konnte nicht gespeichert werden.", true);
+        };
+        (async () => {
+            const r = await fetch(`${API_URL}/tenants/me`, { headers: authHeaders() });
+            if (!r.ok) return;
+            const me = await r.json();
+            document.getElementById("alert-email").checked = !!me.alert_email_enabled;
+            document.getElementById("auto-feedback").checked = !!me.auto_feedback_enabled;
+            document.getElementById("auto-feedback-text").value = me.auto_feedback_text || "";
+        })();
+        document.getElementById("notifications-save").onclick = async () => {
+            const message = document.getElementById("notifications-message");
+            const r = await fetch(`${API_URL}/tenants/me/notifications`, { method: "PATCH", headers: authHeaders(true),
+                body: JSON.stringify({
+                    alert_email_enabled: document.getElementById("alert-email").checked,
+                    auto_feedback_enabled: document.getElementById("auto-feedback").checked,
+                    auto_feedback_text: document.getElementById("auto-feedback-text").value,
+                }) });
+            message.textContent = r.ok ? "Gespeichert." : "Konnte nicht gespeichert werden.";
+        };
+        document.getElementById("auto-feedback-preview").onclick = async () => {
+            const list = document.getElementById("auto-feedback-list");
+            list.innerHTML = "<li>Wird bei eBay nachgesehen …</li>";
+            const r = await fetch(`${API_URL}/ebay/feedback/preview`, { headers: authHeaders() });
+            if (!r.ok) { list.innerHTML = "<li>eBay konnte gerade nicht gefragt werden.</li>"; return; }
+            const accounts = await r.json();
+            const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+            const rows = accounts.flatMap(a => a.error
+                ? [`<li>${esc(a.account)}: ${esc(a.error)}</li>`]
+                : a.due.map(d => `<li>${esc(d.buyer)} – ${esc(d.title)}</li>`));
+            list.innerHTML = rows.length ? rows.join("") : (accounts.length ? "<li>Gerade niemand: alle versendeten Bestellungen sind schon bewertet.</li>" : "<li>Kein eBay-Konto verbunden.</li>");
         };
         document.getElementById("data-export").onclick = async () => {
             const r = await fetch(`${API_URL}/account/export`, { headers: authHeaders() });
