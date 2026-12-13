@@ -245,6 +245,7 @@ AWAITING = """<?xml version="1.0" encoding="UTF-8"?>
  <Transaction><Buyer><UserID>shipped_buyer</UserID></Buyer><Item><ItemID>100</ItemID><Title>Kabel</Title></Item><TransactionID>1</TransactionID></Transaction>
  <Transaction><Buyer><UserID>open_buyer</UserID></Buyer><Item><ItemID>101</ItemID><Title>Hülle</Title></Item><TransactionID>2</TransactionID></Transaction>
  <Transaction><Buyer><UserID>refunded_buyer</UserID></Buyer><Item><ItemID>102</ItemID><Title>Adapter</Title></Item><TransactionID>3</TransactionID></Transaction>
+ <Transaction><Buyer><UserID>shipped_buyer</UserID></Buyer><Item><ItemID>103</ItemID><Title>Schon bewertet</Title></Item><TransactionID>4</TransactionID><FeedbackLeft><CommentType>Positive</CommentType></FeedbackLeft></Transaction>
  <Transaction><Item><ItemID>900</ItemID><Seller><UserID>someone_else</UserID></Seller><Title>Gekauft</Title></Item><TransactionID>9</TransactionID></Transaction>
 </TransactionArray></ItemsAwaitingFeedback></GetItemsAwaitingFeedbackResponse>"""
 

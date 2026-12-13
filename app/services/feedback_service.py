@@ -1,7 +1,8 @@
 """
 Automatic positive feedback for eBay buyers (Tenant.auto_feedback_enabled, off by default).
 
-eBay lists every sale the seller has not rated yet (Trading API GetItemsAwaitingFeedback). A buyer
+eBay lists every sale where feedback is still missing on either side (Trading API GetItemsAwaitingFeedback);
+a sale the seller already rated carries a FeedbackLeft element and is skipped. A buyer
 gets the seller's positive feedback once one of the buyer's orders from that eBay account has been
 shipped here and was not refunded in full - an order that is still open, cancelled or refunded never
 gets one. Sellers can only leave positive feedback for buyers on eBay, so there is nothing else to pick.
@@ -47,6 +48,8 @@ def awaiting(account: EbayAccount, db: Session) -> list[dict]:
             seller = _t(tx, "e:Item/e:Seller/e:UserID")
             if not buyer or buyer.lower() == own or (seller and seller.lower() != own):
                 continue  # a purchase of the seller's own, not a sale
+            if tx.find("e:FeedbackLeft", NS) is not None:
+                continue  # already rated by the seller; eBay keeps listing it until the buyer rates back
             found.append({"buyer": buyer, "item_id": _t(tx, "e:Item/e:ItemID"),
                           "transaction_id": _t(tx, "e:TransactionID"), "title": _t(tx, "e:Item/e:Title")})
         pages = _t(root, ".//e:PaginationResult/e:TotalNumberOfPages")
