@@ -36,6 +36,7 @@ from app.models.internetmarke import InternetmarkePurchase
 from app.models.order import Order
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.services import plan_features
 from app.services import order_money
 
 router = APIRouter(prefix="/accounting", tags=["accounting"])
@@ -92,7 +93,7 @@ def _blank():
     return {"revenue": ZERO, "refunds": ZERO, "return_shipping": ZERO, "shipping_labels": ZERO, "ebay_fees": ZERO, "goods_cost": ZERO, "expenses": ZERO, "orders": 0}
 
 
-@router.get("/summary")
+@router.get("/summary", dependencies=[Depends(plan_features.require_accounting)])
 def summary(
     start: date,
     end: date,

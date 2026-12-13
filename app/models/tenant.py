@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, String, DateTime, DECIMAL, Integer, CheckConstraint, ForeignKey
+from sqlalchemy import Boolean, Column, Date, String, DateTime, DECIMAL, Integer, CheckConstraint, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 
@@ -78,6 +78,13 @@ class Tenant(Base):
     billing_vat_id = Column(String(30), nullable=True)
     # Set once the welcome email for the first paid subscription has gone out.
     welcome_email_sent_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Positive feedback left automatically for eBay buyers once their order shipped (feedback_service.py).
+    auto_feedback_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    auto_feedback_text = Column(String(80), nullable=True)
+    # The morning e-mail with the open alerts (alert_email_service.py); sent_on = the last day it went out.
+    alert_email_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
+    alert_email_sent_on = Column(Date, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now())

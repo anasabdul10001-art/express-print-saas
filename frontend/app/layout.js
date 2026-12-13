@@ -84,8 +84,38 @@ window.ebayQuantityNote = function (results) {
         }
     }
 
+    // The accounting pages when the plan does not include accounting (Plan.accounting_enabled):
+    // the server refuses their data anyway, this shows why and where to change the plan.
+    const ACCOUNTING_PAGES = ["accounting.html", "euer.html", "eks.html", "ustva.html", "expenses.html"];
+    async function guardAccounting() {
+        const page = location.pathname.split("/").pop();
+        if (!ACCOUNTING_PAGES.includes(page)) return;
+        const token = localStorage.getItem("access_token");
+        if (!token) return;
+        const api = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
+        try {
+            const response = await fetch(`${api}/tenants/me`, { headers: { Authorization: `Bearer ${token}` } });
+            if (!response.ok) return;
+            const tenant = await response.json();
+            if (tenant.accounting_enabled !== false) return;
+            const main = document.querySelector("main");
+            if (!main) return;
+            const english = root.lang === "en";
+            const plan = String(tenant.plan_name || "").replace(/[&<>"']/g, "");
+            main.innerHTML = `
+                <div class="max-w-xl mx-auto mt-10 bg-white border border-slate-200 rounded-xl p-8 text-center space-y-4">
+                    <h2 class="text-xl font-bold">${english ? "Accounting is not part of your plan" : "Buchhaltung ist in deinem Plan nicht enthalten"}</h2>
+                    <p class="text-slate-600">${english
+                        ? `Your plan „${plan}“ does not include the profit report, VAT return, EKS and expenses.`
+                        : `Dein Plan „${plan}“ enthält keine EÜR, UStVA, EKS und Ausgaben.`}</p>
+                    <a href="plans.html" class="inline-block bg-brand text-ink font-bold px-5 py-2.5 rounded-lg">${english ? "See plans" : "Pläne ansehen"}</a>
+                </div>`;
+        } catch (err) { /* offline: the page shows its own error */ }
+    }
+
     document.addEventListener("DOMContentLoaded", () => {
         addPlansLink();
+        guardAccounting();
 
         const aside = document.querySelector("body aside");
         const nav = aside && aside.querySelector("nav");

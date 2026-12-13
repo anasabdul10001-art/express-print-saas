@@ -26,6 +26,7 @@ os.environ.setdefault("DHL_ENVIRONMENT", "SANDBOX")
 os.environ.setdefault("OPERATOR_SMALL_BUSINESS", "false")  # billing tests use the 19 % case; the app default is true
 os.environ.setdefault("SELLER_WATCH_ENABLED", "false")  # tests run the nightly read themselves
 os.environ.setdefault("RETENTION_ENABLED", "false")  # tests call the clean-up themselves
+os.environ.setdefault("BACKGROUND_JOBS_ENABLED", "false")  # tests run the e-mail and feedback jobs themselves
 os.environ.setdefault("REGISTRATION_OPEN", "true")  # sign-up is closed by default
 
 import pytest
