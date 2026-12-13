@@ -12,10 +12,12 @@ unhandled exception is shown in a message box instead.
 
 import ctypes
 import sys
+import time
 import traceback
 
 from autostart import enable_autostart
 from config import load_config
+from updater import UPDATED_FROM_ARG, delete_old_file_later
 
 
 def _start(config: dict) -> None:
@@ -25,21 +27,33 @@ def _start(config: dict) -> None:
     run_tray_app(config)
 
 
-def _already_running() -> bool:
+def _already_running(wait_seconds: float = 0) -> bool:
     # Two copies watching the same folder would print every label twice.
+    # After an update the old program is still closing, so the new one waits.
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    # The handle is deliberately never closed: it lives as long as the process.
-    kernel32.CreateMutexW(None, False, "NettoDeskAgent")
-    return ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        # The handle is deliberately never closed: it lives as long as the process.
+        handle = kernel32.CreateMutexW(None, False, "NettoDeskAgent")
+        if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+            return False
+        kernel32.CloseHandle(handle)
+        if time.monotonic() >= deadline:
+            return True
+        time.sleep(0.5)
 
 
 def main() -> None:
-    if _already_running():
+    after_update = UPDATED_FROM_ARG in sys.argv
+    if _already_running(wait_seconds=60 if after_update else 0):
+        if after_update:
+            return
         import tkinter.messagebox as messagebox
 
         messagebox.showinfo("NettoDesk Agent", "Der Agent läuft bereits (Symbol unten rechts neben der Uhr).")
         return
 
+    delete_old_file_later()
     config = load_config()
     if config is None:
         from setup_wizard import run_setup_wizard

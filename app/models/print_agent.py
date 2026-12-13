@@ -20,4 +20,6 @@ class PrintAgent(Base):
 
     status = Column(String(20), nullable=False, default="offline")  # online / offline / disabled
     last_seen_at = Column(DateTime(timezone=True))
+    # Sent by the program itself (X-Agent-Version) since 1.2.0; empty = older program.
+    agent_version = Column(String(20))
     created_at = Column(DateTime(timezone=True), server_default=func.now())

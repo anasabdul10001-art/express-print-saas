@@ -157,6 +157,7 @@ with engine.begin() as connection:
                    "own_address BOOLEAN NOT NULL DEFAULT false"):
         connection.execute(text(f"ALTER TABLE internetmarke_accounts ADD COLUMN IF NOT EXISTS {column}"))
     connection.execute(text("ALTER TABLE internetmarke_purchases ADD COLUMN IF NOT EXISTS awaiting_print_since TIMESTAMPTZ"))
+    connection.execute(text("ALTER TABLE print_agents ADD COLUMN IF NOT EXISTS agent_version VARCHAR(20)"))
     for column in ("layout VARCHAR(15)", "spare_since TIMESTAMPTZ",
                    "previous_order_id UUID REFERENCES orders(id) ON DELETE SET NULL", "reassigned_at TIMESTAMPTZ"):
         connection.execute(text(f"ALTER TABLE internetmarke_purchases ADD COLUMN IF NOT EXISTS {column}"))
