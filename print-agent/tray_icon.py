@@ -11,7 +11,7 @@ import pystray
 from PIL import Image, ImageDraw
 
 from agent_core import PrintAgentWorker
-from folder_watcher import FolderWatcher
+from folder_watcher import FolderWatcher, split_list
 
 
 def _make_icon_image(color: str) -> Image.Image:
@@ -38,25 +38,37 @@ def run_tray_app(config: dict) -> None:
         # explicit "refresh" call is needed for the status line below.
 
     worker = PrintAgentWorker(config, on_status)
-    watcher: FolderWatcher | None = None
+    watchers: list[FolderWatcher] = []
+
+    def notify(message: str) -> None:
+        # Printing happens with no clicks, so say what happened.
+        try:
+            icon.notify(message[:250], "NettoDesk Agent")
+        except Exception:  # noqa: BLE001 - a missing notification must not affect printing
+            pass
+
+    def stop_folder_watchers() -> None:
+        for watcher in watchers:
+            watcher.stop()
+        watchers.clear()
 
     def start_folder_watcher(cfg: dict) -> None:
-        nonlocal watcher
-        if watcher:
-            watcher.stop()
-            watcher = None
-        if cfg.get("watch_folder"):
-            paper_mm = (cfg.get("paper_width_mm", 100), cfg.get("paper_height_mm", 150))
-            watcher = FolderWatcher(cfg["watch_folder"], cfg["printer_name"], cfg.get("watch_rotation", 0), on_status, paper_mm)
+        stop_folder_watchers()
+        paper_mm = (cfg.get("paper_width_mm", 100), cfg.get("paper_height_mm", 150))
+        for folder in split_list(cfg.get("watch_folder")):
+            watcher = FolderWatcher(
+                folder, cfg["printer_name"], cfg.get("watch_rotation", 0), on_status, paper_mm,
+                patterns=cfg.get("watch_patterns") or "", on_result=notify,
+            )
             watcher.start()
+            watchers.append(watcher)
 
     def status_menu_text(_item):
         return state["status_text"]
 
     def open_settings(_icon, _item):
         worker.stop()
-        if watcher:
-            watcher.stop()
+        stop_folder_watchers()
         # Import here, not at module load, so the setup wizard's tkinter
         # window only ever appears when explicitly requested.
         from setup_wizard import run_setup_wizard
@@ -71,8 +83,7 @@ def run_tray_app(config: dict) -> None:
 
     def quit_app(icon, _item):
         worker.stop()
-        if watcher:
-            watcher.stop()
+        stop_folder_watchers()
         icon.stop()
 
     icon = pystray.Icon(

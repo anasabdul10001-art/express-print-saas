@@ -17,6 +17,17 @@ dialog.
    silently via a bundled copy of SumatraPDF, and reports the result back
    (`PATCH /print-jobs/{id}/status`).
 
+## Printing downloads automatically
+
+Settings -> tick the folder option. Choose the browser's download folder
+(several folders: separate with `;`) and keep the file name filter
+`eBay label*.pdf`. Every new download with a matching name is fitted to the
+paper and printed, but only if the PDF's "Creator" field is a known label tool
+(`LABEL_CREATORS` in `folder_watcher.py`); otherwise a notification says it was
+not printed. Files that were already there when the agent started are
+never printed, and nothing is moved. With an empty filter the folder is
+treated as labels-only: every PDF is printed and moved to `Gedruckt/`.
+
 ## Files
 
 | File               | Purpose |
