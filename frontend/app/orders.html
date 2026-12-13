@@ -559,6 +559,47 @@
             } catch (err) { showBanner("Serverfehler, bitte erneut versuchen.", true); }
         }
 
+        async function cancelOrder(orderId, button) {
+            const reason = document.getElementById("cr-" + orderId).value;
+            const backToStock = document.getElementById("cb-" + orderId).checked;
+            button.disabled = true;
+            try {
+                const checkResp = await fetch(`${API_URL}/orders/${orderId}/cancel-check`, { headers: authHeaders() });
+                if (checkResp.status === 401) { logout(); return; }
+                const info = await checkResp.json().catch(() => ({}));
+                if (!checkResp.ok) { showBanner(apiError(info, "Prüfung bei eBay fehlgeschlagen."), true); return; }
+                if (!info.way) { showBanner(info.problem || "eBay lässt diese Bestellung nicht stornieren.", true); return; }
+                const amount = info.amount ? euro(info.amount) : "der volle Betrag";
+                const lines = [info.way === "cancel"
+                    ? `eBay storniert die Bestellung und erstattet dem Käufer ${amount}.`
+                    : `Die Bestellung ist bei eBay schon als versendet gemeldet. Stornieren geht dort nicht mehr – der Käufer bekommt stattdessen ${amount} zurück.`];
+                if (reason === "out_of_stock") lines.push("Achtung: Bei diesem Grund vermerkt eBay einen Mangel in deinem Verkäuferstatus.");
+                if (info.stamp) lines.push(info.stamp_keepable
+                    ? "Die Briefmarke wird aufgehoben und für die nächste Bestellung mit dem gleichen Porto verwendet. Das gedruckte Etikett bitte wegwerfen."
+                    : `Die Briefmarke kann nicht aufgehoben werden: ${info.stamp_problem}`);
+                if (backToStock) lines.push("Die Ware kommt zurück ins Lager (auch bei eBay).");
+                lines.push("", "Das lässt sich nicht rückgängig machen. Jetzt ausführen?");
+                if (!confirm(lines.join("\n"))) return;
+                const response = await fetch(`${API_URL}/orders/${orderId}/cancel`, {
+                    method: "POST",
+                    headers: { ...authHeaders(), "Content-Type": "application/json" },
+                    body: JSON.stringify({ reason, back_to_stock: backToStock }),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { showBanner(apiError(data, "Stornieren fehlgeschlagen."), true); return; }
+                let text = data.way === "cancel" ? "Bei eBay storniert." : "Bei eBay voll erstattet.";
+                if (data.stamp && data.stamp.stamp) text += data.stamp.kept ? " Briefmarke aufgehoben." : ` Briefmarke nicht aufgehoben: ${data.stamp.problem}`;
+                const note = ebayQuantityNote(data.ebay_quantity_results);
+                showBanner(text + (note ? " " + note.text : ""), note ? note.isError : false);
+                loadOrders();
+            } catch (err) {
+                showBanner("Serverfehler, bitte in Seller Hub prüfen, ob storniert wurde.", true);
+            } finally {
+                button.disabled = false;
+            }
+        }
+
         async function deleteOrder(orderId, button) {
             if (!confirm(t("orders.deleteConfirm"))) return;
             button.disabled = true;
@@ -1102,6 +1143,21 @@ async function markAll() {
                                 <div class="text-xs ${order.total_profit >= 0 ? "text-emerald-600" : "text-red-600"}">${t("orders.profit")} ${euro(order.total_profit)}</div>
                                 ${order.refund_amount ? `<div class="text-xs font-semibold text-amber-700">Erstattet −${euro(order.refund_amount)}${order.item_returned_to_stock ? " (Ware zurück)" : " (Ware verloren)"}</div>` : ""}
                                 ${order.can_delete ? `<button type="button" onclick='deleteOrder(${JSON.stringify(order.id)}, this)' class="block ml-auto mt-1 text-xs text-red-600 hover:underline">${t("orders.delete")}</button>` : ""}
+                                ${order.source === "ebay" && order.external_order_ref && order.status !== "canceled" && !order.fully_refunded ? `
+                                <details class="text-xs text-slate-500 mt-1">
+                                    <summary class="cursor-pointer text-red-700 hover:text-red-800">Bestellung stornieren</summary>
+                                    <div class="mt-1 space-y-1 text-left max-w-xs ml-auto">
+                                        <label class="block">Grund
+                                            <select id="cr-${order.id}" class="p-1 rounded border border-slate-300">
+                                                <option value="buyer_asked">Käufer hat um Stornierung gebeten</option>
+                                                <option value="address">Problem mit der Lieferadresse</option>
+                                                <option value="out_of_stock">Artikel nicht lieferbar (zählt bei eBay als Mangel)</option>
+                                            </select>
+                                        </label>
+                                        <label class="block"><input id="cb-${order.id}" type="checkbox" checked> Ware zurück ins Lager</label>
+                                        <button type="button" onclick='cancelOrder(${JSON.stringify(order.id)}, this)' class="bg-red-700 hover:bg-red-800 text-white text-xs font-semibold py-1 px-3 rounded transition">Bei eBay stornieren</button>
+                                    </div>
+                                </details>` : ""}
                                 <details class="text-xs text-slate-500 mt-1">
                                     <summary class="cursor-pointer hover:text-slate-800">Rückgabe / Erstattung</summary>
                                     <div class="mt-1 space-y-1 text-left">
