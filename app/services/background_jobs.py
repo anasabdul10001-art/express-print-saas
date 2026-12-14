@@ -1,5 +1,6 @@
 """One background loop for the small recurring services: the morning alert e-mail
-(alert_email_service.py) and the automatic buyer feedback (feedback_service.py).
+(alert_email_service.py), the automatic buyer feedback (feedback_service.py) and the
+automatic acknowledgement of new buyer messages (auto_ack_service.py).
 Off with BACKGROUND_JOBS_ENABLED=false (the tests run each service themselves)."""
 
 import logging
@@ -8,14 +9,15 @@ import time
 
 from app.config import settings
 from app.database import SessionLocal
-from app.services import alert_email_service, feedback_service
+from app.services import alert_email_service, auto_ack_service, feedback_service
 
 log = logging.getLogger("background_jobs")
-LOOP_SECONDS = 600
+LOOP_SECONDS = 300  # buyers should get the acknowledgement quickly; the other jobs pace themselves
 
 
 def run_once() -> None:
-    for name, job in (("alert e-mail", alert_email_service.run_due), ("feedback", feedback_service.run_due)):
+    for name, job in (("alert e-mail", alert_email_service.run_due), ("feedback", feedback_service.run_due),
+                      ("auto ack", auto_ack_service.run_due)):
         try:
             with SessionLocal() as db:
                 job(db)

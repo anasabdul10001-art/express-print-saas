@@ -84,10 +84,12 @@ async function showMessages() {
     MESSAGES = data.items;
     const langPicker = data.ai_configured ? `<label class="flex items-center gap-2 text-sm text-slate-600">Übersetzen in
         <select onchange="setLang(this.value)" class="p-1 border border-slate-300 rounded">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === LANG ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>` : "";
-    panel.innerHTML = errorsBox(data.errors) + langPicker + (data.items.length ? numbered(data.items.map((m, i) => `
+    const ackLink = `<p class="text-xs text-slate-500">Automatische Eingangsbestätigung für neue Käufernachrichten: <a class="underline" href="settings.html#benachrichtigungen">Einstellungen</a></p>`;
+    panel.innerHTML = errorsBox(data.errors) + ackLink + langPicker + (data.items.length ? numbered(data.items.map((m, i) => `
         <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
             <div class="flex justify-between text-sm"><span class="font-semibold">${esc(m.sender)} <span class="text-slate-400 font-normal">· ${esc(m.account)}</span></span><span class="text-slate-400">${esc((m.date || "").slice(0, 10))}</span></div>
             <div class="text-sm font-semibold">${esc(m.subject)}</div>
+            ${m.auto_ack === "sent" ? `<span class="inline-block text-xs bg-emerald-100 text-emerald-800 rounded px-2 py-0.5">Eingangsbestätigung automatisch gesendet – Antwort noch offen</span>` : m.auto_ack === "failed" ? `<span class="inline-block text-xs bg-red-100 text-red-800 rounded px-2 py-0.5">Automatische Eingangsbestätigung fehlgeschlagen</span>` : ""}
             ${m.text ? `<div class="text-sm text-slate-700 whitespace-pre-wrap">${esc(m.text)}</div>
             ${data.ai_configured ? `<button onclick="translateMsg(${i}, this)" class="text-xs border border-sky-300 text-sky-800 bg-white font-semibold px-2 py-1 rounded">Nachricht übersetzen</button>${translationBox("mtr-" + i)}` : ""}` : `<p class="text-xs text-slate-400">Kein Nachrichtentext erkannt (z. B. eine Mitteilung von eBay). Bitte bei eBay ansehen.</p>`}
             ${data.ai_configured ? `<label class="block text-xs text-slate-500">Text für die KI – nur die Frage stehen lassen, Namen und persönliche Angaben löschen:

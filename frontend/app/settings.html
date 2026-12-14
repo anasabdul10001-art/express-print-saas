@@ -420,6 +420,19 @@
                 <button type="button" id="auto-feedback-preview" class="border border-slate-300 rounded px-3 py-1.5">Wer bekommt jetzt eine Bewertung?</button>
                 <ul id="auto-feedback-list" class="list-disc pl-5 text-slate-600"></ul>
             </div>
+            <div id="auto-ack-box" class="space-y-2">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="auto-ack"> Neue Käufernachrichten auf eBay automatisch bestätigen</label>
+                <p class="text-slate-500">Schreibt ein Käufer dir auf eBay, bekommt er nach wenigen Minuten einmal diesen festen Text als Antwort – ohne KI. Beantwortet werden nur Nachrichten, die nach dem Einschalten eintreffen, höchstens eine pro Käufer in 24 Stunden, keine Mitteilungen von eBay und keine, auf die du schon geantwortet hast. Die eigentliche Antwort schreibst weiter du.</p>
+                <label class="block">Text (höchstens 1000 Zeichen, kein HTML)
+                    <textarea id="auto-ack-text" maxlength="1000" rows="6" class="mt-1 block w-full max-w-lg p-2 border border-slate-300 rounded"></textarea>
+                </label>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" id="auto-ack-translate" class="border border-sky-300 text-sky-800 rounded px-3 py-1.5">Text übersetzen (Arabisch)</button>
+                    <button type="button" id="auto-ack-log-btn" class="border border-slate-300 rounded px-3 py-1.5">Zuletzt automatisch beantwortet</button>
+                </div>
+                <div id="auto-ack-translation" class="hidden"></div>
+                <ul id="auto-ack-log" class="list-disc pl-5 text-slate-600"></ul>
+            </div>
             <div class="flex flex-wrap items-center gap-2">
                 <button type="button" id="notifications-save" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">Speichern</button>
                 <span id="notifications-message" class="text-slate-500"></span>
@@ -1100,6 +1113,13 @@
             document.getElementById("alert-email").checked = !!me.alert_email_enabled;
             document.getElementById("auto-feedback").checked = !!me.auto_feedback_enabled;
             document.getElementById("auto-feedback-text").value = me.auto_feedback_text || "";
+            document.getElementById("auto-ack").checked = !!me.auto_ack_enabled;
+            let ackText = me.auto_ack_text || "";
+            if (!ackText) {
+                const d = await fetch(`${API_URL}/ebay/auto-ack/log`, { headers: authHeaders() });
+                if (d.ok) ackText = (await d.json()).default_text;
+            }
+            document.getElementById("auto-ack-text").value = ackText;
         })();
         document.getElementById("notifications-save").onclick = async () => {
             const message = document.getElementById("notifications-message");
@@ -1108,6 +1128,8 @@
                     alert_email_enabled: document.getElementById("alert-email").checked,
                     auto_feedback_enabled: document.getElementById("auto-feedback").checked,
                     auto_feedback_text: document.getElementById("auto-feedback-text").value,
+                    auto_ack_enabled: document.getElementById("auto-ack").checked,
+                    auto_ack_text: document.getElementById("auto-ack-text").value,
                 }) });
             message.textContent = r.ok ? "Gespeichert." : "Konnte nicht gespeichert werden.";
         };
@@ -1122,6 +1144,28 @@
                 ? [`<li>${esc(a.account)}: ${esc(a.error)}</li>`]
                 : a.due.map(d => `<li>${esc(d.buyer)} – ${esc(d.title)}</li>`));
             list.innerHTML = rows.length ? rows.join("") : (accounts.length ? "<li>Gerade niemand: alle versendeten Bestellungen sind schon bewertet.</li>" : "<li>Kein eBay-Konto verbunden.</li>");
+        };
+        document.getElementById("auto-ack-translate").onclick = async () => {
+            const box = document.getElementById("auto-ack-translation");
+            box.className = "text-slate-400";
+            box.textContent = "Übersetze …";
+            const r = await fetch(`${API_URL}/ebay/translate`, { method: "POST", headers: authHeaders(true),
+                body: JSON.stringify({ text: document.getElementById("auto-ack-text").value, target: "ar" }) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) { box.className = "text-red-600"; box.textContent = d.detail || "Übersetzung nicht möglich."; return; }
+            box.className = "max-w-lg p-2 rounded bg-sky-50 border border-sky-200 text-base whitespace-pre-wrap text-right";
+            box.dir = "rtl";
+            box.textContent = d.translation;
+        };
+        document.getElementById("auto-ack-log-btn").onclick = async () => {
+            const list = document.getElementById("auto-ack-log");
+            const r = await fetch(`${API_URL}/ebay/auto-ack/log`, { headers: authHeaders() });
+            if (!r.ok) { list.innerHTML = "<li>Konnte nicht geladen werden.</li>"; return; }
+            const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+            const label = { sent: "gesendet", failed: "fehlgeschlagen", skipped: "übersprungen", sending: "wird gesendet" };
+            const items = (await r.json()).items;
+            list.innerHTML = items.length ? items.map(i => `<li>${esc((i.date || "").slice(0, 16).replace("T", " "))} · ${esc(i.buyer)} · <b>${esc(label[i.status] || i.status)}</b>${i.detail ? " – " + esc(i.detail) : ""}</li>`).join("")
+                : "<li>Noch keine Nachricht automatisch beantwortet.</li>";
         };
         document.getElementById("data-export").onclick = async () => {
             const r = await fetch(`${API_URL}/account/export`, { headers: authHeaders() });
