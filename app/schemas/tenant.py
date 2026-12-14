@@ -41,6 +41,8 @@ class NotificationSettings(BaseModel):
     auto_feedback_enabled: bool | None = None
     auto_feedback_text: str | None = Field(None, max_length=80)
     alert_email_enabled: bool | None = None
+    auto_ack_enabled: bool | None = None
+    auto_ack_text: str | None = Field(None, max_length=1000)
 
 
 class BillingProfile(BaseModel):
@@ -93,6 +95,9 @@ class TenantOut(BaseModel):
     auto_feedback_enabled: bool = False
     auto_feedback_text: str | None = None
     alert_email_enabled: bool = True
+    auto_ack_enabled: bool = False
+    auto_ack_text: str | None = None
+    auto_ack_since: datetime | None = None
     trial_ends_at: datetime | None = None
     subscription_status: str | None = None
     current_period_end: datetime | None = None

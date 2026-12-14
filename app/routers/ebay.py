@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.deps import get_current_user, get_db
+from app.models.auto_ack import EbayAutoAck
 from app.models.ebay_account import EbayAccount
 from app.models.order import Order
 from app.models.product import Product
@@ -546,6 +547,12 @@ def get_cases(current_user: User = Depends(get_current_user), db: Session = Depe
 def get_messages(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     results, errors = _collect(current_user, db, ebay_extras_service.messages)
     items = [dict(m, account=n) for n, msgs in results for m in msgs]
+    # which of them got the automatic acknowledgement (auto_ack_service.py)
+    ids = [m["id"] for m in items if m.get("id")]
+    acked = {mid: status for mid, status in db.query(EbayAutoAck.message_id, EbayAutoAck.status).filter(
+        EbayAutoAck.tenant_id == current_user.tenant_id, EbayAutoAck.message_id.in_(ids))} if ids else {}
+    for m in items:
+        m["auto_ack"] = acked.get(m.get("id"))
     return {"items": items, "errors": errors, "ai_configured": ai_reply_service.configured()}
 
 

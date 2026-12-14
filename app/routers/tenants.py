@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -83,13 +85,17 @@ def update_notifications(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Automatic buyer feedback on eBay and the morning e-mail with the open alerts."""
+    """Automatic buyer feedback on eBay, the automatic acknowledgement of buyer messages
+    and the morning e-mail with the open alerts."""
     tenant = db.query(Tenant).filter(Tenant.id == current_user.tenant_id).first()
     for field, value in payload.model_dump(exclude_unset=True).items():
-        if field == "auto_feedback_text":
+        if field in ("auto_feedback_text", "auto_ack_text"):
             value = (value or "").strip() or None
         elif value is None:
             continue
+        elif field == "auto_ack_enabled" and value and not tenant.auto_ack_enabled:
+            # only messages that arrive from now on are answered, never the old inbox
+            tenant.auto_ack_since = datetime.now(timezone.utc)
         setattr(tenant, field, value)
     db.commit()
     db.refresh(tenant)

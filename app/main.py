@@ -13,7 +13,7 @@ from app.core.sentry import init_sentry
 from app.database import Base, SessionLocal, engine
 from app.services import site_page_fixes
 from app import models  # noqa: F401 - import registers all models with Base, needed for create_all() below
-from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_create_listing, ebay_feedback, ebay_offers, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
+from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_auto_ack, ebay_create_listing, ebay_feedback, ebay_offers, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
 
 # Before the app is created: a no-op until settings.sentry_dsn is set (see
 # app/core/sentry.py) - safe to always call.
@@ -138,6 +138,8 @@ with engine.begin() as connection:
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS billing_vat_id VARCHAR(30)"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS welcome_email_sent_at TIMESTAMPTZ"))
     for column in ("auto_feedback_enabled BOOLEAN NOT NULL DEFAULT false", "auto_feedback_text VARCHAR(80)",
+                   "auto_ack_enabled BOOLEAN NOT NULL DEFAULT false", "auto_ack_text VARCHAR(1000)",
+                   "auto_ack_since TIMESTAMPTZ",
                    "alert_email_enabled BOOLEAN NOT NULL DEFAULT true", "alert_email_sent_on DATE"):
         connection.execute(text(f"ALTER TABLE tenants ADD COLUMN IF NOT EXISTS {column}"))
     for column in ("seller_watch_limit INTEGER", "item_watch_limit INTEGER", "tracked_search_limit INTEGER",
@@ -224,6 +226,7 @@ app.include_router(print_jobs.router)
 app.include_router(ebay.router)
 app.include_router(ebay_offers.router)
 app.include_router(ebay_feedback.router)
+app.include_router(ebay_auto_ack.router)
 app.include_router(ebay_create_listing.router)
 app.include_router(shopify.router)
 app.include_router(amazon.router)
