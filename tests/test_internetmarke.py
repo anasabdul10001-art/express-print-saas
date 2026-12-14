@@ -914,3 +914,47 @@ def test_printing_it_with_the_button_first_means_it_is_not_printed_again(client,
     assert client.post(f"/internetmarke/purchases/{purchase_id}/print", headers=headers).status_code == 200
     assert _poll(client, post.agent).status_code == 200  # the button's job
     assert _poll(client, post.agent).status_code == 204 and len(_jobs()) == 1
+
+
+def test_a_kept_stamp_given_to_a_new_order_is_reported_without_its_old_number(client, register, monkeypatch):
+    """eBay accepts a number once; a kept stamp's number was already sent for the order it was bought for."""
+    ebay = _Ebay(monkeypatch)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        db.execute(text("UPDATE internetmarke_purchases SET reassigned_at = now() WHERE order_id = :o"), {"o": order_id})
+        db.commit()
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert len(ebay.sent) == 1
+    assert "trackingNumber" not in ebay.sent[0] and "shippingCarrierCode" not in ebay.sent[0]
+    assert _status_of(order_id) == "shipped" and _report_error(client, headers, order_id) is None
+
+
+def test_a_number_ebay_already_knows_is_reported_again_without_it(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    answers = [(400, '{"errors":[{"errorId":32320,"domain":"API_FULFILLMENT","category":"REQUEST",'
+                     '"message":"Tracking number already used. However the fulfillment has been marked as shipped."}]}'),
+               (201, "")]
+
+    def post(url, **kw):
+        ebay.sent.append(kw["json"])
+        code, body = answers.pop(0)
+        return type("R", (), {"status_code": code, "text": body})()
+
+    from app.services import ebay_order_service
+    monkeypatch.setattr(ebay_order_service.httpx, "post", post)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert ebay.sent[0]["trackingNumber"] == "A001"
+    assert len(ebay.sent) == 2 and "trackingNumber" not in ebay.sent[1]
+    assert _status_of(order_id) == "shipped" and _report_error(client, headers, order_id) is None
+
+
+def test_other_refusals_are_not_retried_without_the_number(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch, post_code=400)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert len(ebay.sent) == 1 and _status_of(order_id) == "printed"
