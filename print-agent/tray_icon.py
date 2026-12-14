@@ -13,8 +13,10 @@ import time
 import pystray
 from PIL import Image, ImageDraw
 
+import keepalive
 from agent_core import PrintAgentWorker
 from folder_watcher import FolderWatcher, split_list
+from logbook import log
 from updater import UPDATED_FROM_ARG, Updater
 from version import VERSION
 
@@ -35,6 +37,8 @@ def run_tray_app(config: dict) -> None:
     state = {"status_text": "Startet..."}
 
     def on_status(text: str) -> None:
+        if text != state["status_text"]:
+            log.info("Status: %s", text)
         state["status_text"] = text
         is_ok = text.startswith("Verbunden") or text.startswith("Drucke")
         icon.icon = ICON_OK if is_ok else ICON_WARN
@@ -47,6 +51,7 @@ def run_tray_app(config: dict) -> None:
 
     def notify(message: str) -> None:
         # Printing happens with no clicks, so say what happened.
+        log.info("Meldung: %s", message)
         try:
             icon.notify(message[:250], "NettoDesk Agent")
         except Exception:  # noqa: BLE001 - a missing notification must not affect printing
@@ -72,6 +77,7 @@ def run_tray_app(config: dict) -> None:
         return state["status_text"]
 
     def open_settings(_icon, _item):
+        log.info("Einstellungen geöffnet")
         worker.stop()
         stop_folder_watchers()
         # Import here, not at module load, so the setup wizard's tkinter
@@ -87,6 +93,9 @@ def run_tray_app(config: dict) -> None:
         threading.Thread(target=lambda: run_setup_wizard(restart_with), daemon=True).start()
 
     def quit_app(icon, _item):
+        log.info("Beenden im Menü gewählt")
+        if keepalive.is_frozen():
+            keepalive.disable_task()  # otherwise Windows would start it again within minutes
         updater.stop()
         worker.stop()
         stop_folder_watchers()
@@ -94,6 +103,7 @@ def run_tray_app(config: dict) -> None:
 
     def exit_for_update():
         # The new version is already starting and waits for this one to end.
+        log.info("Beendet für das Update - die neue Version startet")
         worker.stop()
         stop_folder_watchers()
         try:

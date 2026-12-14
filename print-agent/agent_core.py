@@ -13,10 +13,12 @@ import time
 import requests
 
 from config import API_BASE_URL
+from logbook import log
 from printing import download_to_temp, print_pdf
 from version import VERSION
 
 POLL_INTERVAL_SECONDS = 7  # matches the cadence assumed in the backend's docstrings
+ALIVE_LOG_SECONDS = 3600  # one "still running" line an hour shows in the log when a stop happened
 
 
 class PrintAgentWorker:
@@ -46,14 +48,22 @@ class PrintAgentWorker:
         self._stop_event.set()
 
     def _run(self) -> None:
+        log.info("Abfrage gestartet (Drucker: %s)", self.printer_name)
+        polls, last_alive = 0, time.monotonic()
         while not self._stop_event.is_set():
             try:
                 self._poll_once()
             except requests.RequestException:
                 self.on_status("Server nicht erreichbar - warte...")
             except Exception as exc:  # noqa: BLE001 - a single bad job must never kill the loop
+                log.exception("Fehler bei der Abfrage")
                 self.on_status(f"Fehler: {exc}")
+            polls += 1
+            if time.monotonic() - last_alive >= ALIVE_LOG_SECONDS:
+                log.info("Läuft - %s Abfragen in der letzten Stunde", polls)
+                polls, last_alive = 0, time.monotonic()
             self._stop_event.wait(POLL_INTERVAL_SECONDS)
+        log.info("Abfrage beendet")
 
     def _poll_once(self) -> None:
         response = requests.get(
@@ -79,6 +89,7 @@ class PrintAgentWorker:
 
     def _handle_job(self, job: dict) -> None:
         job_id = job["id"]
+        log.info("Druckauftrag %s empfangen", job_id)
         try:
             pdf_response = requests.get(job["label_pdf_url"], timeout=30)
             pdf_response.raise_for_status()
@@ -86,8 +97,10 @@ class PrintAgentWorker:
 
             print_pdf(pdf_path, self.printer_name, job.get("rotation_degrees", 0))
             self._report_status(job_id, "printed")
+            log.info("Druckauftrag %s gedruckt", job_id)
             self.on_status("Verbunden - wartet auf Aufträge.")
         except Exception as exc:  # noqa: BLE001 - report every failure back to the dashboard
+            log.exception("Druckauftrag %s fehlgeschlagen", job_id)
             self._report_status(job_id, "failed", str(exc))
             self.on_status(f"Druckfehler: {exc}")
 
@@ -100,4 +113,5 @@ class PrintAgentWorker:
                 timeout=15,
             )
         except requests.RequestException:
-            pass  # best-effort - the job stays "processing" server-side, visible for manual follow-up
+            log.warning("Status %s für Druckauftrag %s nicht gemeldet", status, job_id)
+            # best-effort - the job stays "processing" server-side, visible for manual follow-up
