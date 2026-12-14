@@ -24,6 +24,7 @@ import time
 
 import requests
 
+from logbook import log
 from printing import PRINT_LOCK
 from version import VERSION
 
@@ -147,6 +148,7 @@ class Updater:
             try:
                 self.check_and_install()
             except Exception as exc:  # noqa: BLE001 - a failed update must never stop printing
+                log.warning("Update nicht möglich: %s", exc)
                 self.on_status(f"Update nicht möglich: {exc}")
             if self._stop_event.wait(CHECK_EVERY_SECONDS):
                 return
@@ -158,6 +160,7 @@ class Updater:
         if not update:
             return
 
+        log.info("Update auf Version %s gefunden", update["version"])
         exe = sys.executable
         new_file = exe + NEW_SUFFIX
         self.on_status(f"Lade Version {update['version']} herunter...")
