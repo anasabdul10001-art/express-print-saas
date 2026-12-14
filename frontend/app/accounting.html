@@ -143,13 +143,28 @@
         </div>
 
     <main class="max-w-5xl mx-auto p-6 space-y-6">
-        <div class="text-right"><a href="ustva.html" class="inline-block text-sm font-semibold bg-white border border-slate-300 rounded px-3 py-2 mr-2 hover:bg-slate-50">USt-Voranmeldung (Test)</a><a href="eks.html" class="inline-block text-sm font-semibold bg-white border border-slate-300 rounded px-3 py-2 mr-2 hover:bg-slate-50">Anlage EKS (Jobcenter)</a><a href="euer.html" class="inline-block text-sm font-semibold bg-white border border-slate-300 rounded px-3 py-2 mr-2 hover:bg-slate-50">EÜR nach Zahlungsdatum</a><a href="portokasse.html" class="inline-block text-sm font-semibold bg-white border border-slate-300 rounded px-3 py-2 mr-2 hover:bg-slate-50">Portokasse</a><a href="purchases.html" class="inline-block text-sm font-semibold bg-white border border-slate-300 rounded px-3 py-2 hover:bg-slate-50">Lieferantenrechnung erfassen</a></div>
         <div id="banner" class="hidden p-3 rounded text-sm text-center"></div>
 
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="text-2xl font-bold" data-i18n="accounting.title">Buchhaltung</h2>
-            <a href="expenses.html" class="text-sm font-semibold text-brand-deep hover:underline">+ Ausgaben erfassen</a>
+            <div class="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                <a href="expenses.html" class="bg-white border border-slate-300 rounded-lg px-3 py-2 hover:bg-slate-50">+ Ausgabe</a>
+                <a href="purchases.html" class="bg-white border border-slate-300 rounded-lg px-3 py-2 hover:bg-slate-50">+ Lieferantenrechnung</a>
+                <details id="reports-menu" class="relative">
+                    <summary class="list-none cursor-pointer select-none flex items-center gap-1.5 bg-white border border-slate-300 rounded-lg px-3 py-2 hover:bg-slate-50">
+                        Berichte
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                    </summary>
+                    <div class="absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-xl shadow-lg p-1.5 z-20 font-normal">
+                        <a href="euer.html" class="block rounded-lg px-3 py-2 hover:bg-slate-50"><span class="block font-semibold text-slate-900">EÜR nach Zahlungsdatum</span><span class="block text-xs text-slate-600">Gewinn nach Zahlungsdatum, mit DATEV-Export</span></a>
+                        <a href="ustva.html" class="block rounded-lg px-3 py-2 hover:bg-slate-50"><span class="block font-semibold text-slate-900">USt-Voranmeldung (Test)</span><span class="block text-xs text-slate-600">Testversion zur Vorbereitung, nichts wird gesendet</span></a>
+                        <a href="eks.html" class="block rounded-lg px-3 py-2 hover:bg-slate-50"><span class="block font-semibold text-slate-900">Anlage EKS (Jobcenter)</span><span class="block text-xs text-slate-600">PDF für das Jobcenter</span></a>
+                        <a href="portokasse.html" class="block rounded-lg px-3 py-2 hover:bg-slate-50"><span class="block font-semibold text-slate-900">Portokasse</span><span class="block text-xs text-slate-600">Buchungsjournal hochladen, Belegliste</span></a>
+                    </div>
+                </details>
+            </div>
         </div>
+        <style>#reports-menu summary::-webkit-details-marker { display: none; }</style>
 
         <!-- Period selection -->
         <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm space-y-3">
@@ -194,7 +209,7 @@
                 <div><p class="text-slate-600 text-sm">Betriebseinnahmen</p><p id="o-income" class="text-xl font-semibold text-slate-900">—</p></div>
                 <div><p class="text-slate-600 text-sm">Betriebsausgaben</p><p id="o-costs" class="text-xl font-semibold text-slate-700">—</p></div>
             </div>
-            <div id="o-warnings" class="space-y-1 text-sm text-amber-800"></div>
+            <div id="o-warnings" class="space-y-2"></div>
             <p class="text-xs text-slate-600">Vorbereitung, keine Steuererklärung. Für Jobcenter und Umsatzsteuer gelten eigene Seiten.</p>
         </div>
 
@@ -204,44 +219,61 @@
         </div>
 
         <!-- Totals -->
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-600 text-sm">Einnahmen</p>
-                <p id="t-revenue" class="text-xl font-bold text-slate-900">—</p>
-                <p id="t-orders" class="text-xs text-slate-600"></p>
+        <!-- Read top to bottom: Netto-Einnahmen − Kosten = Verkaufsergebnis -->
+        <div class="space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
+                    <p class="text-slate-600 text-sm">Einnahmen</p>
+                    <p id="t-revenue" class="text-xl font-bold text-slate-900">—</p>
+                    <p id="t-orders" class="text-xs text-slate-600"></p>
+                </div>
+                <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
+                    <p class="text-slate-600 text-sm">Rückerstattungen</p>
+                    <p id="t-refunds" class="text-xl font-bold text-slate-700">—</p>
+                    <p id="t-refund-orders" class="text-xs text-slate-600"></p>
+                </div>
+                <div class="bg-white border border-slate-300 p-4 rounded-xl shadow-sm">
+                    <p class="text-slate-600 text-sm font-semibold">Netto-Einnahmen</p>
+                    <p id="t-net-revenue" class="text-2xl font-bold text-slate-900">—</p>
+                    <p class="text-xs text-slate-600">Einnahmen − Rückerstattungen = tatsächlich erhalten</p>
+                </div>
             </div>
+
             <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-600 text-sm">Netto-Einnahmen (nach Erstattungen)</p>
-                <p id="t-net-revenue" class="text-xl font-bold text-slate-900">—</p>
-                <p class="text-xs text-slate-600">Einnahmen − Rückerstattungen = tatsächlich erhalten</p>
+                <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <p class="text-sm font-semibold text-slate-900">Kosten</p>
+                    <p id="t-costs" class="text-xl font-bold text-slate-700">—</p>
+                </div>
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-3 mt-3 pt-3 border-t border-slate-100">
+                    <div>
+                        <p class="text-slate-600 text-sm">Verkaufsgebühren</p>
+                        <p id="t-fees" class="text-lg font-semibold text-slate-700">—</p>
+                        <p class="text-xs text-slate-600">alle Plattformen</p>
+                    </div>
+                    <div>
+                        <p class="text-slate-600 text-sm">Versandetiketten</p>
+                        <p id="t-labels" class="text-lg font-semibold text-slate-700">—</p>
+                        <p class="text-xs text-slate-600">eBay-Etiketten und Briefmarken</p>
+                    </div>
+                    <div>
+                        <p class="text-slate-600 text-sm">Warenkosten</p>
+                        <p id="t-goods" class="text-lg font-semibold text-slate-700">—</p>
+                        <p class="text-xs text-slate-600">Einkauf + Lieferantenversand + Verpackung</p>
+                    </div>
+                    <div>
+                        <p class="text-slate-600 text-sm">Sonstige Ausgaben</p>
+                        <p id="t-expenses" class="text-lg font-semibold text-slate-700">—</p>
+                        <p id="t-return-ship" class="text-xs text-slate-600"></p>
+                    </div>
+                </div>
             </div>
-            <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-600 text-sm">Rückerstattungen</p>
-                <p id="t-refunds" class="text-xl font-bold text-slate-700">—</p>
-                <p id="t-refund-orders" class="text-xs text-slate-600"></p>
-            </div>
-            <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-600 text-sm">Verkaufsgebühren (alle Plattformen)</p>
-                <p id="t-fees" class="text-xl font-bold text-slate-700">—</p>
-            </div>
-            <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-600 text-sm">Versandetiketten</p>
-                <p id="t-labels" class="text-xl font-bold text-slate-700">—</p>
-                <p class="text-xs text-slate-600">eBay-Etiketten und Briefmarken</p>
-            </div>
-            <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-600 text-sm">Warenkosten</p>
-                <p id="t-goods" class="text-xl font-bold text-slate-700">—</p>
-                <p class="text-xs text-slate-600">Einkauf + Lieferantenversand + Verpackung</p>
-            </div>
-            <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm">
-                <p class="text-slate-600 text-sm">Sonstige Ausgaben</p>
-                <p id="t-expenses" class="text-xl font-bold text-slate-700">—</p>
-            </div>
-            <div class="bg-slate-50 border border-slate-300 p-4 rounded-xl shadow-sm col-span-2 lg:col-span-1">
-                <p class="text-slate-600 text-sm font-semibold">Verkaufsergebnis (Kontrolle)</p>
-                <p id="t-net" class="text-xl font-bold text-slate-900">—</p>
-                <p class="text-xs text-slate-600">nicht dein Steuer-Gewinn, siehe oben</p>
+
+            <div class="bg-slate-50 border border-slate-300 p-4 rounded-xl shadow-sm flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <p class="text-slate-900 text-sm font-semibold">Verkaufsergebnis (Kontrolle)</p>
+                    <p class="text-xs text-slate-600">Netto-Einnahmen − Kosten · nicht dein Steuer-Gewinn, siehe oben</p>
+                </div>
+                <p id="t-net" class="text-2xl font-bold text-slate-900">—</p>
             </div>
         </div>
 
@@ -273,24 +305,38 @@
         </div>
 
         <!-- Series -->
-        <div id="series-wrap" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
-            <table data-numbered="table" class="w-full text-sm">
+        <!-- On a phone only Zeitraum, Bestellungen and Verkaufsergebnis show;
+             "Alle Spalten" shows the rest (the table then scrolls sideways). -->
+        <style>
+            #series-table .opt { display: none; }
+            @media (min-width: 768px) { #series-table .opt { display: table-cell; } }
+            #series-table.all-cols .opt { display: table-cell; }
+        </style>
+        <div id="series-wrap" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm">
+            <div class="md:hidden flex items-center justify-between gap-2 px-3 pt-3">
+                <p class="text-xs text-slate-600">Kurzansicht</p>
+                <button type="button" id="cols-btn" onclick="toggleColumns()" class="text-sm font-semibold border border-slate-300 rounded-lg px-3 py-1.5 hover:bg-slate-50" aria-expanded="false">Alle Spalten</button>
+            </div>
+            <div class="overflow-x-auto">
+            <table data-numbered="table" id="series-table" class="w-full text-sm">
                 <thead>
-                    <tr class="text-left text-slate-500 border-b border-slate-200">
-                        <th class="p-3">Zeitraum</th>
-                        <th class="p-3 text-right">Bestellungen</th>
-                        <th class="p-3 text-right">Einnahmen</th>
-                        <th class="p-3 text-right">Erstattungen</th>
-                        <th class="p-3 text-right">Netto-Einnahmen</th>
-                        <th class="p-3 text-right">Verkaufsgebühren</th>
-                        <th class="p-3 text-right">Etiketten</th>
-                        <th class="p-3 text-right">Warenkosten</th>
-                        <th class="p-3 text-right">Ausgaben</th>
-                        <th class="p-3 text-right">Verkaufsergebnis</th>
+                    <tr class="text-left text-slate-600 border-b border-slate-200">
+                        <th class="p-2 md:p-3">Zeitraum</th>
+                        <th class="p-2 md:p-3 text-right"><span class="md:hidden">Anz.</span><span class="hidden md:inline">Bestellungen</span></th>
+                        <th class="p-2 md:p-3 text-right opt">Einnahmen</th>
+                        <th class="p-2 md:p-3 text-right opt">Erstattungen</th>
+                        <th class="p-2 md:p-3 text-right opt">Netto-Einnahmen</th>
+                        <th class="p-2 md:p-3 text-right opt">Verkaufsgebühren</th>
+                        <th class="p-2 md:p-3 text-right opt">Etiketten</th>
+                        <th class="p-2 md:p-3 text-right opt">Warenkosten</th>
+                        <th class="p-2 md:p-3 text-right opt">Ausgaben</th>
+                        <th class="p-2 md:p-3 text-right"><span class="md:hidden">Ergebnis</span><span class="hidden md:inline">Verkaufsergebnis</span></th>
                     </tr>
                 </thead>
                 <tbody id="series-body"></tbody>
+                <tfoot id="series-foot"></tfoot>
             </table>
+            </div>
         </div>
 
         <!-- Expense categories -->
@@ -322,6 +368,19 @@
             return headers;
         }
 
+
+        function toggleColumns() {
+            const all = document.getElementById("series-table").classList.toggle("all-cols");
+            const btn = document.getElementById("cols-btn");
+            btn.innerText = all ? "Weniger Spalten" : "Alle Spalten";
+            btn.setAttribute("aria-expanded", String(all));
+        }
+
+        // Close the "Berichte" menu when clicking anywhere else.
+        document.addEventListener("click", e => {
+            const menu = document.getElementById("reports-menu");
+            if (menu && menu.open && !menu.contains(e.target)) menu.open = false;
+        });
 
         function toggleMobileMenu() {
             document.getElementById("mobile-menu").classList.toggle("hidden");
@@ -420,6 +479,21 @@
         document.querySelectorAll("#presets button").forEach(b => b.addEventListener("click", () => applyPreset(b.dataset.preset)));
 
         function money(v) { return `${Number(v).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`; }
+        // One look for every warning on this page, with a button to the page where it is fixed.
+        const WARN_FIX = [
+            [/Produktkosten/, "products.html", "Produkte öffnen"],
+            [/eBay-Gebühren/, "orders.html", "Bestellungen öffnen"],
+            [/Lieferantenrechnung/, "purchases.html", "Lieferantenrechnung erfassen"],
+        ];
+        function warnBox(text) {
+            const fix = WARN_FIX.find(([re]) => re.test(text));
+            return `<div class="flex flex-wrap items-center gap-x-3 gap-y-2 bg-amber-50 text-amber-900 border border-amber-200 px-3 py-2 rounded-lg text-sm">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                <span class="flex-1 min-w-[12rem]">${esc(text)}</span>
+                ${fix ? `<a href="${fix[1]}" class="flex-shrink-0 font-semibold bg-white border border-amber-300 rounded-lg px-3 py-1.5 hover:bg-amber-100">${fix[2]}</a>` : ""}
+            </div>`;
+        }
+
         // Costs are normal business, not a loss: shown in grey with a minus sign.
         // Red is kept for an actual loss only.
         function cost(v) { return Number(v) > 0 ? `−${money(v)}` : money(v); }
@@ -564,9 +638,9 @@
                 fields[0].innerText = money(data.total.income);
                 fields[1].innerText = cost(data.total.costs);
                 colored(fields[2], data.total.surplus);
-                warnings.innerHTML = data.warnings.map(w => `<p>${esc(w)}</p>`).join("");
+                warnings.innerHTML = data.warnings.map(warnBox).join("");
             } catch (err) {
-                if (mine === officialRequest) warnings.innerHTML = "<p>Der EÜR-Gewinn konnte nicht geladen werden.</p>";
+                if (mine === officialRequest) warnings.innerHTML = warnBox("Der EÜR-Gewinn konnte nicht geladen werden.");
             }
         }
 
@@ -586,8 +660,11 @@
                 document.getElementById("t-revenue").innerText = money(t.revenue);
                 document.getElementById("t-orders").innerText = `${t.orders} Bestellungen`;
                 document.getElementById("t-net-revenue").innerText = money(Number(t.revenue) - Number(t.refunds));
-                document.getElementById("t-refunds").innerText = cost(Number(t.refunds) + Number(t.return_shipping));
-                document.getElementById("t-refund-orders").innerText = `${t.orders_refunded} Rückgabe(n), davon Rückversand ${money(t.return_shipping)}`;
+                document.getElementById("t-refunds").innerText = cost(t.refunds);
+                document.getElementById("t-refund-orders").innerText = `${t.orders_refunded} Rückgabe(n)`;
+                // Kosten = everything between Netto-Einnahmen and the result (incl. return shipping).
+                document.getElementById("t-costs").innerText = cost(Number(t.ebay_fees) + Number(t.shipping_labels) + Number(t.goods_cost) + Number(t.expenses) + Number(t.return_shipping));
+                document.getElementById("t-return-ship").innerText = Number(t.return_shipping) > 0 ? `dazu Rückversand ${cost(t.return_shipping)}` : "";
                 document.getElementById("t-fees").innerText = cost(t.ebay_fees);
                 document.getElementById("t-labels").innerText = cost(t.shipping_labels);
                 document.getElementById("t-goods").innerText = cost(t.goods_cost);
@@ -597,24 +674,39 @@
                 const warn = [];
                 if (t.orders_missing_cost > 0) warn.push(`${t.orders_missing_cost} Bestellung(en) ohne Produktkosten – das Verkaufsergebnis ist zu hoch. Kosten unter „Produkte“ eintragen.`);
                 if (t.orders_missing_fees > 0) warn.push(`${t.orders_missing_fees} Bestellung(en) ohne eBay-Gebühren – unter „Bestellungen“ mit eBay synchronisieren.`);
-                document.getElementById("warnings").innerHTML = warn.map(w => `<div class="bg-amber-50 text-amber-800 border border-amber-200 p-2 rounded-lg text-sm">${esc(w)}</div>`).join("");
+                document.getElementById("warnings").innerHTML = warn.map(warnBox).join("");
 
                 chartData = { series: data.series, group };
                 renderChart();
                 document.getElementById("series-wrap").classList.toggle("hidden", data.series.length === 0);
                 document.getElementById("series-body").innerHTML = data.series.map(r => `
                     <tr class="border-b border-slate-100">
-                        <td class="p-3 font-semibold">${esc(r.label)}</td>
-                        <td class="p-3 text-right">${r.orders}</td>
-                        <td class="p-3 text-right">${money(r.revenue)}</td>
-                        <td class="p-3 text-right">${money(r.refunds)}</td>
-                        <td class="p-3 text-right font-semibold">${money(Number(r.revenue) - Number(r.refunds))}</td>
-                        <td class="p-3 text-right">${money(r.ebay_fees)}</td>
-                        <td class="p-3 text-right">${money(r.shipping_labels)}</td>
-                        <td class="p-3 text-right">${money(r.goods_cost)}</td>
-                        <td class="p-3 text-right">${money(r.expenses)}</td>
-                        <td class="p-3 text-right font-bold ${Number(r.net_profit) >= 0 ? "text-emerald-600" : "text-red-600"}">${money(r.net_profit)}</td>
+                        <td class="p-2 md:p-3 font-semibold">${esc(r.label)}</td>
+                        <td class="p-2 md:p-3 text-right">${r.orders}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(r.revenue)}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(r.refunds)}</td>
+                        <td class="p-2 md:p-3 text-right font-semibold opt">${money(Number(r.revenue) - Number(r.refunds))}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(r.ebay_fees)}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(r.shipping_labels)}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(r.goods_cost)}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(r.expenses)}</td>
+                        <td class="p-2 md:p-3 text-right font-bold ${Number(r.net_profit) >= 0 ? "text-emerald-700" : "text-red-600"}">${money(r.net_profit)}</td>
                     </tr>`).join("");
+                // Sum row. The empty first cell sits under the running-number column.
+                document.getElementById("series-foot").innerHTML = data.series.length < 2 ? "" : `
+                    <tr class="border-t-2 border-slate-300 bg-slate-50 font-bold">
+                        <td></td>
+                        <td class="p-2 md:p-3">Summe</td>
+                        <td class="p-2 md:p-3 text-right">${t.orders}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(t.revenue)}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(t.refunds)}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(Number(t.revenue) - Number(t.refunds))}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(t.ebay_fees)}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(t.shipping_labels)}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(t.goods_cost)}</td>
+                        <td class="p-2 md:p-3 text-right opt">${money(t.expenses)}</td>
+                        <td class="p-2 md:p-3 text-right ${Number(t.net_profit) >= 0 ? "text-emerald-700" : "text-red-600"}">${money(t.net_profit)}</td>
+                    </tr>`;
 
                 document.getElementById("cat-wrap").classList.toggle("hidden", data.expenses_by_category.length === 0);
                 document.getElementById("cat-list").innerHTML = data.expenses_by_category.map(c =>
