@@ -63,7 +63,8 @@ def test_checkout_session_requires_known_plan(client, register, monkeypatch):
     assert response.status_code == 404
 
 
-def test_checkout_session_requires_plan_with_stripe_price(client, register, monkeypatch):
+def test_checkout_session_without_stripe_price_sends_the_price_inline(client, register, monkeypatch):
+    """Like Dalilacom: no Stripe Price needed, no payment_method_types (Stripe shows every enabled method)."""
     _configure_stripe(monkeypatch)
     admin_headers, _ = register(email="planadmin1@example.com")
     _make_superadmin(admin_headers, client)
@@ -72,7 +73,31 @@ def test_checkout_session_requires_plan_with_stripe_price(client, register, monk
         "name": "No Stripe Price Plan", "price_monthly": 19,
     }).json()
 
+    sessions = []
+    monkeypatch.setattr(stripe.Customer, "create", lambda **kw: types.SimpleNamespace(id="cus_inline"))
+    monkeypatch.setattr(stripe.checkout.Session, "create",
+                        lambda **kw: sessions.append(kw) or types.SimpleNamespace(url="https://checkout.stripe.com/x"))
     headers, _ = register(email="noprice@example.com")
+    set_seller_details()
+    complete_billing_profiles()
+    response = client.post("/billing/checkout-session", headers=headers, json={"plan_id": plan["id"]})
+    assert response.status_code == 200, response.text
+    session = sessions[0]
+    assert "payment_method_types" not in session
+    item = session["line_items"][0]
+    assert item["price_data"]["unit_amount"] == 1900
+    assert item["price_data"]["currency"] == "eur"
+    assert item["price_data"]["recurring"] == {"interval": "month"}
+    assert session["metadata"]["app"] == "nettodesk"
+    assert session["subscription_data"]["metadata"]["plan_id"] == plan["id"]
+
+
+def test_checkout_session_refuses_plan_without_any_price(client, register, monkeypatch):
+    _configure_stripe(monkeypatch)
+    admin_headers, _ = register(email="planadmin1b@example.com")
+    _make_superadmin(admin_headers, client)
+    plan = client.post("/admin/plans", headers=admin_headers, json={"name": "Free-ish"}).json()
+    headers, _ = register(email="noprice2@example.com")
     response = client.post("/billing/checkout-session", headers=headers, json={"plan_id": plan["id"]})
     assert response.status_code == 400
 
@@ -226,6 +251,8 @@ def test_webhook_checkout_completed_updates_tenant(client, register, monkeypatch
             "client_reference_id": tenant_id,
             "customer": "cus_webhook1",
             "subscription": "sub_webhook1",
+            "payment_status": "paid",
+            "metadata": {"app": "nettodesk"},
         }},
     }
     monkeypatch.setattr(stripe.Webhook, "construct_event", lambda payload, sig_header, secret: fake_event)
@@ -377,3 +404,39 @@ def test_webhook_invoice_paid_unknown_customer_is_ignored(client, monkeypatch):
     with engine.begin() as conn:
         invoices_after = conn.execute(text("SELECT COUNT(*) FROM invoices")).scalar()
     assert invoices_after == invoices_before
+
+
+def _post_event(client, monkeypatch, event):
+    monkeypatch.setattr(stripe.Webhook, "construct_event", lambda payload, sig_header, secret: event)
+    return client.post("/billing/webhooks/stripe", content=b"{}", headers={"stripe-signature": "valid"})
+
+
+def test_webhook_ignores_dalilacom_checkout_on_shared_account(client, register, monkeypatch):
+    """Same Stripe account as Dalilacom: its sessions (other metadata, ids that aren't ours) change nothing."""
+    _configure_stripe(monkeypatch)
+    headers, _ = register(email="shared@example.com")
+    tenant_id = client.get("/auth/me", headers=headers).json()["tenant_id"]
+    for obj in ({"client_reference_id": tenant_id, "customer": "cus_x", "subscription": "sub_x",
+                 "payment_status": "paid", "metadata": {"dalilacomSubscriptionId": "abc"}},
+                {"client_reference_id": "not-a-uuid", "payment_status": "paid", "metadata": {"app": "nettodesk"}},
+                {"metadata": {"dalilacomTopupId": "t1"}}):
+        response = _post_event(client, monkeypatch, {"type": "checkout.session.completed", "data": {"object": obj}})
+        assert response.status_code == 200
+    with create_engine(settings.database_url).begin() as conn:
+        row = conn.execute(text("SELECT stripe_customer_id, subscription_status FROM tenants WHERE id = :id"),
+                           {"id": tenant_id}).first()
+    assert row.stripe_customer_id is None and row.subscription_status is None
+
+
+def test_webhook_sepa_checkout_waits_for_the_money(client, register, monkeypatch):
+    _configure_stripe(monkeypatch)
+    headers, _ = register(email="sepa@example.com")
+    tenant_id = client.get("/auth/me", headers=headers).json()["tenant_id"]
+    _post_event(client, monkeypatch, {"type": "checkout.session.completed", "data": {"object": {
+        "client_reference_id": tenant_id, "customer": "cus_sepa", "subscription": "sub_sepa",
+        "payment_status": "unpaid", "metadata": {"app": "nettodesk"}}}})
+    engine = create_engine(settings.database_url)
+    with engine.begin() as conn:
+        row = conn.execute(text("SELECT subscription_status, trial_ends_at FROM tenants WHERE id = :id"),
+                           {"id": tenant_id}).first()
+    assert row.subscription_status == "incomplete"  # invoice.paid makes it active once the money is there

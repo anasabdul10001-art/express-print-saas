@@ -12,6 +12,7 @@ class MarketResearchItem(BaseModel):
     condition: str | None
     image_url: str | None
     item_web_url: str | None
+    item_creation_date: str | None = None
     seller_username: str | None
     seller_feedback_percentage: str | None
     seller_feedback_score: int | None

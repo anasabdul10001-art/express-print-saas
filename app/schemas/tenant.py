@@ -6,7 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
 
-PrintMode = Literal["INSTANT", "DASHBOARD_MANUAL", "INTEGRATED"]
+# INTEGRATED (label + packing slip) was removed; startup turns old rows back to DASHBOARD_MANUAL.
+PrintMode = Literal["INSTANT", "DASHBOARD_MANUAL"]
 
 
 class PrintModeUpdate(BaseModel):
@@ -34,6 +35,14 @@ class TenantUpdate(BaseModel):
     default_package_length_cm: int | None = Field(None, gt=0)
     default_package_width_cm: int | None = Field(None, gt=0)
     default_package_height_cm: int | None = Field(None, gt=0)
+
+
+class NotificationSettings(BaseModel):
+    auto_feedback_enabled: bool | None = None
+    auto_feedback_text: str | None = Field(None, max_length=80)
+    alert_email_enabled: bool | None = None
+    auto_ack_enabled: bool | None = None
+    auto_ack_text: str | None = Field(None, max_length=1000)
 
 
 class BillingProfile(BaseModel):
@@ -72,9 +81,27 @@ class TenantOut(BaseModel):
     # stored, same pattern as app/schemas/admin.py's TenantAdminOut.
     plan_id: uuid.UUID | None = None
     plan_name: str | None = None
+    # This calendar month's printed orders against the plan's limit (None = unlimited) - see plan_limit.py.
+    order_limit: int | None = None
+    orders_used: int | None = None
+    # The plan's other services (plan_features.py), with what is in use now. None = unlimited.
+    seller_watch_limit: int | None = None
+    sellers_watched: int | None = None
+    item_watch_limit: int | None = None
+    items_watched: int | None = None
+    tracked_search_limit: int | None = None
+    searches_tracked: int | None = None
+    accounting_enabled: bool = True
+    auto_feedback_enabled: bool = False
+    auto_feedback_text: str | None = None
+    alert_email_enabled: bool = True
+    auto_ack_enabled: bool = False
+    auto_ack_text: str | None = None
+    auto_ack_since: datetime | None = None
     trial_ends_at: datetime | None = None
     subscription_status: str | None = None
     current_period_end: datetime | None = None
+    has_stripe_subscription: bool = False
 
     @computed_field
     @property

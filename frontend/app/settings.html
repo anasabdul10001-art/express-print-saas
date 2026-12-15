@@ -6,11 +6,11 @@
     <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
     <title>Einstellungen — NettoDesk</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="../assets/nettodesk.js"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
     <script src="../password-toggle.js" defer></script>
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
-    <script src="internetmarke.js"></script>
+    <script src="internetmarke.js?v=14"></script>
     <script src="days-left.js"></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
@@ -71,7 +71,7 @@
             </span>
         </a>
         <div class="p-3 border-t border-slate-100">
-            <button onclick="logout()" class="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-900 transition">
+            <button onclick="logout(true)" class="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-900 transition">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
                 <span data-i18n="nav.logout">Abmelden</span>
             </button>
@@ -132,7 +132,7 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 <span data-i18n="nav.settings">Einstellungen</span>
             </a>
-            <button onclick="logout()" class="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+            <button onclick="logout(true)" class="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
                 <span data-i18n="nav.logout">Abmelden</span>
             </button>
@@ -183,7 +183,7 @@
                 <button id="subscription-manage-btn" onclick="openBillingPortal()" class="hidden bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm py-2 px-4 rounded-lg transition">
                     <span data-i18n="settings.subscriptionManage">Abo verwalten</span>
                 </button>
-                <a href="../pricing.html" id="subscription-choose-link" class="hidden bg-brand hover:bg-brand-hover text-ink font-semibold text-sm py-2 px-4 rounded-lg transition">
+                <a href="plans.html" id="subscription-choose-link" class="hidden bg-brand hover:bg-brand-hover text-ink font-semibold text-sm py-2 px-4 rounded-lg transition">
                     <span data-i18n="settings.subscriptionChoosePlan">Plan wählen</span>
                 </a>
             </div>
@@ -263,45 +263,6 @@
             </button>
         </div>
 
-        <!-- Print mode -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
-            <h3 class="text-lg font-bold" data-i18n="settings.printModeTitle">Druckmodus</h3>
-            <p class="text-slate-500 text-sm" data-i18n="settings.printModeDesc">
-                Bestimmt, wie Versandetiketten für neue Bestellungen gedruckt werden.
-            </p>
-
-            <label class="flex items-start gap-3 p-3 rounded border border-slate-200 hover:border-brand hover:bg-brand-soft/30 cursor-pointer transition">
-                <input type="radio" name="print-mode" value="DASHBOARD_MANUAL" class="mt-1">
-                <span>
-                    <span class="font-semibold" data-i18n="settings.modeManualTitle">Manuell im Dashboard</span>
-                    <span class="block text-slate-500 text-sm" data-i18n="settings.modeManualDesc">Du klickst pro Bestellung selbst auf „Etikett drucken“.</span>
-                </span>
-            </label>
-
-            <label class="flex items-start gap-3 p-3 rounded border border-slate-200 hover:border-brand hover:bg-brand-soft/30 cursor-pointer transition">
-                <input type="radio" name="print-mode" value="INSTANT" class="mt-1">
-                <span>
-                    <span class="font-semibold" data-i18n="settings.modeInstantTitle">Sofort automatisch</span>
-                    <span class="block text-slate-500 text-sm" data-i18n="settings.modeInstantDesc">Etiketten sollen sofort bei Eingang einer Bestellung gedruckt werden.</span>
-                    <span class="block text-amber-600 text-xs mt-1" data-i18n="settings.modeInstantWarning">⚠ Hinweis: Der Sofortdruck ist noch nicht verfügbar. Bitte auch in diesem Modus „Etikett drucken“ klicken.</span>
-                </span>
-            </label>
-
-            <label class="flex items-start gap-3 p-3 rounded border border-slate-200 hover:border-brand hover:bg-brand-soft/30 cursor-pointer transition">
-                <input type="radio" name="print-mode" value="INTEGRATED" class="mt-1">
-                <span>
-                    <span class="font-semibold" data-i18n="settings.modeIntegratedTitle">Kombiniert (Etikett + Kommissionierzettel)</span>
-                    <span class="block text-slate-500 text-sm" data-i18n="settings.modeIntegratedDesc">Ein PDF aus Versandetikett und Kommissionierzettel (Produktfoto, Name, Lagerplatz).</span>
-                    <span class="block text-amber-600 text-xs mt-1" data-i18n="settings.modeIntegratedWarning">Nach dem Versandetikett wird ein Packzettel im Format 4×6 mitgedruckt.</span>
-                </span>
-            </label>
-
-            <div id="mode-error" class="hidden bg-red-50 text-red-700 border border-red-200 p-2 rounded-lg text-sm"></div>
-            <button onclick="savePrintMode()"
-                    class="bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition">
-                <span data-i18n="settings.savePrintMode">Druckmodus speichern</span>
-            </button>
-        </div>
 
         <!-- Default package size, used as a fallback for shipping labels -->
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
@@ -431,6 +392,53 @@
             </div>
         </div>
         <section class="bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-sm">
+            <h3 class="text-lg font-bold">Portokasse (Deutsche Post)</h3>
+            <label class="block">Ansicht des Buchungsjournals
+                <select id="porto-mode" class="ml-1 p-2 max-w-full border border-slate-300 rounded">
+                    <option value="gewerbe">Gewerbe / Kleinunternehmer (Portokosten für die EÜR)</option>
+                    <option value="privat">Privat (einfache Übersicht)</option>
+                </select>
+            </label>
+            <p class="text-slate-500">Gilt für die Seite <a href="portokasse.html" class="underline text-sky-700">Portokasse</a> und ihre Exporte (PDF, Excel, CSV). Dort kann die Ansicht auch direkt umgeschaltet werden.</p>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="porto-mode-save" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">Ansicht speichern</button>
+                <span id="porto-mode-message" class="text-slate-500"></span>
+            </div>
+        </section>
+        <section id="benachrichtigungen" class="bg-white border border-slate-200 rounded-xl p-6 space-y-4 text-sm">
+            <h3 class="text-lg font-bold">Benachrichtigungen und Automatik</h3>
+            <div class="space-y-1">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="alert-email"> Hinweise jeden Morgen per E-Mail</label>
+                <p class="text-slate-500">Um 7 Uhr bekommst du die offenen Hinweise vom Dashboard: Bestellungen, die auf den Versand warten, knapper Bestand, Preisänderungen bei beobachteten Produkten, starke Verkäufe bei beobachteten Händlern. Keine Hinweise, keine E-Mail.</p>
+            </div>
+            <div class="space-y-2">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="auto-feedback"> Käufern automatisch eine positive Bewertung geben</label>
+                <p class="text-slate-500">Sobald eine eBay-Bestellung hier als versendet gilt und nicht erstattet wurde, gibt NettoDesk dem Käufer eine positive Bewertung (höchstens einmal pro Stunde geprüft). Offene, stornierte und erstattete Bestellungen bekommen keine.</p>
+                <label class="block">Bewertungstext (höchstens 80 Zeichen)
+                    <input id="auto-feedback-text" maxlength="80" placeholder="Vielen Dank für Ihren Einkauf! Gerne wieder." class="mt-1 block w-full max-w-lg p-2 border border-slate-300 rounded">
+                </label>
+                <button type="button" id="auto-feedback-preview" class="border border-slate-300 rounded px-3 py-1.5">Wer bekommt jetzt eine Bewertung?</button>
+                <ul id="auto-feedback-list" class="list-disc pl-5 text-slate-600"></ul>
+            </div>
+            <div id="auto-ack-box" class="space-y-2">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="auto-ack"> Neue Käufernachrichten auf eBay automatisch bestätigen</label>
+                <p class="text-slate-500">Schreibt ein Käufer dir auf eBay, bekommt er nach wenigen Minuten einmal diesen festen Text als Antwort – ohne KI. Beantwortet werden nur Nachrichten, die nach dem Einschalten eintreffen, höchstens eine pro Käufer in 24 Stunden, keine Mitteilungen von eBay und keine, auf die du schon geantwortet hast. Die eigentliche Antwort schreibst weiter du.</p>
+                <label class="block">Text (höchstens 1000 Zeichen, kein HTML)
+                    <textarea id="auto-ack-text" maxlength="1000" rows="6" class="mt-1 block w-full max-w-lg p-2 border border-slate-300 rounded"></textarea>
+                </label>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" id="auto-ack-translate" class="border border-sky-300 text-sky-800 rounded px-3 py-1.5">Text übersetzen (Arabisch)</button>
+                    <button type="button" id="auto-ack-log-btn" class="border border-slate-300 rounded px-3 py-1.5">Zuletzt automatisch beantwortet</button>
+                </div>
+                <div id="auto-ack-translation" class="hidden"></div>
+                <ul id="auto-ack-log" class="list-disc pl-5 text-slate-600"></ul>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="notifications-save" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">Speichern</button>
+                <span id="notifications-message" class="text-slate-500"></span>
+            </div>
+        </section>
+        <section class="bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-sm">
             <h3 class="text-lg font-bold">Datenschutz</h3>
             <label class="block">Käuferdaten abgeschlossener Bestellungen entfernen nach
                 <select id="retention" class="ml-1 p-2 border border-slate-300 rounded">
@@ -496,8 +504,8 @@
                 applySidebarProfile(me);
                 if (!me.is_superadmin) return;
 
-                const desktopLogout = document.querySelector('aside button[onclick="logout()"]');
-                const mobileLogout = document.querySelector('#mobile-menu button[onclick="logout()"]');
+                const desktopLogout = document.querySelector('aside button[onclick="logout(true)"]');
+                const mobileLogout = document.querySelector('#mobile-menu button[onclick="logout(true)"]');
                 if (desktopLogout) desktopLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
                 if (mobileLogout) mobileLogout.insertAdjacentHTML("beforebegin", '<a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg> <span data-i18n="nav.admin">Admin</span> </a>');
             } catch (err) {
@@ -506,9 +514,10 @@
         }
         loadSidebarProfile();
 
-        function logout() {
+        function logout(toHome) {
             localStorage.removeItem("access_token");
-            window.location.href = "../login.html";
+            // The log-out button goes to the home page; an expired session goes to the login.
+            window.location.href = toHome ? "../index.html" : "../login.html";
         }
 
         function showBanner(text, isError) {
@@ -531,9 +540,6 @@
                 document.getElementById("field-default-width").value = data.default_package_width_cm ?? "";
                 document.getElementById("field-default-height").value = data.default_package_height_cm ?? "";
 
-                const radio = document.querySelector(`input[name="print-mode"][value="${data.print_mode}"]`);
-                if (radio) radio.checked = true;
-
                 document.getElementById("subscription-plan-name").innerText = data.plan_name || t("settings.subscriptionNoPlan");
 
                 const statusLine = document.getElementById("subscription-status-line");
@@ -546,12 +552,27 @@
 
                 // "Manage" (Stripe portal) once they've ever checked out;
                 // otherwise point them at the pricing page to pick a plan.
-                document.getElementById("subscription-manage-btn").classList.toggle("hidden", data.subscription_status !== "active");
-                document.getElementById("subscription-choose-link").classList.toggle("hidden", data.subscription_status === "active");
+                // PayPal is paid month by month: those accounts pay the next month on the pricing page.
+                const stripeRunning = data.subscription_status === "active" && data.has_stripe_subscription;
+                document.getElementById("subscription-manage-btn").classList.toggle("hidden", !stripeRunning);
+                document.getElementById("subscription-choose-link").classList.toggle("hidden", stripeRunning);
+                const chooseLabel = document.querySelector("#subscription-choose-link span");
+                chooseLabel.dataset.i18n = data.subscription_status === "active" ? "settings.subscriptionPayNextMonth" : "settings.subscriptionChoosePlan";
+                chooseLabel.innerText = t(chooseLabel.dataset.i18n);
             } catch (err) {
                 showBanner(t("settings.loadError"), true);
             }
         }
+
+        // Back from Stripe or PayPal: say how the payment went.
+        (function showPaymentResult() {
+            const result = new URLSearchParams(location.search).get("billing");
+            const keys = { success: "settings.paymentSuccess", pending: "settings.paymentPending",
+                           failed: "settings.paymentFailed", cancelled: "settings.paymentCancelled" };
+            if (!keys[result]) return;
+            showBanner(t(keys[result]), result === "failed");
+            history.replaceState(null, "", location.pathname);
+        })();
 
         async function openBillingPortal() {
             const errorBox = document.getElementById("subscription-error");
@@ -857,40 +878,6 @@
             }
         }
 
-        async function savePrintMode() {
-            const errorBox = document.getElementById("mode-error");
-            errorBox.classList.add("hidden");
-
-            const selected = document.querySelector('input[name="print-mode"]:checked');
-            if (!selected) {
-                errorBox.innerText = t("settings.printModeRequired");
-                errorBox.classList.remove("hidden");
-                return;
-            }
-
-            try {
-                const response = await fetch(`${API_URL}/tenants/me/print-mode`, {
-                    method: "PATCH",
-                    headers: authHeaders(true),
-                    body: JSON.stringify({ print_mode: selected.value }),
-                });
-
-                if (response.status === 401) { logout(); return; }
-
-                const data = await response.json();
-
-                if (!response.ok) {
-                    errorBox.innerText = data.detail || t("settings.saveFailed");
-                    errorBox.classList.remove("hidden");
-                    return;
-                }
-
-                showBanner(t("settings.printModeSaved"), false);
-            } catch (err) {
-                errorBox.innerText = t("settings.serverErrorRetry");
-                errorBox.classList.remove("hidden");
-            }
-        }
 
         let dhlStatus = undefined;
 
@@ -1103,12 +1090,85 @@
             const r = await fetch(`${API_URL}/account/retention`, { headers: authHeaders() });
             if (r.ok) { savedRetention = (await r.json()).months; document.getElementById("retention").value = savedRetention; }
         })();
+        (async () => {
+            const r = await fetch(`${API_URL}/portokasse/settings`, { headers: authHeaders() });
+            if (r.ok) document.getElementById("porto-mode").value = (await r.json()).mode;
+        })();
+        document.getElementById("porto-mode-save").onclick = async () => {
+            const message = document.getElementById("porto-mode-message");
+            const r = await fetch(`${API_URL}/portokasse/settings`, { method: "PUT", headers: authHeaders(true),
+                body: JSON.stringify({ mode: document.getElementById("porto-mode").value }) });
+            message.textContent = r.ok ? "Gespeichert." : "Konnte nicht gespeichert werden.";
+            showToast(message.textContent, !r.ok);
+        };
         document.getElementById("retention-save").onclick = async () => {
             const months = Number(document.getElementById("retention").value);
             if (savedRetention && months < savedRetention && !confirm(`Mit der kürzeren Frist werden Käuferdaten von Bestellungen, die älter als ${months} Monate sind, beim nächsten täglichen Lauf endgültig entfernt. Fortfahren?`)) return;
             const r = await fetch(`${API_URL}/account/retention`, { method: "PUT", headers: authHeaders(true), body: JSON.stringify({ months }) });
             if (r.ok) { savedRetention = months; privacyMessage("Gespeichert.", false); }
             else privacyMessage("Die Frist konnte nicht gespeichert werden.", true);
+        };
+        (async () => {
+            const r = await fetch(`${API_URL}/tenants/me`, { headers: authHeaders() });
+            if (!r.ok) return;
+            const me = await r.json();
+            document.getElementById("alert-email").checked = !!me.alert_email_enabled;
+            document.getElementById("auto-feedback").checked = !!me.auto_feedback_enabled;
+            document.getElementById("auto-feedback-text").value = me.auto_feedback_text || "";
+            document.getElementById("auto-ack").checked = !!me.auto_ack_enabled;
+            let ackText = me.auto_ack_text || "";
+            if (!ackText) {
+                const d = await fetch(`${API_URL}/ebay/auto-ack/log`, { headers: authHeaders() });
+                if (d.ok) ackText = (await d.json()).default_text;
+            }
+            document.getElementById("auto-ack-text").value = ackText;
+        })();
+        document.getElementById("notifications-save").onclick = async () => {
+            const message = document.getElementById("notifications-message");
+            const r = await fetch(`${API_URL}/tenants/me/notifications`, { method: "PATCH", headers: authHeaders(true),
+                body: JSON.stringify({
+                    alert_email_enabled: document.getElementById("alert-email").checked,
+                    auto_feedback_enabled: document.getElementById("auto-feedback").checked,
+                    auto_feedback_text: document.getElementById("auto-feedback-text").value,
+                    auto_ack_enabled: document.getElementById("auto-ack").checked,
+                    auto_ack_text: document.getElementById("auto-ack-text").value,
+                }) });
+            message.textContent = r.ok ? "Gespeichert." : "Konnte nicht gespeichert werden.";
+            showToast(message.textContent, !r.ok);
+        };
+        document.getElementById("auto-feedback-preview").onclick = async () => {
+            const list = document.getElementById("auto-feedback-list");
+            list.innerHTML = "<li>Wird bei eBay nachgesehen …</li>";
+            const r = await fetch(`${API_URL}/ebay/feedback/preview`, { headers: authHeaders() });
+            if (!r.ok) { list.innerHTML = "<li>eBay konnte gerade nicht gefragt werden.</li>"; return; }
+            const accounts = await r.json();
+            const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+            const rows = accounts.flatMap(a => a.error
+                ? [`<li>${esc(a.account)}: ${esc(a.error)}</li>`]
+                : a.due.map(d => `<li>${esc(d.buyer)} – ${esc(d.title)}</li>`));
+            list.innerHTML = rows.length ? rows.join("") : (accounts.length ? "<li>Gerade niemand: alle versendeten Bestellungen sind schon bewertet.</li>" : "<li>Kein eBay-Konto verbunden.</li>");
+        };
+        document.getElementById("auto-ack-translate").onclick = async () => {
+            const box = document.getElementById("auto-ack-translation");
+            box.className = "text-slate-400";
+            box.textContent = "Übersetze …";
+            const r = await fetch(`${API_URL}/ebay/translate`, { method: "POST", headers: authHeaders(true),
+                body: JSON.stringify({ text: document.getElementById("auto-ack-text").value, target: "ar" }) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) { box.className = "text-red-600"; box.textContent = d.detail || "Übersetzung nicht möglich."; return; }
+            box.className = "max-w-lg p-2 rounded bg-sky-50 border border-sky-200 text-base whitespace-pre-wrap text-right";
+            box.dir = "rtl";
+            box.textContent = d.translation;
+        };
+        document.getElementById("auto-ack-log-btn").onclick = async () => {
+            const list = document.getElementById("auto-ack-log");
+            const r = await fetch(`${API_URL}/ebay/auto-ack/log`, { headers: authHeaders() });
+            if (!r.ok) { list.innerHTML = "<li>Konnte nicht geladen werden.</li>"; return; }
+            const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+            const label = { sent: "gesendet", failed: "fehlgeschlagen", skipped: "übersprungen", sending: "wird gesendet" };
+            const items = (await r.json()).items;
+            list.innerHTML = items.length ? items.map(i => `<li>${esc((i.date || "").slice(0, 16).replace("T", " "))} · ${esc(i.buyer)} · <b>${esc(label[i.status] || i.status)}</b>${i.detail ? " – " + esc(i.detail) : ""}</li>`).join("")
+                : "<li>Noch keine Nachricht automatisch beantwortet.</li>";
         };
         document.getElementById("data-export").onclick = async () => {
             const r = await fetch(`${API_URL}/account/export`, { headers: authHeaders() });

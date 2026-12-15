@@ -1,0 +1,39 @@
+"""One background loop for the small recurring services: the morning alert e-mail
+(alert_email_service.py), the automatic buyer feedback (feedback_service.py), the
+automatic acknowledgement of new buyer messages (auto_ack_service.py) and the daily
+data point of tracked search terms (market_snapshot_service.py).
+Off with BACKGROUND_JOBS_ENABLED=false (the tests run each service themselves)."""
+
+import logging
+import threading
+import time
+
+from app.config import settings
+from app.database import SessionLocal
+from app.services import alert_email_service, auto_ack_service, feedback_service, market_snapshot_service
+
+log = logging.getLogger("background_jobs")
+LOOP_SECONDS = 300  # buyers should get the acknowledgement quickly; the other jobs pace themselves
+
+
+def run_once() -> None:
+    for name, job in (("alert e-mail", alert_email_service.run_due), ("feedback", feedback_service.run_due),
+                      ("auto ack", auto_ack_service.run_due), ("market snapshot", market_snapshot_service.run_due)):
+        try:
+            with SessionLocal() as db:
+                job(db)
+        except Exception as exc:  # noqa: BLE001 - try again on the next tick
+            log.warning("%s run failed: %s", name, exc)
+
+
+def start() -> None:
+    if not settings.background_jobs_enabled:
+        return
+
+    def loop():
+        time.sleep(90)
+        while True:
+            run_once()
+            time.sleep(LOOP_SECONDS)
+
+    threading.Thread(target=loop, daemon=True, name="background-jobs").start()

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>EÜR — NettoDesk</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="../assets/nettodesk.js"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
 </head>
@@ -30,6 +30,15 @@
         <button type="button" id="csv" class="border border-slate-300 rounded px-4 py-2 bg-white">Alle Buchungen als CSV</button>
         <button type="button" id="zip" class="bg-brand text-ink font-semibold rounded px-4 py-2 disabled:opacity-50">Alles mit Belegen (ZIP)</button>
     </div>
+    <details class="bg-white border border-slate-200 rounded-xl p-4 text-sm">
+        <summary class="font-semibold cursor-pointer">Für den Steuerberater: DATEV-Datei</summary>
+        <p class="text-slate-500 mt-2">Alle Buchungen des Jahres als DATEV-Buchungsstapel (SKR03, Bankkonto 1200), zum Import in DATEV. Die Nummern bekommst du von deinem Steuerberater. Ein Vorschlag, den der Steuerberater prüft.</p>
+        <div class="flex flex-wrap items-end gap-3 mt-3">
+            <label class="block">Beraternummer <input id="datev-berater" type="number" min="1001" max="9999999" value="1001" class="mt-1 block w-36 p-2 border border-slate-300 rounded"></label>
+            <label class="block">Mandantennummer <input id="datev-mandant" type="number" min="1" max="99999" value="1" class="mt-1 block w-36 p-2 border border-slate-300 rounded"></label>
+            <button type="button" id="datev" class="border border-slate-300 rounded px-4 py-2 bg-white font-semibold">DATEV-Datei herunterladen</button>
+        </div>
+    </details>
 
     <div id="warnings" class="space-y-2"></div>
     <div id="result" class="overflow-x-auto"></div>
@@ -66,10 +75,10 @@ async function load() {
         <tbody>${d.income_keys.map(k => row(d.labels[k], k)).join("")}${row("Betriebseinnahmen", "income", "font-bold bg-slate-50")}${d.cost_keys.map(k => row(d.labels[k], k)).join("")}${row("Betriebsausgaben", "costs", "font-bold bg-slate-50")}${row("Überschuss / Verlust", "surplus", "font-bold text-base")}</tbody></table>`;
 }
 $("show").onclick = load;
-async function save(path, name, failure) {
+async function save(path, name, failure, extra = "") {
     $("banner").className = "hidden";
     try {
-        const r = await fetch(`${API_URL}/accounting/euer/${path}?${range()}`, { headers: AUTH });
+        const r = await fetch(`${API_URL}/accounting/euer/${path}?${range()}${extra}`, { headers: AUTH });
         if (r.status === 401) { window.location.href = "../login.html"; return; }
         if (!r.ok) {
             const data = await r.json().catch(() => ({}));
@@ -88,6 +97,17 @@ $("zip").onclick = async () => {
     $("zip").disabled = true;
     await save("export.zip", `buchhaltung-${$("year").value}.zip`, "Die ZIP-Datei konnte nicht erstellt werden.");
     $("zip").disabled = false;
+};
+for (const id of ["datev-berater", "datev-mandant"]) {
+    const kept = localStorage.getItem(id);
+    if (kept) $(id).value = kept;
+}
+$("datev").onclick = () => {
+    const berater = $("datev-berater").value.trim(), mandant = $("datev-mandant").value.trim();
+    localStorage.setItem("datev-berater", berater);
+    localStorage.setItem("datev-mandant", mandant);
+    save("datev.csv", `EXTF_Buchungsstapel_${$("year").value}.csv`, "Die DATEV-Datei konnte nicht erstellt werden.",
+         `&berater=${encodeURIComponent(berater)}&mandant=${encodeURIComponent(mandant)}`);
 };
 const thisYear = new Date().getFullYear();
 $("year").innerHTML = [0, 1, 2, 3, 4].map(i => `<option>${thisYear - i}</option>`).join("");

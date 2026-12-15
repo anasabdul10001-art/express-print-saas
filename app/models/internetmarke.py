@@ -6,7 +6,7 @@ Each seller pays from their own Portokasse - NettoDesk never handles the money.
 
 import uuid
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 
@@ -34,8 +34,40 @@ class InternetmarkeAccount(Base):
     sender_city = Column(String(35), nullable=False)
 
     page_format_id = Column(Integer, nullable=True)
+    # The seller's label paper. Empty: the file from Deutsche Post is printed as it is.
+    print_width_mm = Column(Integer, nullable=True)
+    print_height_mm = Column(Integer, nullable=True)
+    print_zoom_percent = Column(Integer, nullable=True)
+    print_turn = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # "manual": the seller presses one button per order. "auto": a new order is bought and printed at once.
+    print_mode = Column(String(10), nullable=False, default="manual", server_default=text("'manual'"))
+    # Whether eBay gets the stamp number as the shipment number when the order is reported shipped.
+    send_stamp_number = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    # The seller's usual stamp, offered for products without own tiers or weight.
+    default_product_code = Column(Integer, nullable=True)
+    default_intl_product_code = Column(Integer, nullable=True)
+    # Buy stamps without the address in them and print the address next to the stamp, so a stamp
+    # whose letter was never sent can go on the next one. Off until the seller turns it on.
+    own_address = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     terms_accepted_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ProductPostageTier(Base):
+    """
+    Which stamp an order of this product gets, by the number of pieces: the tier with the highest
+    min_quantity that is not above the ordered quantity. The price is not stored - it is read from the
+    current price list when buying.
+    """
+
+    __tablename__ = "product_postage_tiers"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = Column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
+    product_id = Column(UUID(as_uuid=True), ForeignKey("products.id", ondelete="CASCADE"), nullable=False, index=True)
+    min_quantity = Column(Integer, nullable=False)
+    product_code = Column(Integer, nullable=False)  # domestic stamp
+    intl_product_code = Column(Integer, nullable=True)  # stamp for orders to other countries
 
 
 class InternetmarkePurchase(Base):
@@ -67,6 +99,18 @@ class InternetmarkePurchase(Base):
     error = Column(Text, nullable=True)
     terms_accepted_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # Bought unattended while the print program was not running: printed as soon as it asks for work again.
+    awaiting_print_since = Column(DateTime(timezone=True), nullable=True)
+
+    # "FRANKING_ZONE": bought without an address, NettoDesk prints it next to the stamp. Empty means the
+    # address is inside Deutsche Post's file (ADDRESS_ZONE), as for every stamp bought before.
+    layout = Column(String(15), nullable=True)
+    # Kept for the next order: the seller confirmed its letter was never sent (order_id is then empty).
+    spare_since = Column(DateTime(timezone=True), nullable=True)
+    # The order it was first bought for, once it has been kept or moved on.
+    previous_order_id = Column(UUID(as_uuid=True), ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
+    # When a kept stamp was given to a new order (its print file is kept from then on, as for a new stamp).
+    reassigned_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         # The database itself refuses a second stamp for the same order.

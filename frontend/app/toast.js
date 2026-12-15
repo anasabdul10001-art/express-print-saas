@@ -3,7 +3,7 @@
 // the page is scrolled to. Success goes away by itself; an error stays longer and can be closed.
 //
 // Pages call window.showToast(text, isError) directly, and the message helpers the pages
-// already have (showBanner, banner, say, profileMessage) are wrapped below, so every message
+// already have (showBanner, banner, say, profileMessage, privacyMessage) are wrapped below, so every message
 // they show also appears here. Their own box on the page stays as it was.
 (function () {
     const SUCCESS_MS = 3500;
@@ -19,7 +19,7 @@
             box-shadow: 0 10px 30px rgba(15, 23, 42, .25); max-width: 36rem;
             opacity: 0; transform: translateY(12px); transition: opacity .2s, transform .2s; }
         .nd-toast.nd-in { opacity: 1; transform: none; }
-        .nd-toast-ok { background: #059669; }
+        .nd-toast-ok { background: #047857; }
         .nd-toast-error { background: #dc2626; }
         .nd-toast-icon { flex-shrink: 0; font-size: 1.1rem; line-height: 1.2; }
         .nd-toast-close { flex-shrink: 0; margin-left: .25rem; background: none; border: 0; color: inherit;
@@ -76,7 +76,7 @@
     };
 
     // The pages' own helpers take (text, isError); the ones with only (text) show errors only
-    // (eks.html and euer.html).
+    // (eks.html, euer.html and portokasse.html).
     function wrap(name) {
         const original = window[name];
         if (typeof original !== "function" || original.__toast) return;
@@ -89,7 +89,7 @@
         wrapped.__toast = true;
         window[name] = wrapped;
     }
-    const HELPERS = ["showBanner", "banner", "say", "profileMessage"];
+    const HELPERS = ["showBanner", "banner", "say", "profileMessage", "privacyMessage"];
     HELPERS.forEach(wrap);
     // Also after scripts that come later on the page.
     document.addEventListener("DOMContentLoaded", () => HELPERS.forEach(wrap));

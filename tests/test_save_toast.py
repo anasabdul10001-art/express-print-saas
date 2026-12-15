@@ -15,7 +15,7 @@ def test_every_app_page_loads_the_toast_after_its_own_scripts():
 
 def test_the_toast_wraps_the_page_helpers():
     script = (APP / "toast.js").read_text(encoding="utf-8")
-    for helper in ("showBanner", "banner", "say", "profileMessage"):
+    for helper in ("showBanner", "banner", "say", "profileMessage", "privacyMessage"):
         assert f'"{helper}"' in script
     assert "position: fixed" in script
 

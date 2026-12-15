@@ -7,7 +7,10 @@ from app.config import settings
 # Important for cloud Postgres (Supabase/Render) which can silently drop
 # idle connections - without this you'd get random "connection closed"
 # errors after periods of low traffic.
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+# At most 10 connections (SQLAlchemy's default is 15, which is all that Supabase's
+# session pooler allows): the rest stays free for a deploy overlap or a backup.
+# A request that finds none waits for one instead of failing.
+engine = create_engine(settings.database_url, pool_pre_ping=True, pool_size=5, max_overflow=5)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 

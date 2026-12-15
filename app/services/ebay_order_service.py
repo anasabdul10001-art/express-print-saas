@@ -44,7 +44,7 @@ from app.models.ebay_account import EbayAccount
 from app.models.expense import Expense
 from app.models.order import Order, OrderItem
 from app.models.product import Product
-from app.services import ebay_listing_service, stock_listing_service
+from app.services import ebay_browse_service, ebay_listing_service, stock_listing_service
 from app.models.stock_movement import StockMovement
 from app.services import ebay_oauth_service, ebay_signing_service
 from app.services.ebay_deletion_service import deleted_order_ref
@@ -195,6 +195,34 @@ def _fetch_orders(base_url: str, access_token: str) -> list[dict]:
     return orders
 
 
+def _variation_image(line_item: dict, account: EbayAccount | None = None, db: Session | None = None,
+                     cache: dict | None = None) -> str | None:
+    """Photo of the ordered variation (e.g. the colour), or None for listings without variations.
+    First the listing's own per-value picture sets (GetItem) matched with the line's variation
+    aspects, then the Browse API by variation id. Best effort: never raises."""
+    item_id = line_item.get("legacyItemId")
+    variation_id = line_item.get("legacyVariationId")
+    aspects = line_item.get("variationAspects") or []
+    if not item_id or not (variation_id or aspects):
+        return None
+    try:
+        if aspects and account is not None and db is not None:
+            cache = cache if cache is not None else {}
+            if item_id not in cache:
+                cache[item_id] = ebay_listing_service.get_item_variations(account, db, str(item_id))
+            info = cache[item_id]
+            sets = {str(k).strip().lower(): v for k, v in (info.get("picture_sets") or {}).items() if k}
+            for aspect in aspects:
+                value = str((aspect or {}).get("value") or "").strip().lower()
+                if value in sets and sets[value]:
+                    return sets[value][0][:1000]
+    except (httpx.HTTPError, ET.ParseError, ValueError):
+        pass
+    if variation_id:
+        return ebay_browse_service.fetch_variation_image(str(item_id), str(variation_id))
+    return None
+
+
 def _fill_missing_pictures(account: EbayAccount, tenant_id: UUID, db: Session, access_token: str,
                            ebay_orders: list[dict]) -> None:
     """Order lines carry no picture, so products without one get it from their listing.
@@ -227,6 +255,7 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
     base_url = EBAY_API_BASE[account.environment]
 
     ebay_orders = _fetch_orders(base_url, access_token)
+    picture_cache: dict = {}  # item number -> GetItem result, so a listing is read once per sync
 
     # Accounts connected before the identity scope existed have no stored
     # username; every order names its seller, so fill it in from there.
@@ -234,6 +263,7 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
         account.ebay_user_id = ebay_orders[0].get("sellerId")
 
     created_count = 0
+    new_order_ids: list = []
     products_created = 0
     skipped_count = 0
     skipped_reasons: list[str] = []
@@ -270,6 +300,9 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                     price = _unit_price(line, int(line.get("quantity", 1)))
                     if price is not None and item.unit_price != price:
                         item.unit_price = price
+                    # Orders imported before variation photos existed: fill them in.
+                    if item.image_url is None and (line.get("legacyVariationId") or line.get("variationAspects")):
+                        item.image_url = _variation_image(line, account, db, picture_cache)
             continue  # silently skip - this is the normal case on repeat syncs
 
         line_items = ebay_order.get("lineItems", [])
@@ -343,6 +376,7 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                 unit_price=_unit_price(line_item, quantity) or product.selling_price,
                 purchase_price=product.unit_cost,
                 shelf_location=product.shelf_location,
+                image_url=_variation_image(line_item, account, db, picture_cache),
             ))
             # Best-effort decrement; never blocks the import if stock is
             # insufficient - see module docstring.
@@ -357,11 +391,17 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
             ))
 
         created_count += 1
+        new_order_ids.append(order.id)
 
     _fill_missing_pictures(account, tenant_id, db, access_token, ebay_orders)
 
     account.last_sync_at = datetime.now(timezone.utc)
     db.commit()
+
+    if new_order_ids:
+        from app.routers import internetmarke  # late: the router itself imports a lot of the app
+        internetmarke.remember_plans(db, tenant_id, new_order_ids)
+        internetmarke.auto_print_orders(db, tenant_id, new_order_ids)
 
     fee_notes: list[str] = []
     fees_updated = sync_fees(account, tenant_id, db, access_token, fee_notes)
@@ -547,8 +587,8 @@ def mark_order_shipped(
     eBay needs the order's line item ids, so the order is fetched first.
     Raises ValueError with eBay's message on any failure.
     """
-    tracking_number = "".join(tracking_number.split()).replace("-", "")
-    if not tracking_number:
+    tracking_number = "".join((tracking_number or "").split()).replace("-", "")
+    if not tracking_number and carrier:
         raise ValueError("Sendungsnummer fehlt.")
     if not order.external_order_ref or order.external_order_ref.startswith("deleted:"):
         raise ValueError("Diese Bestellung stammt nicht von eBay.")
@@ -574,14 +614,15 @@ def mark_order_shipped(
         json={
             "lineItems": line_items,
             "shippedDate": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-            "shippingCarrierCode": carrier,
-            "trackingNumber": tracking_number,
+            # Without a number only the shipped date is sent: the order is marked shipped, no tracking shown.
+            **({"shippingCarrierCode": carrier, "trackingNumber": tracking_number} if tracking_number else {}),
         },
         timeout=20.0,
     )
     if posted.status_code not in (200, 201):
         raise ValueError(f"ebay_shipping_fulfillment_failed: {posted.text}")
 
-    order.tracking_number = tracking_number[:50]
+    order.tracking_number = tracking_number[:50] or None
     order.status = "shipped"
+    order.ebay_report_error = None
     db.commit()

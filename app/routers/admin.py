@@ -90,6 +90,8 @@ def update_plan(
         raise HTTPException(status_code=404, detail="Plan nicht gefunden")
 
     for field, value in payload.model_dump(exclude_unset=True).items():
+        if field == "accounting_enabled" and value is None:
+            continue  # a yes/no column: "not sent" keeps it as it is
         setattr(plan, field, value)
 
     db.commit()

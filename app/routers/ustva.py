@@ -20,8 +20,9 @@ from app.models.tenant import Tenant
 from app.models.user import User
 from app.models.vat_period_input import VatPeriodInput
 from app.services import ustva_service as svc
+from app.services import plan_features
 
-router = APIRouter(prefix="/accounting", tags=["accounting"])
+router = APIRouter(prefix="/accounting", tags=["accounting"], dependencies=[Depends(plan_features.require_accounting)])
 
 ZERO = Decimal("0")
 

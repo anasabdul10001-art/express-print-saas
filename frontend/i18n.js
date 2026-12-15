@@ -30,7 +30,9 @@
         document.documentElement.lang = currentLang;
 
         document.querySelectorAll("[data-i18n]").forEach((el) => {
-            el.textContent = t(el.getAttribute("data-i18n"));
+            // A key missing from the loaded texts keeps the wording written in the page.
+            const text = t(el.getAttribute("data-i18n"));
+            if (text !== el.getAttribute("data-i18n") || !el.textContent.trim()) el.textContent = text;
         });
         document.querySelectorAll("[data-i18n-html]").forEach((el) => {
             el.innerHTML = t(el.getAttribute("data-i18n-html"));

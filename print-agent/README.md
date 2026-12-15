@@ -17,6 +17,31 @@ dialog.
    silently via a bundled copy of SumatraPDF, and reports the result back
    (`PATCH /print-jobs/{id}/status`).
 
+## Printing downloads automatically
+
+Settings -> tick the folder option. Choose the browser's download folder
+(several folders: separate with `;`) and keep the file name filter
+`eBay label*.pdf`. Every new download with a matching name is fitted to the
+paper and printed, but only if the PDF's "Creator" field is a known label tool
+(`LABEL_CREATORS` in `folder_watcher.py`); otherwise a notification says it was
+not printed. Files that were already there when the agent started are
+never printed, and nothing is moved. With an empty filter the folder is
+treated as labels-only: every PDF is printed and moved to `Gedruckt/`.
+
+## Updates
+
+The program updates itself (`updater.py`): a minute after start and then every
+6 hours it reads the latest GitHub release. If its tag `print-agent-vX.Y.Z` is
+newer than `version.py`, it downloads `PrintAgentSetup.exe` next to the running
+file, checks it against the SHA-256 GitHub shows for the asset, waits until no
+label is printing, swaps the files and starts the new version.
+
+To publish a new version: raise `VERSION` in `version.py`, merge to main (the
+"Build print agent" workflow builds the .exe), then create a release with the
+tag `print-agent-v<VERSION>` and that .exe as `PrintAgentSetup.exe`. Every
+program sends its version (`X-Agent-Version`); the Print-Agents page marks
+older ones.
+
 ## Files
 
 | File               | Purpose |
@@ -27,6 +52,8 @@ dialog.
 | `label_fit.py`     | Crops a label PDF to the label and fits it to the printer's paper |
 | `printing.py`      | Printer list + silent PDF printing (via SumatraPDF) + rotation |
 | `tray_icon.py`     | The system tray icon and its menu |
+| `updater.py`       | Self-update from the latest GitHub release |
+| `version.py`       | The program's version (must match the release tag) |
 | `autostart.py`     | Registers the program to start with Windows |
 | `vendor/SumatraPDF.exe` | Bundled silent-printing tool (not committed to git - see below) |
 
