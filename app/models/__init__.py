@@ -28,11 +28,13 @@ from app.models.affiliate import Affiliate, AffiliateReferral, AffiliateCommissi
 from app.models.affiliate_password_token import AffiliatePasswordToken
 from app.models.site_page import SitePage
 from app.models.porto_journal import PortoJournalEntry
+from app.models.listing_draft import ListingDraft
+from app.models.auto_ack import EbayAutoAck
 
 __all__ = [
     "Tenant", "User", "PrintAgent", "PrintJob", "Product", "Order", "OrderItem",
     "EbayAccount", "EbayOAuthState", "ShopifyAccount", "ShopifyOAuthState", "AmazonAccount", "AmazonOAuthState", "StockMovement", "Expense", "ExpenseReceipt", "Purchase", "PurchaseLine", "CashEvent", "EksProfile", "PasswordResetToken",
     "TrackedSearch", "MarketSnapshot", "WatchedSeller", "SellerListing", "SellerListingDay", "SellerDay", "WatchedItem", "TrackedItem", "TrackedItemDay", "Plan", "SiteSettings", "PaymentMethod", "Invoice", "PaypalPayment",
     "DhlAccount", "InternetmarkeAccount", "InternetmarkePurchase", "ProductPostageTier", "Affiliate", "AffiliateReferral", "AffiliateCommission", "AffiliatePayout",
-    "AffiliatePasswordToken", "SitePage", "SalesInvoice", "SellerProfile", "SupplierItem", "PortoJournalEntry",
+    "AffiliatePasswordToken", "SitePage", "SalesInvoice", "SellerProfile", "SupplierItem", "PortoJournalEntry", "ListingDraft", "EbayAutoAck",
 ]

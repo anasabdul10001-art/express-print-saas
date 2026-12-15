@@ -162,6 +162,9 @@
         <section id="current-plan" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm p-5 flex flex-wrap items-center justify-between gap-3">
             <div class="text-sm space-y-1">
                 <p><span class="text-slate-400" data-i18n="settings.subscriptionPlan">Plan:</span> <span id="current-plan-name" class="font-semibold">—</span></p>
+                <p id="usage-line" class="hidden"><span class="text-slate-400" data-i18n="plans.usageLabel">Diesen Monat gedruckt:</span> <span id="usage-text" class="font-semibold"></span></p>
+                <p id="usage-full" class="hidden text-red-700 font-semibold" data-i18n="plans.limitReached">Monatslimit erreicht.</p>
+                <p id="watch-line" class="hidden"><span class="text-slate-400" data-i18n="plans.watchLabel">In Nutzung:</span> <span id="watch-text" class="font-semibold"></span></p>
                 <p id="current-plan-status-line" class="hidden"><span class="text-slate-400" data-i18n="settings.subscriptionStatus">Status:</span> <span id="current-plan-status"></span></p>
             </div>
             <a id="manage-link" href="settings.html" class="hidden bg-slate-100 hover:bg-slate-200 text-slate-900 font-semibold text-sm py-2 px-4 rounded-lg transition" data-i18n="settings.subscriptionManage">Abo verwalten</a>
@@ -250,10 +253,32 @@
                 </li>`;
         }
 
+        const isFreePlan = plan => plan.price_monthly !== null && plan.price_monthly !== undefined && Number(plan.price_monthly) === 0;
+
+        async function chooseFreePlan(planId, nextPage) {
+            try {
+                const response = await fetch(`${API_URL}/billing/free-plan`, {
+                    method: "POST",
+                    headers: { "Authorization": `Bearer ${localStorage.getItem("access_token")}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({ plan_id: planId }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { alert(data.detail || t("pricing.subscribeError")); return; }
+                alert(t("pricing.freeDone"));
+                window.location.href = nextPage;
+            } catch (err) {
+                alert(t("pricing.subscribeError"));
+            }
+        }
+
         function planCta(plan, highlight) {
             const ctaClasses = `mt-8 block w-full text-center font-semibold py-2.5 rounded-lg transition ${highlight ? "bg-brand hover:bg-brand-hover text-ink" : "bg-cream border border-line hover:border-brand text-ink"}`;
             if (stripeRunning()) {
                 return `<a href="settings.html" class="${ctaClasses}">${t("settings.subscriptionManage")}</a>`;
+            }
+            if (isFreePlan(plan)) {
+                if (tenant && tenant.plan_id === plan.id) return "";
+                return `<button type="button" onclick='chooseFreePlan(${JSON.stringify(plan.id)}, "plans.html")' class="${ctaClasses}">${t("pricing.freeCta")}</button>`;
             }
             const buttons = [];
             if (payReady.stripe) {
@@ -270,7 +295,18 @@
             const price = formatPrice(plan);
             const orders = plan.order_limit === null || plan.order_limit === undefined
                 ? `${t("pricing.unlimited")} ${t("pricing.limitOrders")}` : `${plan.order_limit} ${t("pricing.limitOrders")}`;
-            const lines = [checkLine(esc(orders))].concat((plan.features || []).map(f => checkLine(esc(f)))).join("");
+            const watch = (value, label, unlimited) => value === 0 ? null
+                : checkLine(esc(value === null || value === undefined ? (unlimited ? `${t("pricing.unlimited")} ${label}` : label) : `${value} ${label}`));
+            const lines = [
+                checkLine(esc(orders)),
+                watch(plan.seller_watch_limit, t("pricing.limitSellers"), false),
+                watch(plan.item_watch_limit, t("pricing.limitItems"), false),
+                watch(plan.tracked_search_limit, t("pricing.limitSearches"), true),
+                plan.accounting_enabled === false
+                    ? `<li class="flex items-start gap-3 text-sm text-slate-400"><span class="mt-0.5 w-5 text-center">–</span><span>${esc(t("pricing.accountingNo"))}</span></li>`
+                    : checkLine(esc(t("pricing.accountingYes"))),
+                checkLine(esc(t("pricing.allPlansExtras"))),
+            ].filter(Boolean).concat((plan.features || []).map(f => checkLine(esc(f)))).join("");
             const highlight = plan.is_recommended;
             const isCurrent = !!tenant && tenant.subscription_status === "active" && tenant.plan_name === plan.name;
             const cardClasses = (highlight || isCurrent) ? "border-2 border-brand shadow-lg relative" : "border border-line shadow-sm relative";
@@ -334,6 +370,22 @@
                 if (tenant.subscription_status) {
                     document.getElementById("current-plan-status").innerText = tenant.subscription_status;
                     document.getElementById("current-plan-status-line").classList.remove("hidden");
+                }
+                if (tenant.orders_used !== null && tenant.orders_used !== undefined) {
+                    const limit = tenant.order_limit === null || tenant.order_limit === undefined ? t("pricing.unlimited") : tenant.order_limit;
+                    document.getElementById("usage-text").innerText = `${tenant.orders_used} ${t("plans.usageOf")} ${limit} ${t("plans.usageOrders")}`;
+                    document.getElementById("usage-line").classList.remove("hidden");
+                    const full = tenant.order_limit !== null && tenant.order_limit !== undefined && tenant.orders_used >= tenant.order_limit;
+                    document.getElementById("usage-full").classList.toggle("hidden", !full);
+                }
+                if (tenant.sellers_watched !== null && tenant.sellers_watched !== undefined) {
+                    const of = (used, limit, label) => `${used} / ${limit === null || limit === undefined ? "∞" : limit} ${label}`;
+                    document.getElementById("watch-text").innerText = [
+                        of(tenant.sellers_watched, tenant.seller_watch_limit, t("pricing.limitSellers")),
+                        of(tenant.items_watched, tenant.item_watch_limit, t("pricing.limitItems")),
+                        of(tenant.searches_tracked, tenant.tracked_search_limit, t("pricing.limitSearches")),
+                    ].join(" · ") + (tenant.accounting_enabled === false ? ` · ${t("pricing.accountingNo")}` : "");
+                    document.getElementById("watch-line").classList.remove("hidden");
                 }
                 document.getElementById("manage-link").classList.toggle("hidden", !stripeRunning());
                 document.getElementById("current-plan").classList.remove("hidden");

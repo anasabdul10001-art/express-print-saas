@@ -14,8 +14,10 @@ import os
 API_BASE_URL = "https://express-print-saas.onrender.com"
 
 APP_NAME = "ExpressPrintAgent"
-_CONFIG_DIR = os.path.join(os.environ["APPDATA"], APP_NAME)
-CONFIG_PATH = os.path.join(_CONFIG_DIR, "config.json")
+# APPDATA always exists on Windows; the fallback only lets the tests import this on Linux.
+CONFIG_DIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), APP_NAME)
+_CONFIG_DIR = CONFIG_DIR
+CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 
 REQUIRED_KEYS = ("agent_id", "api_key", "printer_name")
 
@@ -42,6 +44,7 @@ def save_config(
     watch_rotation: int = 0,
     paper_width_mm: int = 100,
     paper_height_mm: int = 150,
+    watch_patterns: str = "",
 ) -> None:
     # watch_folder/watch_rotation are optional - the hot-folder feature
     # (auto-print whatever new PDF lands in a chosen folder) is opt-in per
@@ -57,6 +60,7 @@ def save_config(
                 "watch_rotation": watch_rotation,
                 "paper_width_mm": paper_width_mm,
                 "paper_height_mm": paper_height_mm,
+                "watch_patterns": watch_patterns,
             },
             f,
         )

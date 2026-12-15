@@ -38,6 +38,10 @@ class InternetmarkeChoice(BaseModel):
     price_cents: int = Field(..., gt=0)  # the price shown; a changed price list is refused
 
 
+class InternetmarkeOwnAddress(BaseModel):
+    own_address: bool
+
+
 class InternetmarkeSendStampNumber(BaseModel):
     send: bool
 

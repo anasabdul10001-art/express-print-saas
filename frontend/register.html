@@ -138,6 +138,7 @@
                     succBox.innerText = t("register.successMessage");
                     succBox.classList.remove("hidden");
                     localStorage.setItem("access_token", data.access_token);
+                    sessionStorage.setItem("nd_show_agent_hint", "1"); // app/agent-hint.js
                     setTimeout(() => { window.location.href = "app/dashboard.html"; }, 1000);
                 } else {
                     errBox.innerText = data.detail || t("register.genericError");

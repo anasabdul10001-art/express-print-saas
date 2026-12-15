@@ -167,3 +167,46 @@ def send_invoice_email(to_email: str, invoice_number: str, pdf_bytes: bytes, com
 
     if response.status_code not in (200, 201):
         raise RuntimeError(f"resend_send_failed: {response.text}")
+
+
+def send_alert_email(to_email: str, alerts: list[dict], app_url: str) -> None:
+    """The morning summary of the open alerts (alert_email_service.py). Raises RuntimeError on failure."""
+    if not settings.resend_api_key:
+        raise RuntimeError("RESEND_API_KEY ist nicht konfiguriert.")
+
+    base = app_url.rstrip("/")
+    blocks = []
+    for alert in alerts:
+        more = alert["count"] - len(alert["items"])
+        items = "".join(f"<li>{html.escape(item)}</li>" for item in alert["items"])
+        if more > 0:
+            items += f"<li>… und {more} weitere</li>"
+        blocks.append(
+            f'<h3 style="margin:18px 0 6px">{html.escape(alert["title"])} ({alert["count"]})</h3>'
+            f'<ul style="margin:0;padding-left:20px">{items}</ul>'
+            f'<p style="margin:6px 0 0"><a href="{base}/app/{html.escape(alert["link"])}">Öffnen</a></p>'
+        )
+
+    response = httpx.post(
+        RESEND_API_URL,
+        headers={
+            "Authorization": f"Bearer {settings.resend_api_key}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "from": settings.resend_from_email,
+            "to": [to_email],
+            "subject": f"NettoDesk: {len(alerts)} {'Hinweis' if len(alerts) == 1 else 'Hinweise'} für heute",
+            "html": (
+                "<p>Guten Morgen,</p><p>das ist heute in NettoDesk offen:</p>"
+                + "".join(blocks)
+                + f'<p style="margin-top:24px;color:#64748b;font-size:13px">Diese E-Mail kannst du unter '
+                  f'<a href="{base}/app/settings.html#benachrichtigungen">Einstellungen → Benachrichtigungen</a> '
+                  f"abschalten.</p>"
+            ),
+        },
+        timeout=15.0,
+    )
+
+    if response.status_code not in (200, 201):
+        raise RuntimeError(f"resend_send_failed: {response.text}")

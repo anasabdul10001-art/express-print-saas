@@ -94,6 +94,7 @@
 
                 if (response.ok) {
                     localStorage.setItem("access_token", data.access_token);
+                    sessionStorage.setItem("nd_show_agent_hint", "1"); // app/agent-hint.js
                     window.location.href = "app/dashboard.html";
                 } else if (response.status === 402) {
                     if (data.detail) sessionStorage.setItem("trial_expired_message", data.detail);

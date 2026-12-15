@@ -4,6 +4,8 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Literal
 
+from pydantic import BaseModel
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
@@ -14,8 +16,8 @@ from app.models.sales_invoice import SalesInvoice
 from app.models.product import Product
 from app.models.stock_movement import StockMovement
 from app.models.user import User
-from app.services import ebay_quantity_push, order_money
-from app.schemas.order import OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate
+from app.services import ebay_cancel_service, ebay_quantity_push, order_money
+from app.schemas.order import OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, PackedUpdate, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate
 router = APIRouter(prefix="/orders", tags=["orders"])
 def _is_manual(order: Order) -> bool:
     """Typed in by the seller, not imported. The account links alone are not enough: they are
@@ -94,6 +96,7 @@ def _serialize_order(order: Order) -> OrderOut:
         total_profit=total_profit if profit_known else None,
         ebay_fees=order_money.fees(order),
         shipping_label_cost=order.shipping_label_cost,
+        stamp_cost=order_money.stamp(order) or None,
         ordered_at=order.ordered_at or order.created_at,
         refund_amount=order.refund_amount,
         fully_refunded=order_money.fully_refunded(order),
@@ -107,6 +110,7 @@ def _serialize_order(order: Order) -> OrderOut:
         recipient_address=recipient_address,
         tracking_number=order.tracking_number,
         ebay_report_error=order.ebay_report_error if order.status != "shipped" else None,
+        packed_at=order.packed_at,
     )
 @router.get("", response_model=list[OrderOut])
 def list_orders(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -292,6 +296,24 @@ def create_order(
     return out
 
 
+@router.patch("/packed")
+def set_packed(payload: PackedUpdate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Marks orders as packed (or not packed again). Only the seller's own orders are touched."""
+    orders = (db.query(Order)
+              .filter(Order.tenant_id == current_user.tenant_id, Order.id.in_(payload.order_ids))
+              .all())
+    if not orders:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    now = datetime.now(timezone.utc)
+    for order in orders:
+        if payload.packed:
+            order.packed_at = order.packed_at or now  # packing twice keeps the first time
+        else:
+            order.packed_at = None
+    db.commit()
+    return {"updated": len(orders), "packed": payload.packed}
+
+
 @router.patch("/{order_id}/refund", response_model=OrderOut)
 def update_refund(
     order_id: uuid.UUID,
@@ -373,3 +395,80 @@ def delete_order(
     db.delete(order)
     db.commit()
     return {"deleted": True, "ebay_quantity_results": ebay_quantity_push.send(db, current_user.tenant_id, stock_changes)}
+
+
+# ---- cancelling an eBay order from NettoDesk ----
+
+class CancelIn(BaseModel):
+    reason: Literal["buyer_asked", "address", "out_of_stock"]
+    back_to_stock: bool = True
+
+
+def _cancellable(db: Session, tenant_id, order_id, lock: bool = False) -> tuple[Order, object]:
+    query = db.query(Order).filter(Order.id == order_id, Order.tenant_id == tenant_id)
+    order = (query.with_for_update() if lock else query).first()  # two clicks must not cancel twice
+    if not order:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    if order.status == "canceled":
+        raise HTTPException(status_code=400, detail="Diese Bestellung ist schon storniert.")
+    if order_money.fully_refunded(order):
+        raise HTTPException(status_code=400, detail="Diese Bestellung ist schon voll erstattet.")
+    if not order.ebay_account_id or not order.external_order_ref:
+        raise HTTPException(status_code=400, detail="Nur eBay-Bestellungen können hier storniert werden.")
+    account = ebay_cancel_service.account_for(db, order)
+    if account is None:
+        raise HTTPException(status_code=400, detail="Das eBay-Konto dieser Bestellung ist nicht verbunden.")
+    return order, account
+
+
+@router.get("/{order_id}/cancel-check")
+def cancel_check(order_id: uuid.UUID, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What a cancellation would do, before the seller confirms. Only reads (from eBay too)."""
+    from app.routers.internetmarke import _keep_problem, stamp_of
+    order, account = _cancellable(db, current_user.tenant_id, order_id)
+    try:
+        way = ebay_cancel_service.check(account, order, db)
+    except ebay_cancel_service.CancelError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    stamp = stamp_of(db, order)
+    problem = _keep_problem(stamp, order, cancelling=True) if stamp is not None else None
+    return {
+        "way": way["way"], "problem": way["problem"],
+        "amount": str(order.ebay_buyer_total) if order.ebay_buyer_total is not None else None,
+        "stamp": stamp is not None,
+        "stamp_keepable": stamp is not None and problem is None,
+        "stamp_problem": problem,
+        "stamp_price_cents": stamp.price_cents if stamp is not None else None,
+    }
+
+
+@router.post("/{order_id}/cancel")
+def cancel_order(order_id: uuid.UUID, payload: CancelIn,
+                 current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Cancels the order at eBay (or refunds it in full when eBay already has it as shipped), then here:
+    the order counts as cancelled, its pieces go back on the shelf, and its stamp is kept for the next order."""
+    from app.routers.internetmarke import keep_stamp_of_cancelled_order
+    order, account = _cancellable(db, current_user.tenant_id, order_id, lock=True)
+    try:
+        done = ebay_cancel_service.cancel(account, order, payload.reason, db)
+    except ebay_cancel_service.CancelError as exc:
+        db.rollback()
+        raise HTTPException(status_code=502, detail=str(exc))
+    order.status = "canceled"
+    stock_changes = []
+    if payload.back_to_stock and not order.item_returned_to_stock:
+        # eBay does not put the quantity back by itself (no relisting was asked for): NettoDesk sends it.
+        order.item_returned_to_stock = True
+        for item in order.items:
+            if item.product is None:
+                continue
+            item.product.stock_quantity += item.quantity
+            stock_changes.append(ebay_quantity_push.add(item.product.id, item.quantity))
+            db.add(StockMovement(
+                tenant_id=order.tenant_id, product_id=item.product.id, quantity_change=item.quantity,
+                reason="manual_correction", reference=f"storno {order.external_order_ref}",
+            ))
+    stamp = keep_stamp_of_cancelled_order(db, order)
+    db.commit()
+    return {**done, "status": order.status, "stamp": stamp,
+            "ebay_quantity_results": ebay_quantity_push.send(db, current_user.tenant_id, stock_changes)}

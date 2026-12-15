@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, String, DateTime, DECIMAL, Integer, CheckConstraint, ForeignKey
+from sqlalchemy import Boolean, Column, Date, String, DateTime, DECIMAL, Integer, CheckConstraint, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 
@@ -43,8 +43,8 @@ class Tenant(Base):
     # Controls how shipping labels get printed for this tenant's orders:
     #   INSTANT           - auto-print the moment an order arrives
     #   DASHBOARD_MANUAL   - order sits in a list; user clicks "Print" per order
-    #   INTEGRATED          - one PDF combining the shipping label + a picking
-    #                          slip (product photo, name, shelf location)
+    #   INTEGRATED          - removed (was: label + packing slip); kept in the
+    #                          DB constraint only so old rows stay valid
     print_mode = Column(String(20), nullable=False, default="DASHBOARD_MANUAL")
 
     # Paper in the seller's label printer; DHL labels are fitted to it (see label_paper_service).
@@ -78,6 +78,18 @@ class Tenant(Base):
     billing_vat_id = Column(String(30), nullable=True)
     # Set once the welcome email for the first paid subscription has gone out.
     welcome_email_sent_at = Column(DateTime(timezone=True), nullable=True)
+
+    # Positive feedback left automatically for eBay buyers once their order shipped (feedback_service.py).
+    auto_feedback_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    auto_feedback_text = Column(String(80), nullable=True)
+    # Automatic acknowledgement of new buyer messages on eBay (auto_ack_service.py). Only messages
+    # received after auto_ack_since (the moment it was switched on) are answered.
+    auto_ack_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    auto_ack_text = Column(String(1000), nullable=True)
+    auto_ack_since = Column(DateTime(timezone=True), nullable=True)
+    # The morning e-mail with the open alerts (alert_email_service.py); sent_on = the last day it went out.
+    alert_email_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
+    alert_email_sent_on = Column(Date, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now())

@@ -14,6 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 import requests
 
 from config import API_BASE_URL, load_config, save_config
+from folder_watcher import split_list
 from printing import get_default_printer, list_printers
 
 
@@ -75,7 +76,7 @@ def run_setup_wizard(on_saved) -> None:
 
     root = tk.Tk()
     root.title("NettoDesk Agent - Einrichtung")
-    root.geometry("480x560")
+    root.geometry("520x660")
     root.resizable(False, False)
 
     # A freshly-opened window doesn't always grab real keyboard focus on
@@ -115,6 +116,7 @@ def run_setup_wizard(on_saved) -> None:
         state = "normal" if watch_enabled_var.get() else "disabled"
         folder_entry.config(state=state)
         browse_button.config(state=state)
+        pattern_entry.config(state=state)
         rotation_dropdown.config(state="readonly" if watch_enabled_var.get() else "disabled")
         paper_dropdown.config(state="readonly" if watch_enabled_var.get() else "disabled")
 
@@ -132,9 +134,9 @@ def run_setup_wizard(on_saved) -> None:
     ).pack(anchor="w", pady=(0, 8))
 
     folder_row = ttk.Frame(frame)
-    # Its own folder rather than Downloads itself, because every PDF in the
-    # watched folder gets printed - and an invoice shouldn't be.
-    default_downloads = os.path.join(os.path.expanduser("~"), "Downloads", "Etiketten")
+    # The normal download folder, so downloading is the only step. The file name
+    # filter below keeps invoices and other PDFs from being printed.
+    default_downloads = os.path.join(os.path.expanduser("~"), "Downloads")
     folder_var = tk.StringVar(value=existing.get("watch_folder") or default_downloads)
     folder_entry = ttk.Entry(folder_row, textvariable=folder_var, width=38)
     folder_entry.pack(side="left", fill="x", expand=True)
@@ -148,6 +150,18 @@ def run_setup_wizard(on_saved) -> None:
     browse_button = ttk.Button(folder_row, text="Durchsuchen...", command=browse_folder)
     browse_button.pack(side="left", padx=(6, 0))
     folder_row.pack(fill="x", pady=(0, 8))
+
+    ttk.Label(
+        frame,
+        text="Nur neue PDFs mit diesem Dateinamen drucken (mehrere mit ; trennen).\n"
+             "Leer = jedes PDF im Ordner (nur für einen reinen Etiketten-Ordner).",
+        foreground="#555555",
+        justify="left",
+    ).pack(anchor="w")
+    saved_patterns = existing.get("watch_patterns") or ""
+    pattern_var = tk.StringVar(value=saved_patterns if existing.get("watch_folder") else "eBay label*.pdf")
+    pattern_entry = ttk.Entry(frame, textvariable=pattern_var)
+    pattern_entry.pack(fill="x", pady=(0, 8))
 
     rotation_row = ttk.Frame(frame)
     ttk.Label(rotation_row, text="Drehung für diese Etiketten:").pack(side="left")
@@ -188,12 +202,26 @@ def run_setup_wizard(on_saved) -> None:
             return
 
         watch_folder = folder_var.get().strip() if watch_enabled_var.get() else None
+        watch_patterns = pattern_var.get().strip() if watch_enabled_var.get() else ""
         if watch_enabled_var.get():
-            try:
-                os.makedirs(watch_folder, exist_ok=True)
-            except OSError:
-                status_label.config(text=f"Ordner konnte nicht angelegt werden: {watch_folder}")
+            folders = split_list(watch_folder)
+            if not folders:
+                status_label.config(text="Bitte einen Ordner wählen.")
                 return
+            # Without a filter every PDF is printed and moved away - never do
+            # that to a general-purpose folder.
+            home = os.path.expanduser("~")
+            general = {os.path.normcase(os.path.join(home, name)) for name in ("Downloads", "Documents", "Desktop")}
+            general.add(os.path.normcase(home))
+            if not split_list(watch_patterns) and any(os.path.normcase(os.path.normpath(f)) in general for f in folders):
+                status_label.config(text="Für diesen Ordner bitte einen Dateinamen-Filter angeben, z.B. eBay label*.pdf")
+                return
+            for folder in folders:
+                try:
+                    os.makedirs(folder, exist_ok=True)
+                except OSError:
+                    status_label.config(text=f"Ordner konnte nicht angelegt werden: {folder}")
+                    return
         watch_rotation = int(rotation_var.get()) if watch_enabled_var.get() else 0
 
         save_button.config(state="disabled", text="Prüfe Verbindung...")
@@ -207,7 +235,7 @@ def run_setup_wizard(on_saved) -> None:
             return
 
         paper_width_mm, paper_height_mm = (int(part) for part in paper_var.get().split("x"))
-        save_config(agent_id, api_key, printer_name, watch_folder, watch_rotation, paper_width_mm, paper_height_mm)
+        save_config(agent_id, api_key, printer_name, watch_folder, watch_rotation, paper_width_mm, paper_height_mm, watch_patterns)
         messagebox.showinfo("NettoDesk Agent", "Einrichtung abgeschlossen. Der Agent läuft jetzt im Hintergrund.")
         root.destroy()
         on_saved({
@@ -218,6 +246,7 @@ def run_setup_wizard(on_saved) -> None:
             "watch_rotation": watch_rotation,
             "paper_width_mm": paper_width_mm,
             "paper_height_mm": paper_height_mm,
+            "watch_patterns": watch_patterns,
         })
 
     save_button = ttk.Button(frame, text="Speichern und starten", command=handle_save)

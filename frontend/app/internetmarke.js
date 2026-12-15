@@ -102,6 +102,11 @@ const Internetmarke = (() => {
         const make = (action, id, text) =>
             `<button type="button" class="${css}" data-im="${action}" data-id="${esc(id)}" data-country="${esc(country)}">${text}</button>`;
         if (bought && bought.status === "BOUGHT") {
+            const closed = order.status === "canceled" || order.fully_refunded;
+            if (bought.has_label && closed && bought.own_address) {
+                return make("reprint", bought.id, "Marke erneut drucken")
+                    + make("keep", bought.id, "Brief nicht verschickt – Marke aufheben");
+            }
             if (bought.has_label) return make("reprint", bought.id, "Marke erneut drucken");
             return bought.can_fetch_label ? make("fetch", bought.id, "Etikett erneut laden (bezahlt)")
                 : '<span class="ml-2 text-xs text-slate-500">Briefmarke gekauft (PDF gelöscht)</span>';
@@ -110,6 +115,9 @@ const Internetmarke = (() => {
             return `<span class="ml-2 text-xs font-semibold text-red-700">Kauf unklar – Portokasse prüfen (Nr. ${esc(bought.shop_order_id)})</span>`
                 + make("release", bought.id, "Nicht abgebucht");
         }
+        const kept = purchases.find((p) => p.spare && p.previous_order_id === order.id);
+        if (kept) return '<span class="ml-2 text-xs text-emerald-700">Marke aufgehoben – wird für die nächste passende Bestellung verwendet</span>'
+            + make("unkeep", kept.id, "Rückgängig");
         if (order.status === "shipped" || order.status === "canceled" || order.fully_refunded) return "";
         return choiceBox(order, country);
     }
@@ -294,6 +302,15 @@ const Internetmarke = (() => {
                     return;
                 }
                 if (im === "pdf") { await downloadPdf(id); return; }
+                if (im === "keep") {
+                    if (!confirm("Nur wenn dieser Brief NICHT verschickt wurde:\n\nDie Marke wird aufgehoben und bei der nächsten Bestellung mit dem gleichen Porto verwendet – dann wird nichts neu gekauft und NettoDesk druckt sie mit der neuen Adresse.\n\nDas alte Etikett bitte wegwerfen: Eine Marke darf nur einmal verwendet werden.")) return;
+                    await api(`/purchases/${id}/keep`, { method: "POST" });
+                    showBanner("Marke aufgehoben. Sie wird bei der nächsten passenden Bestellung verwendet.", false);
+                }
+                if (im === "unkeep") {
+                    await api(`/purchases/${id}/unkeep`, { method: "POST" });
+                    showBanner("Die Marke gehört wieder zur ursprünglichen Bestellung.", false);
+                }
                 if (im === "fetch") {
                     const result = await api(`/purchases/${id}/fetch-label`, { method: "POST" });
                     showBanner(result.message, !result.has_label);
@@ -388,7 +405,9 @@ const Internetmarke = (() => {
                 q("image").classList.remove("hidden");
                 const reduced = data.applied_percent < values().zoom_percent
                     ? `Passt nicht größer auf das Papier: ${data.applied_percent} %. ` : "";
-                q("info").textContent = `${reduced}Die Testseite zeigt nur das Porto-Zeichen. Auf dem echten Etikett kommen die Adressen dazu; reicht der Platz nicht, wird automatisch verkleinert.`;
+                q("info").textContent = status.own_address
+                    ? `${reduced}Die Testseite zeigt das Porto-Zeichen mit einer Beispiel-Adresse, so wie NettoDesk sie daneben druckt.`
+                    : `${reduced}Die Testseite zeigt nur das Porto-Zeichen. Auf dem echten Etikett kommen die Adressen dazu; reicht der Platz nicht, wird automatisch verkleinert.`;
             } catch (e) {
                 if (mine === latest) q("info").textContent = e.message;
             }
@@ -709,6 +728,9 @@ const Internetmarke = (() => {
                 <span><b>Mit einem Klick:</b> in der Bestellliste auf „Marke kaufen &amp; drucken“ klicken. Gekauft, adressiert und gedruckt wird in einem Schritt.</span></label>
             <label class="flex gap-2"><input type="radio" name="im-mode" value="auto" ${manual ? "" : "checked"}>
                 <span><b>Automatisch:</b> sobald eine neue Bestellung eintrifft, wird die Marke gekauft und gedruckt. Bestellungen ohne eingerichtetes Porto, nur mit dem Standard-Porto oder mit mehreren verschiedenen Produkten (Porto ist dort vorausgewählt) bleiben für deinen Klick stehen.</span></label>
+            <label class="flex gap-2"><input type="checkbox" data-own-address ${status.own_address ? "checked" : ""}>
+                <span><b>Adresse selbst drucken (Marke ohne Adresse kaufen):</b> NettoDesk kauft die Marke ohne Adresse und druckt Absender und Empfänger daneben. Wird eine Bestellung storniert oder erstattet und der Brief nicht verschickt, kannst du die Marke aufheben – sie wird dann für die nächste Bestellung mit dem gleichen Porto verwendet, statt eine neue zu kaufen. Gilt für Briefe innerhalb Deutschlands ohne Einschreiben; Einschreiben, Ausland und Adressen mit Sonderzeichen druckt weiter die Deutsche Post.</span></label>
+            <div data-kept class="hidden p-3 border border-slate-300 rounded space-y-1"></div>
             <label class="flex gap-2"><input type="checkbox" data-send-number ${status.send_stamp_number === false ? "" : "checked"}>
                 <span><b>Markennummer an eBay senden:</b> Nach dem Druck wird die Bestellung bei eBay als versendet gemeldet. Mit Haken zeigt eBay die Nummer der Marke als Sendungsnummer (Deutsche Post), ohne Haken wird nur „versendet“ gemeldet.</span></label>
             <div class="p-3 border border-slate-300 rounded space-y-2">
@@ -729,6 +751,15 @@ const Internetmarke = (() => {
                 out.textContent = "Standard-Porto gespeichert.";
             } catch (e) { out.textContent = e.message; }
         }));
+        box.querySelector("[data-own-address]").addEventListener("change", async (event) => {
+            const out = box.querySelector("[data-mode-result]");
+            try {
+                await api("/own-address", { method: "PUT", body: JSON.stringify({ own_address: event.target.checked }) });
+                status.own_address = event.target.checked;
+                out.textContent = event.target.checked ? "Gespeichert: Neue Marken werden ohne Adresse gekauft." : "Gespeichert: Die Deutsche Post druckt die Adresse wieder in die Marke.";
+            } catch (e) { out.textContent = e.message; event.target.checked = !event.target.checked; }
+        });
+        showKept(box.querySelector("[data-kept]"));
         box.querySelector("[data-send-number]").addEventListener("change", async (event) => {
             const out = box.querySelector("[data-mode-result]");
             try {
@@ -744,6 +775,25 @@ const Internetmarke = (() => {
                 status.print_mode = radio.value;
                 out.textContent = radio.value === "auto" ? "Automatisch gespeichert." : "Klick-Modus gespeichert.";
             } catch (e) { out.textContent = e.message; }
+        }));
+    }
+
+    // Stamps kept from cancelled orders, waiting for the next order with the same postage.
+    async function showKept(panel) {
+        let list = [];
+        try { list = (await api("/purchases")).filter((p) => p.spare); } catch (e) { return; }
+        if (!list.length) { panel.classList.add("hidden"); return; }
+        const name = (code) => (status.products.find((p) => p.code === code) || {}).name || `Porto ${code}`;
+        const day = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("de-DE");
+        panel.innerHTML = `<p class="font-semibold">Aufgehobene Marken (${list.length})</p>
+            <p class="text-slate-500 text-xs">Werden automatisch für die nächste Bestellung mit genau diesem Porto und Preis verwendet.</p>
+            ${list.map((p) => `<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>${esc(name(p.product_code))} – ${price(p.price_cents)} · gültig bis ${esc(day(p.valid_until))}</span>
+                <button type="button" data-unkeep="${esc(p.id)}" class="underline text-slate-600 text-xs">Doch verwendet (rückgängig)</button></div>`).join("")}`;
+        panel.classList.remove("hidden");
+        panel.querySelectorAll("[data-unkeep]").forEach((button) => button.addEventListener("click", async () => {
+            try { await api(`/purchases/${button.dataset.unkeep}/unkeep`, { method: "POST" }); showKept(panel); }
+            catch (e) { showBanner(e.message, true); }
         }));
     }
 

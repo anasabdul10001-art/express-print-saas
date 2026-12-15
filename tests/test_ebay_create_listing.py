@@ -62,7 +62,7 @@ def test_verify_never_lists(client, register, ebay):
     ebay.response = _reply(extra="<Fees><Fee><Name>InsertionFee</Name><Fee>0.35</Fee></Fee></Fees>")
     r = client.post("/ebay/new-listing/verify", headers=headers, json=_body(account_id))
     assert r.status_code == 200 and r.json()["ok"] and "item_id" not in r.json()
-    assert r.json()["fees"] == [{"name": "InsertionFee", "amount": "0.35"}]
+    assert r.json()["fees"] == [{"name": "InsertionFee", "amount": "0.35", "currency": ""}]
     assert [c[0] for c in ebay.calls] == ["VerifyAddFixedPriceItem"]
     assert client.get("/products", headers=headers).json() == []
 
@@ -78,6 +78,23 @@ def test_xml_escapes_everything_and_schedules_in_utc(client, register, ebay):
     assert item.findtext("e:ScheduleTime", namespaces=NS) == when.strftime("%Y-%m-%dT%H:%M:%S.000Z")
     assert len(item.findtext("e:UUID", namespaces=NS)) == 32
     assert [n.findtext("e:Name", namespaces=NS) for n in item.findall("e:ItemSpecifics/e:NameValueList", NS)] == ["Marke"]
+
+
+@pytest.mark.parametrize("days", [-1, 22])
+def test_schedule_must_be_in_the_next_three_weeks(client, register, ebay, days):
+    headers, account_id = _seller(client, register)
+    when = datetime.now(timezone.utc) + timedelta(days=days)
+    r = client.post("/ebay/new-listing/publish", headers=headers,
+                    json=_body(account_id, confirm=True, schedule_at=when.isoformat()))
+    assert r.status_code == 400 and ebay.calls == []
+
+
+def test_schedule_in_twenty_days_is_sent(client, register, ebay):
+    headers, account_id = _seller(client, register)
+    when = datetime.now(timezone.utc) + timedelta(days=20)
+    r = client.post("/ebay/new-listing/publish", headers=headers,
+                    json=_body(account_id, confirm=True, schedule_at=when.isoformat()))
+    assert r.status_code == 200 and "<ScheduleTime>" in ebay.calls[0][1]
 
 
 def test_publish_needs_confirmation_then_creates_the_product(client, register, ebay):

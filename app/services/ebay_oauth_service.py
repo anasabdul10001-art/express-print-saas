@@ -21,6 +21,7 @@ from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
+from cryptography.fernet import InvalidToken
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -129,9 +130,41 @@ def get_valid_access_token(account: EbayAccount, db: Session) -> str:
     buffer = timedelta(minutes=2)  # refresh a bit early, never on the exact edge
 
     if account.access_token_expires_at and account.access_token_expires_at > now + buffer:
-        return decrypt_token(account.access_token_encrypted)
+        return _decrypt(account, db, account.access_token_encrypted)
 
     return _refresh_access_token(account, db)
+
+
+def _decrypt(account: EbayAccount, db: Session, value: str) -> str:
+    """A stored token that was encrypted with another TOKEN_ENCRYPTION_KEY never
+    becomes readable again: the account needs to be connected anew. Marking it
+    ERROR stops every loop from retrying it, and the error says why (Fernet's
+    own InvalidToken has no message at all).
+
+    Only when the current key reads another account, though. If it reads none,
+    the key itself may be wrong, and marking would disconnect every shop for
+    good, even after the right key is back."""
+    try:
+        return decrypt_token(value)
+    except InvalidToken:
+        if not _key_reads_another_account(account, db):
+            raise ValueError("ebay_token_unreadable_check_encryption_key") from None
+        account.status = "ERROR"
+        db.commit()
+        raise ValueError("ebay_token_unreadable_reconnect_required") from None
+
+
+def _key_reads_another_account(account: EbayAccount, db: Session) -> bool:
+    others = db.query(EbayAccount.refresh_token_encrypted).filter(
+        EbayAccount.id != account.id, EbayAccount.status == "CONNECTED",
+        EbayAccount.refresh_token_encrypted.isnot(None))
+    for (value,) in others:
+        try:
+            decrypt_token(value)
+            return True
+        except InvalidToken:
+            continue
+    return False
 
 
 def disconnect(account: EbayAccount, db: Session) -> None:
@@ -248,7 +281,7 @@ def _refresh_access_token(account: EbayAccount, db: Session) -> str:
         db.commit()
         raise ValueError("no_refresh_token_reconnect_required")
 
-    refresh_token = decrypt_token(account.refresh_token_encrypted)
+    refresh_token = _decrypt(account, db, account.refresh_token_encrypted)
     token_url = EBAY_URLS[account.environment]["token"]
 
     def request_refresh(scopes: str) -> httpx.Response:

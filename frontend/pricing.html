@@ -99,8 +99,16 @@
 
         function renderPlan(plan) {
             const price = formatPrice(plan);
+            const watch = (value, label) => featureLine(value === null || value === undefined ? label : `${value} ${label}`);
             const limits = [
                 limitLine(plan.order_limit, t("pricing.limitOrders")),
+                plan.seller_watch_limit === 0 ? "" : watch(plan.seller_watch_limit, t("pricing.limitSellers")),
+                plan.item_watch_limit === 0 ? "" : watch(plan.item_watch_limit, t("pricing.limitItems")),
+                plan.tracked_search_limit === 0 ? "" : limitLine(plan.tracked_search_limit, t("pricing.limitSearches")),
+                plan.accounting_enabled === false
+                    ? `<li class="flex items-start gap-3"><span class="mt-0.5 flex-shrink-0 w-5 h-5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-xs">–</span><span class="text-sm text-slate-400">${t("pricing.accountingNo")}</span></li>`
+                    : featureLine(t("pricing.accountingYes")),
+                featureLine(t("pricing.allPlansExtras")),
             ].join("");
             const features = (plan.features || []).map(featureLine).join("");
 
@@ -127,6 +135,24 @@
                 </div>`;
         }
 
+        const isFreePlan = plan => plan.price_monthly !== null && plan.price_monthly !== undefined && Number(plan.price_monthly) === 0;
+
+        async function chooseFreePlan(planId, nextPage) {
+            try {
+                const response = await fetch(`${API_URL}/billing/free-plan`, {
+                    method: "POST",
+                    headers: { "Authorization": `Bearer ${localStorage.getItem("access_token")}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({ plan_id: planId }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { alert(data.detail || t("pricing.subscribeError")); return; }
+                alert(t("pricing.freeDone"));
+                window.location.href = nextPage;
+            } catch (err) {
+                alert(t("pricing.subscribeError"));
+            }
+        }
+
         // Logged-in tenants (typically arriving here from a trial-expired
         // redirect) subscribe directly via Stripe instead of registering
         // again; a logged-out visitor gets the normal signup CTA.
@@ -135,7 +161,10 @@
             const isLoggedIn = !!localStorage.getItem("access_token");
 
             if (!isLoggedIn) {
-                return `<a href="register.html?plan=${encodeURIComponent(plan.name)}" class="${ctaClasses}">${t("pricing.cta")}</a>`;
+                return `<a href="register.html?plan=${encodeURIComponent(plan.name)}" class="${ctaClasses}">${isFreePlan(plan) ? t("pricing.freeCta") : t("pricing.cta")}</a>`;
+            }
+            if (isFreePlan(plan)) {
+                return `<button onclick='chooseFreePlan(${JSON.stringify(plan.id)}, "app/dashboard.html")' class="${ctaClasses} w-full">${t("pricing.freeCta")}</button>`;
             }
             const buttons = [];
             if (payReady.stripe) {

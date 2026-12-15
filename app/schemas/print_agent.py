@@ -19,6 +19,7 @@ class PrintAgentOut(BaseModel):
     name: str
     status: str
     last_seen_at: datetime | None
+    agent_version: str | None = None
 
     class Config:
         from_attributes = True

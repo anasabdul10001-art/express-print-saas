@@ -146,6 +146,10 @@
 
     <main class="max-w-5xl mx-auto p-6 space-y-6">
         <div id="banner" class="hidden p-3 rounded text-sm text-center"></div>
+        <div id="limit-banner" class="hidden p-3 rounded text-sm text-center bg-red-50 text-red-700 border border-red-200">
+            <span data-i18n="plans.limitReached">Monatslimit erreicht.</span>
+            <a href="plans.html" class="underline font-semibold" data-i18n="plans.limitUpgrade">Plan wechseln</a>
+        </div>
 
         <div class="flex items-center justify-between gap-4 flex-wrap">
             <h2 class="text-2xl font-bold" data-i18n="orders.title">Bestellungen</h2>
@@ -251,10 +255,19 @@
         <div id="ebay-report-alert" class="hidden bg-red-50 border border-red-300 text-red-800 rounded-xl p-4 text-sm"></div>
 
         <!-- Print filter -->
-        <div id="filter-bar" class="flex gap-2 text-sm font-semibold">
-            <button type="button" data-filter="unshipped" onclick="setFilter('unshipped')" class="px-3 py-1.5 rounded-full border transition"></button>
-            <button type="button" data-filter="shipped" onclick="setFilter('shipped')" class="px-3 py-1.5 rounded-full border transition"></button>
-            <button type="button" data-filter="all" onclick="setFilter('all')" class="px-3 py-1.5 rounded-full border transition"></button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div id="filter-bar" class="flex gap-2 text-sm font-semibold">
+                <button type="button" data-filter="unshipped" onclick="setFilter('unshipped')" class="px-3 py-1.5 rounded-full border transition"></button>
+                <button type="button" data-filter="shipped" onclick="setFilter('shipped')" class="px-3 py-1.5 rounded-full border transition"></button>
+                <button type="button" data-filter="canceled" onclick="setFilter('canceled')" class="px-3 py-1.5 rounded-full border transition"></button>
+                <button type="button" data-filter="all" onclick="setFilter('all')" class="px-3 py-1.5 rounded-full border transition"></button>
+            </div>
+            <!-- Pick list: every shelf and how many pieces to take from it, for all orders not packed yet. -->
+            <button type="button" id="pick-list-btn" onclick="openPickList()"
+                    class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-4 rounded-lg transition">
+                <span data-i18n="orders.pickListButton">Pickliste (Regal + Menge)</span>
+                <span id="pick-list-count"></span>
+            </button>
         </div>
 
         <p id="no-match" class="hidden bg-white border border-slate-200 p-6 rounded-xl text-center text-slate-500" data-i18n="orders.noMatch">Keine Bestellungen für diese Auswahl.</p>
@@ -323,6 +336,17 @@
             }
         }
         loadSidebarProfile();
+
+        async function loadLimitBanner() {
+            try {
+                const response = await fetch(`${API_URL}/tenants/me`, { headers: authHeaders() });
+                if (!response.ok) return;
+                const tenant = await response.json();
+                const full = tenant.order_limit !== null && tenant.order_limit !== undefined && tenant.orders_used >= tenant.order_limit;
+                document.getElementById("limit-banner").classList.toggle("hidden", !full);
+            } catch (err) { /* the orders still work without it */ }
+        }
+        loadLimitBanner();
 
         function logout(toHome) {
             localStorage.removeItem("access_token");
@@ -536,6 +560,47 @@
             } catch (err) { showBanner("Serverfehler, bitte erneut versuchen.", true); }
         }
 
+        async function cancelOrder(orderId, button) {
+            const reason = document.getElementById("cr-" + orderId).value;
+            const backToStock = document.getElementById("cb-" + orderId).checked;
+            button.disabled = true;
+            try {
+                const checkResp = await fetch(`${API_URL}/orders/${orderId}/cancel-check`, { headers: authHeaders() });
+                if (checkResp.status === 401) { logout(); return; }
+                const info = await checkResp.json().catch(() => ({}));
+                if (!checkResp.ok) { showBanner(apiError(info, "Prüfung bei eBay fehlgeschlagen."), true); return; }
+                if (!info.way) { showBanner(info.problem || "eBay lässt diese Bestellung nicht stornieren.", true); return; }
+                const amount = info.amount ? euro(info.amount) : "der volle Betrag";
+                const lines = [info.way === "cancel"
+                    ? `eBay storniert die Bestellung und erstattet dem Käufer ${amount}.`
+                    : `Die Bestellung ist bei eBay schon als versendet gemeldet. Stornieren geht dort nicht mehr – der Käufer bekommt stattdessen ${amount} zurück.`];
+                if (reason === "out_of_stock") lines.push("Achtung: Bei diesem Grund vermerkt eBay einen Mangel in deinem Verkäuferstatus.");
+                if (info.stamp) lines.push(info.stamp_keepable
+                    ? "Die Briefmarke wird aufgehoben und für die nächste Bestellung mit dem gleichen Porto verwendet. Das gedruckte Etikett bitte wegwerfen."
+                    : `Die Briefmarke kann nicht aufgehoben werden: ${info.stamp_problem}`);
+                if (backToStock) lines.push("Die Ware kommt zurück ins Lager (auch bei eBay).");
+                lines.push("", "Das lässt sich nicht rückgängig machen. Jetzt ausführen?");
+                if (!confirm(lines.join("\n"))) return;
+                const response = await fetch(`${API_URL}/orders/${orderId}/cancel`, {
+                    method: "POST",
+                    headers: { ...authHeaders(), "Content-Type": "application/json" },
+                    body: JSON.stringify({ reason, back_to_stock: backToStock }),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { showBanner(apiError(data, "Stornieren fehlgeschlagen."), true); return; }
+                let text = data.way === "cancel" ? "Bei eBay storniert." : "Bei eBay voll erstattet.";
+                if (data.stamp && data.stamp.stamp) text += data.stamp.kept ? " Briefmarke aufgehoben." : ` Briefmarke nicht aufgehoben: ${data.stamp.problem}`;
+                const note = ebayQuantityNote(data.ebay_quantity_results);
+                showBanner(text + (note ? " " + note.text : ""), note ? note.isError : false);
+                loadOrders();
+            } catch (err) {
+                showBanner("Serverfehler, bitte in Seller Hub prüfen, ob storniert wurde.", true);
+            } finally {
+                button.disabled = false;
+            }
+        }
+
         async function deleteOrder(orderId, button) {
             if (!confirm(t("orders.deleteConfirm"))) return;
             button.disabled = true;
@@ -633,6 +698,7 @@
         function isUnshipped(order) { return !isPrinted(order) && order.status !== "canceled" && !order.fully_refunded; }
         // Nothing left to print or ship for these.
         function isClosed(order) { return order.status === "canceled" || order.fully_refunded; }
+        function isCanceled(order) { return order.status === "canceled"; }
 
         function setFilter(f) { currentFilter = f; renderOrders(allOrders); }
 
@@ -736,8 +802,9 @@
         function renderFilterBar(found) {
             const shipped = found.filter(isShipped).length;
             const unshipped = found.filter(isUnshipped).length;
-            const counts = { all: found.length, unshipped, shipped };
-            const names = { all: t("orders.filterAll"), unshipped: "Nicht gedruckt", shipped: "Gedruckt / Versendet" };
+            const canceled = found.filter(isCanceled).length;
+            const counts = { all: found.length, unshipped, shipped, canceled };
+            const names = { all: t("orders.filterAll"), unshipped: "Nicht gedruckt", shipped: "Gedruckt / Versendet", canceled: "Storniert" };
             document.querySelectorAll("#filter-bar button").forEach(b => {
                 const f = b.dataset.filter;
                 b.textContent = `${names[f]} (${counts[f]})`;
@@ -894,8 +961,115 @@
             loadOrders();
         }
 
+        // Every order not packed yet, whatever tab, product or period is chosen; cancelled/refunded ones are left out.
+        // (Printing tells eBay "shipped" at once, so the status cannot say what is still on the shelves.)
+        function pickListOrders() {
+            return allOrders.filter(o => !o.packed_at && !isClosed(o));
+        }
+
+        async function markPacked(orderIds, packed = true) {
+            try {
+                const response = await fetch(`${API_URL}/orders/packed`, {
+                    method: "PATCH", headers: authHeaders(true),
+                    body: JSON.stringify({ order_ids: orderIds, packed }),
+                });
+                if (response.status === 401) { logout(); return false; }
+                const data = await response.json();
+                if (!response.ok) { showBanner(apiError(data, t("orders.packedFailed")), true); return false; }
+                await loadOrders();
+                return true;
+            } catch (err) {
+                showBanner(t("orders.serverErrorReload"), true);
+                return false;
+            }
+        }
+
+        // Adds up the pieces per shelf and product, so one walk through the warehouse is enough.
+        function pickListRows(orders) {
+            const rows = new Map();
+            orders.forEach(order => order.items.forEach(item => {
+                const shelf = (item.shelf_location || "").trim();
+                const key = shelf + "\u0000" + itemKey(item) + "\u0000" + item.product_title;
+                const row = rows.get(key) || { shelf, title: item.product_title, quantity: 0, orders: new Set() };
+                row.quantity += item.quantity;
+                row.orders.add(order.id);
+                rows.set(key, row);
+            }));
+            // Shelves in natural order (A2 before A10); products without a shelf come last.
+            return [...rows.values()].sort((a, b) => (!a.shelf) - (!b.shelf)
+                || a.shelf.localeCompare(b.shelf, "de", { numeric: true })
+                || a.title.localeCompare(b.title, "de"));
+        }
+
+        function openPickList() {
+            const orders = pickListOrders();
+            if (orders.length === 0) { showBanner(t("orders.pickListEmpty"), true); return; }
+            const rows = pickListRows(orders);
+            const pieces = rows.reduce((sum, r) => sum + r.quantity, 0);
+            const now = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
+            const body = rows.map(r => `<tr><td class="shelf">${escapeHtml(r.shelf || t("orders.pickListNoShelf"))}</td>`
+                + `<td class="qty">${r.quantity}</td><td>${escapeHtml(r.title)}</td><td class="box"></td></tr>`).join("");
+            // The same pieces again, order by order, to share them out into the parcels.
+            const split = orders.map(o => `<div class="order"><b>${escapeHtml(o.external_order_ref || t("orders.noReference"))}</b>`
+                + `${o.recipient_address?.name ? " · " + escapeHtml(o.recipient_address.name) : ""}<ul>`
+                + o.items.map(i => `<li><b>${i.quantity}×</b> ${escapeHtml(i.shelf_location ? t("orders.pickListShelf") + " " + i.shelf_location : t("orders.pickListNoShelf"))} – ${escapeHtml(i.product_title)}</li>`).join("")
+                + `</ul></div>`).join("");
+            const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(t("orders.pickListTitle"))} ${escapeHtml(now)}</title>
+<style>
+body{font-family:Arial,Helvetica,sans-serif;margin:16px;color:#111}
+h1{font-size:20px;margin:0 0 4px} p{margin:0 0 12px;color:#444;font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{border-bottom:1px solid #bbb;padding:8px 6px;text-align:left;vertical-align:top}
+th{font-size:12px;text-transform:uppercase;color:#555;border-bottom:2px solid #111}
+td.shelf{font-weight:bold;font-size:18px;white-space:nowrap} td.qty{font-weight:bold;font-size:20px;text-align:center;white-space:nowrap}
+td.box{width:22px} td.box::after{content:"";display:inline-block;width:16px;height:16px;border:2px solid #111}
+.total{margin-top:12px;font-weight:bold;font-size:16px}
+button{margin:0 0 12px;padding:8px 16px;font-size:15px;font-weight:bold;cursor:pointer}
+h2{font-size:17px;margin:24px 0 8px;border-top:2px solid #111;padding-top:12px}
+.order{padding:6px 0;border-bottom:1px solid #ddd;font-size:14px;break-inside:avoid} .order ul{margin:4px 0 0;padding-left:20px}
+.packed-all{background:#059669;color:#fff;border:0;border-radius:6px} .packed-all:disabled{opacity:.5}
+.packed-msg{margin:0 0 12px;font-weight:bold;color:#065f46}
+@media print{button,.packed-msg{display:none}body{margin:0}}
+</style></head><body>
+<button onclick="window.print()">${escapeHtml(t("orders.pickListPrint"))}</button>
+<button class="packed-all" onclick="markAll()">${escapeHtml(t("orders.pickListMarkAll").replace("{n}", orders.length))}</button>
+<div class="packed-msg"></div>
+<h1>${escapeHtml(t("orders.pickListTitle"))}</h1>
+<p>${escapeHtml(now)} · ${orders.length} ${escapeHtml(t("orders.pickListOrders"))}</p>
+<table><thead><tr><th>${escapeHtml(t("orders.pickListShelf"))}</th><th>${escapeHtml(t("orders.pickListQty"))}</th>`
+                + `<th>${escapeHtml(t("orders.pickListProduct"))}</th><th></th></tr></thead><tbody>${body}</tbody></table>
+<div class="total">${escapeHtml(t("orders.pickListTotal"))}: ${pieces} ${escapeHtml(t("orders.pickListPieces"))}</div>
+<h2>${escapeHtml(t("orders.pickListSplit"))}</h2>
+${split}
+<button class="packed-all" onclick="markAll()">${escapeHtml(t("orders.pickListMarkAll").replace("{n}", orders.length))}</button>
+<div class="packed-msg"></div>
+<script>
+var ids = ${JSON.stringify(orders.map(o => o.id))};
+function say(text) { document.querySelectorAll(".packed-msg").forEach(function (m) { m.textContent = text; }); }
+function lock(on) { document.querySelectorAll(".packed-all").forEach(function (b) { b.disabled = on; }); }
+async function markAll() {
+    if (!window.opener || window.opener.closed || !window.opener.markPacked) { say(${JSON.stringify(t("orders.pickListNoOpener"))}); return; }
+    if (!confirm(${JSON.stringify(t("orders.pickListMarkAllConfirm").replace("{n}", orders.length))})) return;
+    lock(true);
+    var ok = await window.opener.markPacked(ids, true);
+    say(ok ? ${JSON.stringify(t("orders.pickListMarkedAll"))} : ${JSON.stringify(t("orders.packedFailed"))});
+    if (!ok) lock(false);
+}
+<\/script>
+</body></html>`;
+            const win = window.open("", "_blank");
+            if (!win) { showBanner(t("orders.pickListPopup"), true); return; }
+            win.document.open();
+            win.document.write(html);
+            win.document.close();
+        }
+
         function renderOrders(orders) {
             allOrders = orders;
+            const toPack = pickListOrders().length;
+            document.getElementById("pick-list-count").textContent = toPack ? ` · ${toPack} ${t("orders.toPack")}` : "";
             renderEbayReportAlert();
             renderProductOptions();
             orders = searchOrders();
@@ -903,6 +1077,7 @@
             renderFilterBar(orders);
             if (currentFilter === "unshipped") orders = orders.filter(isUnshipped);
             if (currentFilter === "shipped") orders = orders.filter(isShipped);
+            if (currentFilter === "canceled") orders = orders.filter(isCanceled);
             const list = document.getElementById("orders-list");
             const emptyState = document.getElementById("empty-state");
 
@@ -968,9 +1143,25 @@
                                 <div class="text-brand-deep font-bold">${euro(total)}</div>
                                 ${order.ebay_fees !== null && order.ebay_fees !== undefined ? `<div class="text-xs text-slate-500">${t("orders.ebayFees")} −${euro(order.ebay_fees)}</div>` : ""}
                                 ${order.shipping_label_cost ? `<div class="text-xs text-slate-500">Etikett −${euro(order.shipping_label_cost)}</div>` : ""}
+                                ${order.stamp_cost ? `<div class="text-xs text-slate-500">Briefmarke −${euro(order.stamp_cost)}</div>` : ""}
                                 <div class="text-xs ${order.total_profit >= 0 ? "text-emerald-600" : "text-red-600"}">${t("orders.profit")} ${euro(order.total_profit)}</div>
                                 ${order.refund_amount ? `<div class="text-xs font-semibold text-amber-700">Erstattet −${euro(order.refund_amount)}${order.item_returned_to_stock ? " (Ware zurück)" : " (Ware verloren)"}</div>` : ""}
                                 ${order.can_delete ? `<button type="button" onclick='deleteOrder(${JSON.stringify(order.id)}, this)' class="block ml-auto mt-1 text-xs text-red-600 hover:underline">${t("orders.delete")}</button>` : ""}
+                                ${order.source === "ebay" && order.external_order_ref && order.status !== "canceled" && !order.fully_refunded ? `
+                                <details class="text-xs text-slate-500 mt-1">
+                                    <summary class="cursor-pointer text-red-700 hover:text-red-800">Bestellung stornieren</summary>
+                                    <div class="mt-1 space-y-1 text-left max-w-xs ml-auto">
+                                        <label class="block">Grund
+                                            <select id="cr-${order.id}" class="p-1 rounded border border-slate-300">
+                                                <option value="buyer_asked">Käufer hat um Stornierung gebeten</option>
+                                                <option value="address">Problem mit der Lieferadresse</option>
+                                                <option value="out_of_stock">Artikel nicht lieferbar (zählt bei eBay als Mangel)</option>
+                                            </select>
+                                        </label>
+                                        <label class="block"><input id="cb-${order.id}" type="checkbox" checked> Ware zurück ins Lager</label>
+                                        <button type="button" onclick='cancelOrder(${JSON.stringify(order.id)}, this)' class="bg-red-700 hover:bg-red-800 text-white text-xs font-semibold py-1 px-3 rounded transition">Bei eBay stornieren</button>
+                                    </div>
+                                </details>` : ""}
                                 <details class="text-xs text-slate-500 mt-1">
                                     <summary class="cursor-pointer hover:text-slate-800">Rückgabe / Erstattung</summary>
                                     <div class="mt-1 space-y-1 text-left">

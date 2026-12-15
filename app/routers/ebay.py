@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.deps import get_current_user, get_db
+from app.models.auto_ack import EbayAutoAck
 from app.models.ebay_account import EbayAccount
 from app.models.order import Order
 from app.models.product import Product
@@ -546,6 +547,12 @@ def get_cases(current_user: User = Depends(get_current_user), db: Session = Depe
 def get_messages(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     results, errors = _collect(current_user, db, ebay_extras_service.messages)
     items = [dict(m, account=n) for n, msgs in results for m in msgs]
+    # which of them got the automatic acknowledgement (auto_ack_service.py)
+    ids = [m["id"] for m in items if m.get("id")]
+    acked = {mid: status for mid, status in db.query(EbayAutoAck.message_id, EbayAutoAck.status).filter(
+        EbayAutoAck.tenant_id == current_user.tenant_id, EbayAutoAck.message_id.in_(ids))} if ids else {}
+    for m in items:
+        m["auto_ack"] = acked.get(m.get("id"))
     return {"items": items, "errors": errors, "ai_configured": ai_reply_service.configured()}
 
 
@@ -562,6 +569,24 @@ def suggest_reply(body: SuggestReplyIn, current_user: User = Depends(get_current
         raise HTTPException(status_code=422, detail="Bitte nur den Nachrichtentext einfügen, keine HTML-E-Mail.")
     try:
         return ai_reply_service.suggest_reply(body.message, [body.buyer_name] if body.buyer_name else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
+class TranslateIn(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    target: str = "ar"
+    buyer_name: str | None = None  # only used to mask it, never sent
+
+
+@router.post("/translate")
+def translate_text(body: TranslateIn, current_user: User = Depends(get_current_user)):
+    """Translates a buyer message or a draft reply so the seller can read it.
+    Nothing is sent to eBay; only the masked text goes to the AI service."""
+    if re.search(r"<\s*(?:!doctype|html|head|body|table|div|style)\b", body.text, re.I):
+        raise HTTPException(status_code=422, detail="Bitte nur den Nachrichtentext einfügen, keine HTML-E-Mail.")
+    try:
+        return ai_reply_service.translate(body.text, body.target, [body.buyer_name] if body.buyer_name else None)
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
 

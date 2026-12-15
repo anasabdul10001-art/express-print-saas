@@ -1,4 +1,4 @@
-"""The integrated print mode. DHL is faked: no label is ever really bought."""
+"""Print modes. The packing slip (INTEGRATED) was removed. DHL is faked: no label is ever really bought."""
 import io
 from types import SimpleNamespace
 
@@ -11,7 +11,8 @@ from app.models.dhl_account import DhlAccount
 from app.models.order import Order
 from app.models.print_agent import PrintAgent
 from app.models.print_job import PrintJob
-from app.services import dhl_service, picking_slip_service
+from app.models.tenant import Tenant
+from app.services import dhl_service
 
 ADDRESS = dict(recipient_name="Erika Müller", recipient_street1="Weg 2", recipient_zip="01067",
                recipient_city="Dresden", recipient_country_code="DE")
@@ -72,27 +73,23 @@ def _text(content: bytes) -> list[str]:
     return [page.extract_text() for page in PdfReader(io.BytesIO(content)).pages]
 
 
-def test_integrated_download_adds_one_slip_and_keeps_the_stored_label(client, register, dhl):
-    headers, tenant_id = _tenant(client, register, "INTEGRATED")
+def test_download_is_only_the_label_even_for_an_old_integrated_account(client, register, dhl):
+    headers, tenant_id = _tenant(client, register, "DASHBOARD_MANUAL")
+    with SessionLocal() as db:  # a row saved before the packing slip was removed
+        db.get(Tenant, tenant_id).print_mode = "INTEGRATED"
+        db.commit()
     _with_dhl_and_agent(tenant_id)
     order_id = _order(client, headers, **ADDRESS)
     job = client.post(f"/print-jobs/order/{order_id}", headers=headers)
     assert job.status_code == 201, job.text
-    for _ in range(2):
-        pages = _text(client.get(f"/print-jobs/{job.json()['id']}/label").content)
-        assert len(pages) == 2 and "SHIPPING LABEL" in pages[0]
-        assert "Packzettel R-P1" in pages[1] and "A3" in pages[1] and "2 x" in pages[1]
-    with SessionLocal() as db:
-        assert len(_text(db.get(PrintJob, job.json()["id"]).label_pdf_data)) == 1
+    pages = _text(client.get(f"/print-jobs/{job.json()['id']}/label").content)
+    assert len(pages) == 1 and "SHIPPING LABEL" in pages[0]
 
 
-def test_pictures_only_come_from_marketplace_hosts(monkeypatch):
-    seen = []
-    monkeypatch.setattr(picking_slip_service.httpx, "get", lambda url, **k: seen.append(url))
-    for url in ("https://evil.example/a.png", "http://i.ebayimg.com/a.png", "https://127.0.0.1/a", "file:///etc/passwd",
-                "https://i.ebayimg.com.evil.example/a", None):
-        assert picking_slip_service.fetch_picture(url) is None
-    assert seen == []
+def test_packing_slip_mode_can_no_longer_be_chosen(client, register):
+    headers, _ = register()
+    r = client.patch("/tenants/me/print-mode", headers=headers, json={"print_mode": "INTEGRATED"})
+    assert r.status_code == 422
 
 
 def test_instant_mode_never_buys_by_itself(client, register, dhl):

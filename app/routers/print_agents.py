@@ -13,8 +13,14 @@ from app.schemas.print_agent import (
     PrintAgentOut,
 )
 from app.services import agent_idle_cache
+from app.services.agent_release import DOWNLOAD_URL, latest_version, parse_version
 
 router = APIRouter(prefix="/print-agents", tags=["print-agents"])
+
+# agent id -> the version this server process last saved for it. A restarted
+# (e.g. just updated) program is still "online" in the idle cache, so without
+# this its new version would only be saved after the next print job.
+_saved_versions: dict[str, str] = {}
 
 
 @router.get("", response_model=list[PrintAgentOut])
@@ -29,6 +35,12 @@ def list_print_agents(
         .order_by(PrintAgent.created_at.desc())
         .all()
     )
+
+
+@router.get("/latest-version")
+def get_latest_version(current_user: User = Depends(get_current_user)):
+    """The newest published print program, for the "please update" hint."""
+    return {"version": latest_version(), "download_url": DOWNLOAD_URL}
 
 
 @router.post("", response_model=PrintAgentCreatedResponse, status_code=status.HTTP_201_CREATED)
@@ -90,6 +102,7 @@ def update_print_agent(
 def get_next_job(
     agent_id: str,
     authorization: str = Header(..., alias="Authorization"),
+    agent_version: str | None = Header(None, alias="X-Agent-Version"),
     db: Session = Depends(get_db),
 ):
     """
@@ -98,16 +111,30 @@ def get_next_job(
     expected case most of the time, not an error.
     """
     # While there is nothing to do, answer from memory without touching the database
-    # (the session above only connects when it is first used).
+    # (the session above only connects when it is first used). A program that comes back after
+    # being off always looks at the database: stamps may have been bought while it was off.
+    was_running = agent_idle_cache.is_online(agent_id)
     agent_idle_cache.touch(agent_id)
     key_hash = hash_api_key(authorization.removeprefix("Bearer ").strip())
-    if authorization.startswith("Bearer ") and agent_idle_cache.is_idle(agent_id, key_hash):
+    if agent_version is not None and parse_version(agent_version) is None:
+        agent_version = None  # only plain version numbers are stored
+    version_known = agent_version is None or _saved_versions.get(agent_id) == agent_version
+    if was_running and version_known and authorization.startswith("Bearer ") and agent_idle_cache.is_idle(agent_id, key_hash):
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     seen = agent_idle_cache.generation()
 
     agent = get_print_agent_from_api_key(authorization, db)
     if str(agent.id) != agent_id:
         raise HTTPException(status_code=403, detail="API key does not match this agent_id")
+
+    if agent_version and agent.agent_version != agent_version:
+        agent.agent_version = agent_version
+        db.commit()
+    if agent_version:
+        _saved_versions[agent_id] = agent_version
+
+    from app.routers.internetmarke import queue_waiting_stamps  # here: avoids a circular import at start
+    queue_waiting_stamps(db, agent)
 
     job = (
         db.query(PrintJob)

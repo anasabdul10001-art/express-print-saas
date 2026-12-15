@@ -1,13 +1,12 @@
-from datetime import date, datetime, timezone
-from decimal import Decimal
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.core.deps import get_current_user, get_db
 from app.models.market_research import MarketSnapshot, TrackedSearch
 from app.models.user import User
+from app.services import plan_features
 from app.schemas.market_research import (
     MarketResearchItem,
     MarketSnapshotOut,
@@ -17,11 +16,6 @@ from app.schemas.market_research import (
 from app.services.ebay_browse_service import search_active_listings
 
 router = APIRouter(prefix="/market-research", tags=["market-research"])
-
-# The daily snapshot job searches many tracked terms in one run, so it uses
-# a smaller per-term limit than an interactive search - keeps total runtime
-# and eBay API usage reasonable regardless of how many tenants are tracking.
-SNAPSHOT_SEARCH_LIMIT = 15
 
 
 @router.get("/search", response_model=list[MarketResearchItem])
@@ -72,6 +66,9 @@ def create_tracked_search(
     )
     if existing:
         return existing
+
+    count = db.query(TrackedSearch).filter(TrackedSearch.tenant_id == current_user.tenant_id).count()
+    plan_features.check_room(db, current_user.tenant_id, "tracked_search_limit", count, "verfolgte Suchen")
 
     tracked = TrackedSearch(tenant_id=current_user.tenant_id, query=payload.query)
     db.add(tracked)
@@ -130,54 +127,3 @@ def get_tracked_search_history(
         .order_by(MarketSnapshot.snapshot_date.asc())
         .all()
     )
-
-
-@router.post("/tracked/run-snapshots")
-def run_snapshots(
-    x_cron_secret: str = Header(None),
-    db: Session = Depends(get_db),
-):
-    """
-    Takes today's snapshot for every tenant's tracked search. Meant to be
-    called once a day by an external scheduler (see
-    .github/workflows/market-research-snapshot.yml) - not by the frontend.
-    Idempotent: re-running the same day just skips searches that already
-    have today's snapshot, so a retry or a duplicate trigger is harmless.
-    """
-    if not settings.cron_secret or x_cron_secret != settings.cron_secret:
-        raise HTTPException(status_code=403, detail="Invalid cron secret")
-
-    today = datetime.now(timezone.utc).date()
-    all_tracked = db.query(TrackedSearch).all()
-
-    created, skipped, failed = 0, 0, 0
-    for tracked in all_tracked:
-        already_done = (
-            db.query(MarketSnapshot)
-            .filter(MarketSnapshot.tracked_search_id == tracked.id, MarketSnapshot.snapshot_date == today)
-            .first()
-        )
-        if already_done:
-            skipped += 1
-            continue
-
-        try:
-            results = search_active_listings(tracked.query, limit=SNAPSHOT_SEARCH_LIMIT)
-        except ValueError:
-            failed += 1
-            continue
-
-        sold_values = [r["estimated_sold_quantity"] for r in results if r.get("estimated_sold_quantity") is not None]
-        price_values = [Decimal(str(r["price"])) for r in results if r.get("price") is not None]
-
-        db.add(MarketSnapshot(
-            tracked_search_id=tracked.id,
-            snapshot_date=today,
-            item_count=len(results),
-            total_estimated_sold=sum(sold_values) if sold_values else None,
-            average_price=(sum(price_values) / len(price_values)) if price_values else None,
-        ))
-        db.commit()
-        created += 1
-
-    return {"created": created, "skipped": skipped, "failed": failed, "total_tracked": len(all_tracked)}

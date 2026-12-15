@@ -263,24 +263,6 @@
             </button>
         </div>
 
-        <!-- Packing slip: printed after each label or stamp (print_mode INTEGRATED) -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
-            <h3 class="text-lg font-bold" data-i18n="settings.packingSlipTitle">Packzettel</h3>
-            <label class="flex items-start gap-3 p-3 rounded border border-slate-200 hover:border-brand hover:bg-brand-soft/30 cursor-pointer transition">
-                <input type="checkbox" id="packing-slip" class="mt-1">
-                <span>
-                    <span class="font-semibold" data-i18n="settings.packingSlipLabel">Packzettel mitdrucken</span>
-                    <span class="block text-slate-500 text-sm" data-i18n="settings.packingSlipDesc">Nach jedem Versandetikett oder jeder Briefmarke wird ein Packzettel im Format 4×6 gedruckt: Produktfoto, Name, Menge und Lagerplatz.</span>
-                    <span class="block text-slate-500 text-xs mt-1" data-i18n="settings.packingSlipHint">Ob manuell oder automatisch gedruckt wird, stellst du weiter unten bei der Portokasse ein.</span>
-                </span>
-            </label>
-
-            <div id="mode-error" class="hidden bg-red-50 text-red-700 border border-red-200 p-2 rounded-lg text-sm"></div>
-            <button onclick="savePackingSlip()"
-                    class="bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition">
-                <span data-i18n="settings.savePackingSlip">Speichern</span>
-            </button>
-        </div>
 
         <!-- Default package size, used as a fallback for shipping labels -->
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
@@ -423,6 +405,39 @@
                 <span id="porto-mode-message" class="text-slate-500"></span>
             </div>
         </section>
+        <section id="benachrichtigungen" class="bg-white border border-slate-200 rounded-xl p-6 space-y-4 text-sm">
+            <h3 class="text-lg font-bold">Benachrichtigungen und Automatik</h3>
+            <div class="space-y-1">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="alert-email"> Hinweise jeden Morgen per E-Mail</label>
+                <p class="text-slate-500">Um 7 Uhr bekommst du die offenen Hinweise vom Dashboard: Bestellungen, die auf den Versand warten, knapper Bestand, Preisänderungen bei beobachteten Produkten, starke Verkäufe bei beobachteten Händlern. Keine Hinweise, keine E-Mail.</p>
+            </div>
+            <div class="space-y-2">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="auto-feedback"> Käufern automatisch eine positive Bewertung geben</label>
+                <p class="text-slate-500">Sobald eine eBay-Bestellung hier als versendet gilt und nicht erstattet wurde, gibt NettoDesk dem Käufer eine positive Bewertung (höchstens einmal pro Stunde geprüft). Offene, stornierte und erstattete Bestellungen bekommen keine.</p>
+                <label class="block">Bewertungstext (höchstens 80 Zeichen)
+                    <input id="auto-feedback-text" maxlength="80" placeholder="Vielen Dank für Ihren Einkauf! Gerne wieder." class="mt-1 block w-full max-w-lg p-2 border border-slate-300 rounded">
+                </label>
+                <button type="button" id="auto-feedback-preview" class="border border-slate-300 rounded px-3 py-1.5">Wer bekommt jetzt eine Bewertung?</button>
+                <ul id="auto-feedback-list" class="list-disc pl-5 text-slate-600"></ul>
+            </div>
+            <div id="auto-ack-box" class="space-y-2">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="auto-ack"> Neue Käufernachrichten auf eBay automatisch bestätigen</label>
+                <p class="text-slate-500">Schreibt ein Käufer dir auf eBay, bekommt er nach wenigen Minuten einmal diesen festen Text als Antwort – ohne KI. Beantwortet werden nur Nachrichten, die nach dem Einschalten eintreffen, höchstens eine pro Käufer in 24 Stunden, keine Mitteilungen von eBay und keine, auf die du schon geantwortet hast. Die eigentliche Antwort schreibst weiter du.</p>
+                <label class="block">Text (höchstens 1000 Zeichen, kein HTML)
+                    <textarea id="auto-ack-text" maxlength="1000" rows="6" class="mt-1 block w-full max-w-lg p-2 border border-slate-300 rounded"></textarea>
+                </label>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" id="auto-ack-translate" class="border border-sky-300 text-sky-800 rounded px-3 py-1.5">Text übersetzen (Arabisch)</button>
+                    <button type="button" id="auto-ack-log-btn" class="border border-slate-300 rounded px-3 py-1.5">Zuletzt automatisch beantwortet</button>
+                </div>
+                <div id="auto-ack-translation" class="hidden"></div>
+                <ul id="auto-ack-log" class="list-disc pl-5 text-slate-600"></ul>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="notifications-save" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">Speichern</button>
+                <span id="notifications-message" class="text-slate-500"></span>
+            </div>
+        </section>
         <section class="bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-sm">
             <h3 class="text-lg font-bold">Datenschutz</h3>
             <label class="block">Käuferdaten abgeschlossener Bestellungen entfernen nach
@@ -524,8 +539,6 @@
                 document.getElementById("field-default-length").value = data.default_package_length_cm ?? "";
                 document.getElementById("field-default-width").value = data.default_package_width_cm ?? "";
                 document.getElementById("field-default-height").value = data.default_package_height_cm ?? "";
-
-                document.getElementById("packing-slip").checked = data.print_mode === "INTEGRATED";
 
                 document.getElementById("subscription-plan-name").innerText = data.plan_name || t("settings.subscriptionNoPlan");
 
@@ -865,35 +878,6 @@
             }
         }
 
-        async function savePackingSlip() {
-            const errorBox = document.getElementById("mode-error");
-            errorBox.classList.add("hidden");
-            // "Manual" and "combined" were the only working modes; the checkbox picks between them.
-            const mode = document.getElementById("packing-slip").checked ? "INTEGRATED" : "DASHBOARD_MANUAL";
-
-            try {
-                const response = await fetch(`${API_URL}/tenants/me/print-mode`, {
-                    method: "PATCH",
-                    headers: authHeaders(true),
-                    body: JSON.stringify({ print_mode: mode }),
-                });
-
-                if (response.status === 401) { logout(); return; }
-
-                const data = await response.json();
-
-                if (!response.ok) {
-                    errorBox.innerText = data.detail || t("settings.saveFailed");
-                    errorBox.classList.remove("hidden");
-                    return;
-                }
-
-                showBanner(t("settings.packingSlipSaved"), false);
-            } catch (err) {
-                errorBox.innerText = t("settings.serverErrorRetry");
-                errorBox.classList.remove("hidden");
-            }
-        }
 
         let dhlStatus = undefined;
 
@@ -1121,6 +1105,67 @@
             const r = await fetch(`${API_URL}/account/retention`, { method: "PUT", headers: authHeaders(true), body: JSON.stringify({ months }) });
             if (r.ok) { savedRetention = months; privacyMessage("Gespeichert.", false); }
             else privacyMessage("Die Frist konnte nicht gespeichert werden.", true);
+        };
+        (async () => {
+            const r = await fetch(`${API_URL}/tenants/me`, { headers: authHeaders() });
+            if (!r.ok) return;
+            const me = await r.json();
+            document.getElementById("alert-email").checked = !!me.alert_email_enabled;
+            document.getElementById("auto-feedback").checked = !!me.auto_feedback_enabled;
+            document.getElementById("auto-feedback-text").value = me.auto_feedback_text || "";
+            document.getElementById("auto-ack").checked = !!me.auto_ack_enabled;
+            let ackText = me.auto_ack_text || "";
+            if (!ackText) {
+                const d = await fetch(`${API_URL}/ebay/auto-ack/log`, { headers: authHeaders() });
+                if (d.ok) ackText = (await d.json()).default_text;
+            }
+            document.getElementById("auto-ack-text").value = ackText;
+        })();
+        document.getElementById("notifications-save").onclick = async () => {
+            const message = document.getElementById("notifications-message");
+            const r = await fetch(`${API_URL}/tenants/me/notifications`, { method: "PATCH", headers: authHeaders(true),
+                body: JSON.stringify({
+                    alert_email_enabled: document.getElementById("alert-email").checked,
+                    auto_feedback_enabled: document.getElementById("auto-feedback").checked,
+                    auto_feedback_text: document.getElementById("auto-feedback-text").value,
+                    auto_ack_enabled: document.getElementById("auto-ack").checked,
+                    auto_ack_text: document.getElementById("auto-ack-text").value,
+                }) });
+            message.textContent = r.ok ? "Gespeichert." : "Konnte nicht gespeichert werden.";
+        };
+        document.getElementById("auto-feedback-preview").onclick = async () => {
+            const list = document.getElementById("auto-feedback-list");
+            list.innerHTML = "<li>Wird bei eBay nachgesehen …</li>";
+            const r = await fetch(`${API_URL}/ebay/feedback/preview`, { headers: authHeaders() });
+            if (!r.ok) { list.innerHTML = "<li>eBay konnte gerade nicht gefragt werden.</li>"; return; }
+            const accounts = await r.json();
+            const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+            const rows = accounts.flatMap(a => a.error
+                ? [`<li>${esc(a.account)}: ${esc(a.error)}</li>`]
+                : a.due.map(d => `<li>${esc(d.buyer)} – ${esc(d.title)}</li>`));
+            list.innerHTML = rows.length ? rows.join("") : (accounts.length ? "<li>Gerade niemand: alle versendeten Bestellungen sind schon bewertet.</li>" : "<li>Kein eBay-Konto verbunden.</li>");
+        };
+        document.getElementById("auto-ack-translate").onclick = async () => {
+            const box = document.getElementById("auto-ack-translation");
+            box.className = "text-slate-400";
+            box.textContent = "Übersetze …";
+            const r = await fetch(`${API_URL}/ebay/translate`, { method: "POST", headers: authHeaders(true),
+                body: JSON.stringify({ text: document.getElementById("auto-ack-text").value, target: "ar" }) });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) { box.className = "text-red-600"; box.textContent = d.detail || "Übersetzung nicht möglich."; return; }
+            box.className = "max-w-lg p-2 rounded bg-sky-50 border border-sky-200 text-base whitespace-pre-wrap text-right";
+            box.dir = "rtl";
+            box.textContent = d.translation;
+        };
+        document.getElementById("auto-ack-log-btn").onclick = async () => {
+            const list = document.getElementById("auto-ack-log");
+            const r = await fetch(`${API_URL}/ebay/auto-ack/log`, { headers: authHeaders() });
+            if (!r.ok) { list.innerHTML = "<li>Konnte nicht geladen werden.</li>"; return; }
+            const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+            const label = { sent: "gesendet", failed: "fehlgeschlagen", skipped: "übersprungen", sending: "wird gesendet" };
+            const items = (await r.json()).items;
+            list.innerHTML = items.length ? items.map(i => `<li>${esc((i.date || "").slice(0, 16).replace("T", " "))} · ${esc(i.buyer)} · <b>${esc(label[i.status] || i.status)}</b>${i.detail ? " – " + esc(i.detail) : ""}</li>`).join("")
+                : "<li>Noch keine Nachricht automatisch beantwortet.</li>";
         };
         document.getElementById("data-export").onclick = async () => {
             const r = await fetch(`${API_URL}/account/export`, { headers: authHeaders() });

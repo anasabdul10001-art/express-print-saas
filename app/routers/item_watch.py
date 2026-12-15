@@ -9,10 +9,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.core.deps import get_current_user, get_db
 from app.models.seller_watch import TrackedItem, TrackedItemDay, WatchedItem
 from app.models.user import User
+from app.services import plan_features
 from app.services import seller_watch_service as svc
 
 router = APIRouter(prefix="/market-research/items", tags=["item-watch"])
@@ -112,11 +112,7 @@ def add_item(payload: ItemWatchCreate, current_user: User = Depends(get_current_
         return _summary(db, existing)
 
     count = db.query(func.count(WatchedItem.id)).filter(WatchedItem.tenant_id == current_user.tenant_id).scalar()
-    if count >= settings.item_watch_max_per_tenant:
-        raise HTTPException(
-            status_code=409,
-            detail=f"Höchstens {settings.item_watch_max_per_tenant} Produkte gleichzeitig. Bitte zuerst eines entfernen.",
-        )
+    plan_features.check_room(db, current_user.tenant_id, "item_watch_limit", count, "Produkte")
 
     known = db.query(TrackedItem).filter(TrackedItem.legacy_item_id == legacy_id).first()
     if not known or known.ended:

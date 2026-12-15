@@ -212,7 +212,8 @@ def test_the_list_is_complete_with_kompaktbrief_first():
     assert len(offered) == 51 and sum(p.international for p in offered) == 14
     assert [(p.code, p.price_cents) for p in offered[:2]] == [(11, 110), (21, 180)]
     assert all(p.max_length_mm and p.max_width_mm and p.max_height_mm for p in offered)
-    assert internetmarke_products.available(date(2027, 1, 1)) == []
+    # from 1.1.2027 list 6.10 takes over (tests/test_internetmarke_ppl610.py)
+    assert {p.code for p in internetmarke_products.available(date(2027, 1, 1))} < {p.code for p in offered}
 
 
 @pytest.mark.parametrize("country,international,expected", [
@@ -228,7 +229,7 @@ def test_postage_must_match_the_destination(client, register, monkeypatch, count
     assert _buy(client, headers, order_id).status_code == expected
     assert len(post.checkouts) == (1 if expected == 201 else 0)
     if expected == 201:
-        assert post.checkouts[0][-1]["country"] == "AUT"
+        assert post.checkouts[0][6]["country"] == "AUT" and post.checkouts[0][7] == "ADDRESS_ZONE"
 
 
 @pytest.mark.parametrize("cleanup", ["retention", "ebay_deletion"])
@@ -823,3 +824,137 @@ def test_an_unknown_default_stamp_is_refused(client, register, monkeypatch):
     post, headers = _setup(client, register, monkeypatch)
     _letters(monkeypatch)
     assert client.put("/internetmarke/default-postage", headers=headers, json={"product_code": 5}).status_code == 400
+
+
+# ---- stamps bought automatically while the print program was off ----
+
+def _auto_setup(client, register, monkeypatch, orders=1):
+    from app.database import SessionLocal
+    from app.routers import internetmarke as stamps
+    post, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}])
+    assert client.put("/internetmarke/print-mode", headers=headers, json={"mode": "auto"}).status_code == 200
+    order_ids = [_order_of(client, headers, [(product, 1)]) for _ in range(orders)]
+    tenant_id = _rows("SELECT tenant_id FROM orders WHERE id = '%s'" % order_ids[0])[0][0]
+    agent_idle_cache._polled[post.agent["id"]] = time.monotonic() - 600  # laptop off
+    with SessionLocal() as db:
+        stamps.auto_print_orders(db, tenant_id, [uuid.UUID(o) for o in order_ids])
+    return post, headers, order_ids
+
+
+def _poll(client, agent):
+    return client.get(f"/print-agents/{agent['id']}/next-job",
+                      headers={"Authorization": f"Bearer {agent['api_key']}"})
+
+
+def _jobs():
+    return _rows("SELECT order_id, label_pdf_data, status FROM print_jobs ORDER BY created_at")
+
+
+def test_a_stamp_bought_while_the_program_was_off_prints_when_it_comes_back(client, register, monkeypatch):
+    post, headers, (order_id,) = _auto_setup(client, register, monkeypatch)
+    assert len(post.checkouts) == 1 and _jobs() == []
+    assert _rows("SELECT awaiting_print_since IS NOT NULL FROM internetmarke_purchases")[0][0] is True
+    job = _poll(client, post.agent)  # the program starts again
+    assert job.status_code == 200, job.text
+    assert [str(row[0]) for row in _jobs()] == [order_id] and _status_of(order_id) == "ready_to_print"
+    assert _poll(client, post.agent).status_code == 204  # printed once, never twice
+    assert len(_jobs()) == 1 and len(post.checkouts) == 1  # nothing bought again
+    assert _rows("SELECT awaiting_print_since FROM internetmarke_purchases")[0][0] is None
+
+
+def test_each_waiting_stamp_goes_with_its_own_order_oldest_first(client, register, monkeypatch):
+    post, headers, order_ids = _auto_setup(client, register, monkeypatch, orders=3)
+    labels = {}
+    for number, (purchase_id, order_id) in enumerate(_rows(
+            "SELECT id, order_id FROM internetmarke_purchases ORDER BY created_at")):
+        labels[str(order_id)] = b"%PDF-1.4 stamp for order " + str(number).encode()
+        with engine.begin() as conn:
+            conn.execute(text("UPDATE internetmarke_purchases SET label_pdf = :pdf, created_at = now() - :age * interval '1 minute' "
+                              "WHERE id = :id"), {"pdf": labels[str(order_id)], "age": 10 - number, "id": purchase_id})
+    sent = [_poll(client, post.agent).json()["id"] for _ in order_ids]
+    assert len(set(sent)) == 3 and _poll(client, post.agent).status_code == 204
+    jobs = _jobs()
+    assert [str(order) for order, _, _ in jobs] == [str(o) for o, in _rows(
+        "SELECT order_id FROM internetmarke_purchases ORDER BY created_at")]
+    for order, label, _ in jobs:
+        assert bytes(label) == labels[str(order)]  # the label of exactly this order's stamp
+
+
+def test_a_manual_purchase_with_the_program_off_is_not_printed_later(client, register, monkeypatch):
+    post, headers = _setup(client, register, monkeypatch)
+    product = _make_product(client, headers)
+    _tiers(client, headers, product, [{"min_quantity": 1, "product_code": 999}])
+    order_id = _order_of(client, headers, [(product, 1)])
+    agent_idle_cache._polled[post.agent["id"]] = time.monotonic() - 600
+    bought = client.post(f"/internetmarke/orders/{order_id}/print-stamp", headers=headers).json()
+    assert bought["print_job_id"] is None and "läuft nicht" in bought["message"]  # the seller got the PDF
+    assert _poll(client, post.agent).status_code == 204 and _jobs() == []
+
+
+@pytest.mark.parametrize("change", [
+    "UPDATE orders SET status = 'shipped'",
+    "UPDATE orders SET status = 'canceled'",
+    "UPDATE orders SET ebay_payment_status = 'FULLY_REFUNDED'",
+    "UPDATE internetmarke_purchases SET awaiting_print_since = now() - interval '49 hours'",
+])
+def test_a_waiting_stamp_is_not_printed_when_the_order_moved_on_or_it_is_old(client, register, monkeypatch, change):
+    post, headers, (order_id,) = _auto_setup(client, register, monkeypatch)
+    with engine.begin() as conn:
+        conn.execute(text(change))
+    assert _poll(client, post.agent).status_code == 204 and _jobs() == []
+    assert _rows("SELECT awaiting_print_since FROM internetmarke_purchases")[0][0] is None
+
+
+def test_printing_it_with_the_button_first_means_it_is_not_printed_again(client, register, monkeypatch):
+    post, headers, (order_id,) = _auto_setup(client, register, monkeypatch)
+    agent_idle_cache.touch(post.agent["id"])  # program running again, the seller presses the button
+    purchase_id = client.get("/internetmarke/purchases", headers=headers).json()[0]["id"]
+    assert client.post(f"/internetmarke/purchases/{purchase_id}/print", headers=headers).status_code == 200
+    assert _poll(client, post.agent).status_code == 200  # the button's job
+    assert _poll(client, post.agent).status_code == 204 and len(_jobs()) == 1
+
+
+def test_a_kept_stamp_given_to_a_new_order_is_reported_without_its_old_number(client, register, monkeypatch):
+    """eBay accepts a number once; a kept stamp's number was already sent for the order it was bought for."""
+    ebay = _Ebay(monkeypatch)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    from app.database import SessionLocal
+    with SessionLocal() as db:
+        db.execute(text("UPDATE internetmarke_purchases SET reassigned_at = now() WHERE order_id = :o"), {"o": order_id})
+        db.commit()
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert len(ebay.sent) == 1
+    assert "trackingNumber" not in ebay.sent[0] and "shippingCarrierCode" not in ebay.sent[0]
+    assert _status_of(order_id) == "shipped" and _report_error(client, headers, order_id) is None
+
+
+def test_a_number_ebay_already_knows_is_reported_again_without_it(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch)
+    answers = [(400, '{"errors":[{"errorId":32320,"domain":"API_FULFILLMENT","category":"REQUEST",'
+                     '"message":"Tracking number already used. However the fulfillment has been marked as shipped."}]}'),
+               (201, "")]
+
+    def post(url, **kw):
+        ebay.sent.append(kw["json"])
+        code, body = answers.pop(0)
+        return type("R", (), {"status_code": code, "text": body})()
+
+    from app.services import ebay_order_service
+    monkeypatch.setattr(ebay_order_service.httpx, "post", post)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert ebay.sent[0]["trackingNumber"] == "A001"
+    assert len(ebay.sent) == 2 and "trackingNumber" not in ebay.sent[1]
+    assert _status_of(order_id) == "shipped" and _report_error(client, headers, order_id) is None
+
+
+def test_other_refusals_are_not_retried_without_the_number(client, register, monkeypatch):
+    ebay = _Ebay(monkeypatch, post_code=400)
+    headers, order_id, bought, agent = _printed_stamp_order(client, register, monkeypatch)
+    agent_headers = {"Authorization": f"Bearer {agent['api_key']}"}
+    client.patch(f"/print-jobs/{bought['print_job_id']}/status", headers=agent_headers, json={"status": "printed"})
+    assert len(ebay.sent) == 1 and _status_of(order_id) == "printed"

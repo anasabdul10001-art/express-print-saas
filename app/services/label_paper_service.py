@@ -371,3 +371,113 @@ def fit_label(pdf: bytes, paper: str) -> tuple[bytes, int]:
     if not size:
         return pdf, 90
     return fit_pdf(pdf, size), 0
+
+
+# A stamp bought without an address ("FRANKING_ZONE") gets the address printed next to it here, so the
+# same stamp can go on another letter if the first one was never sent. The stamp itself is copied
+# unchanged (same size, nothing drawn over it); only its position on the label is ours.
+ADDRESS_MARGIN_MM = 3
+ADDRESS_GAP_MM = 3
+ADDRESS_PT = 10
+ADDRESS_MIN_PT = 8
+SENDER_PT = 6
+ADDRESS_LINE_HEIGHT = 1.25
+ADDRESS_MAX_TEXT_MM = 95
+
+
+def printable_in_label(text: str) -> bool:
+    """True if the PDF's built-in font can print it exactly (Latin-1, no control characters)."""
+    try:
+        text.encode("latin-1")
+    except UnicodeEncodeError:
+        return False
+    return all(ord(c) >= 32 and not 127 <= ord(c) < 160 for c in text)
+
+
+def _text_width(text: str, style: str, size: float) -> float:
+    measure = FPDF(unit="pt")
+    measure.set_font("Helvetica", style, size)
+    return measure.get_string_width(text)
+
+
+def add_address(stamp_pdf: bytes, sender_line: str, receiver_lines: list[str]) -> bytes:
+    """
+    One label: the stamp at the top right (turned upright if Deutsche Post sent it sideways), the
+    sender line and the receiver's address under it. Raises ValueError if the stamp file shows
+    nothing or a line cannot be printed exactly - an address must never come out wrong.
+    """
+    lines = [line.strip() for line in receiver_lines if line and line.strip()]
+    sender_line = (sender_line or "").strip()
+    if not lines or not all(printable_in_label(line) for line in lines + [sender_line]):
+        raise ValueError("address cannot be printed exactly")
+
+    reader = PdfReader(io.BytesIO(stamp_pdf))
+    with _RENDER_LOCK:  # pdfium must not be used by two threads at once
+        rendered = pypdfium2.PdfDocument(stamp_pdf)
+        try:
+            page = rendered[0]
+            box = _page_content_box(page)
+            turns = _text_turns(page)
+        finally:
+            rendered.close()
+    if not box:
+        raise ValueError("the stamp file shows nothing")
+
+    left, bottom, right, top = box
+    width, height = right - left, top - bottom
+    stamp_w, stamp_h = (height, width) if turns % 2 else (width, height)
+
+    size = ADDRESS_PT
+    widest = lambda s: max(_text_width(line, "", s) for line in lines)  # noqa: E731
+    while size > ADDRESS_MIN_PT and widest(size) > ADDRESS_MAX_TEXT_MM * MM_TO_PT:
+        size -= 0.5
+    sender_size = SENDER_PT
+    text_w = max(widest(size), _text_width(sender_line, "", sender_size) if sender_line else 0)
+
+    margin, gap = ADDRESS_MARGIN_MM * MM_TO_PT, ADDRESS_GAP_MM * MM_TO_PT
+    page_w = max(stamp_w, text_w) + 2 * margin
+    sender_h = sender_size * ADDRESS_LINE_HEIGHT if sender_line else 0
+    address_h = len(lines) * size * ADDRESS_LINE_HEIGHT
+    page_h = margin + stamp_h + gap + sender_h + (gap / 2 if sender_line else 0) + address_h + margin
+
+    # The stamp, cut out of Deutsche Post's page and turned upright, in the top-right corner.
+    source = reader.pages[0]
+    rectangle = RectangleObject((left, bottom, right, top))
+    source.mediabox = rectangle
+    source.cropbox = rectangle
+    source.trimbox = rectangle
+    transform = Transformation().translate(-left, -bottom)
+    quarter = turns % 4
+    if quarter == 1:
+        transform = transform.rotate(-90).translate(0, width)
+    elif quarter == 2:
+        transform = transform.rotate(180).translate(width, height)
+    elif quarter == 3:
+        transform = transform.rotate(90).translate(height, 0)
+    transform = transform.translate(page_w - margin - stamp_w, page_h - margin - stamp_h)
+
+    writer = PdfWriter()
+    target = writer.add_page(PageObject.create_blank_page(width=page_w, height=page_h))
+    target.merge_transformed_page(source, transform)
+
+    # The address, as text (sharp, and readable by the sorting machines).
+    text_pdf = FPDF(unit="pt", format=(page_w, page_h))
+    text_pdf.set_auto_page_break(False)
+    text_pdf.set_margin(0)
+    text_pdf.add_page()
+    y = margin + stamp_h + gap
+    if sender_line:
+        text_pdf.set_font("Helvetica", "", sender_size)
+        text_pdf.text(margin, y + sender_size * 0.95, sender_line)
+        text_pdf.set_line_width(0.3)
+        underline = y + sender_size * 1.15
+        text_pdf.line(margin, underline, margin + _text_width(sender_line, "", sender_size), underline)
+        y += sender_h + gap / 2
+    text_pdf.set_font("Helvetica", "", size)
+    for index, line in enumerate(lines):
+        text_pdf.text(margin, y + index * size * ADDRESS_LINE_HEIGHT + size * 0.95, line)
+    target.merge_page(PdfReader(io.BytesIO(bytes(text_pdf.output()))).pages[0])
+
+    result = io.BytesIO()
+    writer.write(result)
+    return result.getvalue()

@@ -5,13 +5,20 @@ and a right-click menu for the two things a seller might need mid-run:
 change settings, or quit.
 """
 
+import os
+import sys
 import threading
+import time
 
 import pystray
 from PIL import Image, ImageDraw
 
+import keepalive
 from agent_core import PrintAgentWorker
-from folder_watcher import FolderWatcher
+from folder_watcher import FolderWatcher, split_list
+from logbook import log
+from updater import UPDATED_FROM_ARG, Updater
+from version import VERSION
 
 
 def _make_icon_image(color: str) -> Image.Image:
@@ -30,6 +37,8 @@ def run_tray_app(config: dict) -> None:
     state = {"status_text": "Startet..."}
 
     def on_status(text: str) -> None:
+        if text != state["status_text"]:
+            log.info("Status: %s", text)
         state["status_text"] = text
         is_ok = text.startswith("Verbunden") or text.startswith("Drucke")
         icon.icon = ICON_OK if is_ok else ICON_WARN
@@ -38,25 +47,39 @@ def run_tray_app(config: dict) -> None:
         # explicit "refresh" call is needed for the status line below.
 
     worker = PrintAgentWorker(config, on_status)
-    watcher: FolderWatcher | None = None
+    watchers: list[FolderWatcher] = []
+
+    def notify(message: str) -> None:
+        # Printing happens with no clicks, so say what happened.
+        log.info("Meldung: %s", message)
+        try:
+            icon.notify(message[:250], "NettoDesk Agent")
+        except Exception:  # noqa: BLE001 - a missing notification must not affect printing
+            pass
+
+    def stop_folder_watchers() -> None:
+        for watcher in watchers:
+            watcher.stop()
+        watchers.clear()
 
     def start_folder_watcher(cfg: dict) -> None:
-        nonlocal watcher
-        if watcher:
-            watcher.stop()
-            watcher = None
-        if cfg.get("watch_folder"):
-            paper_mm = (cfg.get("paper_width_mm", 100), cfg.get("paper_height_mm", 150))
-            watcher = FolderWatcher(cfg["watch_folder"], cfg["printer_name"], cfg.get("watch_rotation", 0), on_status, paper_mm)
+        stop_folder_watchers()
+        paper_mm = (cfg.get("paper_width_mm", 100), cfg.get("paper_height_mm", 150))
+        for folder in split_list(cfg.get("watch_folder")):
+            watcher = FolderWatcher(
+                folder, cfg["printer_name"], cfg.get("watch_rotation", 0), on_status, paper_mm,
+                patterns=cfg.get("watch_patterns") or "", on_result=notify,
+            )
             watcher.start()
+            watchers.append(watcher)
 
     def status_menu_text(_item):
         return state["status_text"]
 
     def open_settings(_icon, _item):
+        log.info("Einstellungen geöffnet")
         worker.stop()
-        if watcher:
-            watcher.stop()
+        stop_folder_watchers()
         # Import here, not at module load, so the setup wizard's tkinter
         # window only ever appears when explicitly requested.
         from setup_wizard import run_setup_wizard
@@ -70,10 +93,32 @@ def run_tray_app(config: dict) -> None:
         threading.Thread(target=lambda: run_setup_wizard(restart_with), daemon=True).start()
 
     def quit_app(icon, _item):
+        log.info("Beenden im Menü gewählt")
+        if keepalive.is_frozen():
+            keepalive.disable_task()  # otherwise Windows would start it again within minutes
+        updater.stop()
         worker.stop()
-        if watcher:
-            watcher.stop()
+        stop_folder_watchers()
         icon.stop()
+
+    def exit_for_update():
+        # The new version is already starting and waits for this one to end.
+        log.info("Beendet für das Update - die neue Version startet")
+        worker.stop()
+        stop_folder_watchers()
+        try:
+            icon.stop()
+        finally:
+            time.sleep(0.5)
+            os._exit(0)
+
+    updater = Updater(on_status, exit_for_update)
+
+    def on_visible(tray):
+        tray.visible = True
+        if UPDATED_FROM_ARG in sys.argv:
+            time.sleep(2)
+            notify(f"NettoDesk Agent wurde auf Version {VERSION} aktualisiert.")
 
     icon = pystray.Icon(
         "ExpressPrintAgent",
@@ -81,6 +126,7 @@ def run_tray_app(config: dict) -> None:
         "NettoDesk Agent",
         menu=pystray.Menu(
             pystray.MenuItem(status_menu_text, None, enabled=False),
+            pystray.MenuItem(f"Version {VERSION}", None, enabled=False),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Einstellungen ändern", open_settings),
             pystray.MenuItem("Beenden", quit_app),
@@ -89,4 +135,5 @@ def run_tray_app(config: dict) -> None:
 
     worker.start()
     start_folder_watcher(config)
-    icon.run()
+    updater.start()
+    icon.run(setup=on_visible)
