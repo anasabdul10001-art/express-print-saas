@@ -229,6 +229,8 @@
                     fetch(`${API_URL}/billing/methods`).then(r => r.ok ? r.json() : null).catch(() => null),
                 ]);
                 if (methods) payReady = methods;
+                if (!response.ok) throw new Error("request failed");
+                const plans = await response.json();
 
                 loadingState.classList.add("hidden");
 
