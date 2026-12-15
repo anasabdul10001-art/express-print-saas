@@ -5,6 +5,8 @@ Deletes personal data once it is no longer needed (Art. 5(1)(e) GDPR).
   and the stored labels, after the months the account chose (6 to 36).
   Amounts, items and dates stay for the bookkeeping; issued invoices are
   separate, unchanged documents with their own statutory retention.
+- The log of automatic acknowledgements (buyer name, subject): after the same months.
+  Far longer than auto_ack_service looks back, so no message is answered twice.
 - Stored print files of finished print jobs: after 90 days.
 - Expired one-time tokens: right away.
 
@@ -23,6 +25,7 @@ from app.config import settings
 from app.database import SessionLocal
 from app.models.affiliate_password_token import AffiliatePasswordToken
 from app.models.amazon_account import AmazonOAuthState
+from app.models.auto_ack import EbayAutoAck
 from app.models.ebay_account import EbayOAuthState
 from app.models.internetmarke import InternetmarkePurchase, remove_buyer_data
 from app.models.order import Order
@@ -49,11 +52,13 @@ def months_before(moment: datetime, months: int) -> datetime:
     return moment.replace(year=year, month=month + 1, day=min(moment.day, last))
 
 
-def _remove_buyer_data(db: Session, now: datetime) -> int:
-    removed = 0
+def _remove_buyer_data(db: Session, now: datetime) -> tuple[int, int]:
+    removed = acks = 0
     for tenant_id, months in db.query(Tenant.id, Tenant.buyer_data_retention_months).all():
         # an unexpected stored value must never delete earlier than the default
         cutoff = months_before(now, months if months in CHOICES else DEFAULT_MONTHS)
+        acks += db.query(EbayAutoAck).filter(
+            EbayAutoAck.tenant_id == tenant_id, EbayAutoAck.created_at < cutoff).delete(synchronize_session=False)
         ids = [i for (i,) in db.query(Order.id).filter(
             Order.tenant_id == tenant_id,
             Order.status.in_(("shipped", "canceled")),
@@ -68,12 +73,12 @@ def _remove_buyer_data(db: Session, now: datetime) -> int:
             {PrintJob.label_pdf_data: None, PrintJob.error_message: None}, synchronize_session=False)
         remove_buyer_data(db, InternetmarkePurchase.order_id.in_(ids))
         removed += len(ids)
-    return removed
+    return removed, acks
 
 
 def run(db: Session, now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
-    orders = _remove_buyer_data(db, now)
+    orders, acks = _remove_buyer_data(db, now)
     files = db.query(PrintJob).filter(
         PrintJob.status.in_(("printed", "failed")), PrintJob.label_pdf_data.isnot(None),
         PrintJob.created_at < now - timedelta(days=PRINT_FILE_DAYS),
@@ -88,7 +93,7 @@ def run(db: Session, now: datetime | None = None) -> dict:
                   ShopifyOAuthState):
         tokens += db.query(model).filter(model.expires_at < now).delete(synchronize_session=False)
     db.commit()
-    return {"orders": orders, "print_files": files, "tokens": tokens}
+    return {"orders": orders, "auto_acks": acks, "print_files": files, "tokens": tokens}
 
 
 def start() -> None:

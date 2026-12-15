@@ -10,6 +10,8 @@ import pytest
 
 from app.core.rate_limit import limiter
 from app.database import SessionLocal
+from app.models.auto_ack import EbayAutoAck
+from app.models.ebay_account import EbayAccount
 from app.models.order import Order
 from app.models.password_reset_token import PasswordResetToken
 from app.models.print_agent import PrintAgent
@@ -81,7 +83,7 @@ def test_old_finished_orders_lose_the_buyer_but_keep_the_money(client, register)
     assert _get(PrintJob, job).label_pdf_data is None
     assert _get(Order, young).recipient_name == "Erika Beispiel"
     assert _get(Order, open_order).recipient_name == "Erika Beispiel"  # not finished yet
-    assert _run() == {"orders": 0, "print_files": 0, "tokens": 0}
+    assert _run() == {"orders": 0, "auto_acks": 0, "print_files": 0, "tokens": 0}
 
 
 def test_the_period_is_each_accounts_own_choice(client, register):
@@ -91,6 +93,29 @@ def test_the_period_is_each_accounts_own_choice(client, register):
     assert client.put("/account/retention", headers=short, json={"months": 6}).status_code == 200
     assert _run()["orders"] == 1
     assert _get(Order, a).recipient_name is None and _get(Order, b).recipient_name is not None
+
+
+def test_the_log_of_automatic_replies_goes_after_the_same_period(client, register):
+    """It names the buyer, also when there is no order at all."""
+    def ack(tenant_id, days_old):
+        with SessionLocal() as db:
+            account = EbayAccount(tenant_id=tenant_id, status="DISCONNECTED")
+            db.add(account)
+            db.flush()
+            row = EbayAutoAck(tenant_id=tenant_id, ebay_account_id=account.id, message_id="1", buyer="buyer-x",
+                              subject="Frage", status="sent", created_at=NOW - timedelta(days=days_old))
+            db.add(row)
+            db.commit()
+            return row.id
+
+    short, _ = register()
+    long, _ = register()
+    assert client.put("/account/retention", headers=short, json={"months": 6}).status_code == 200
+    gone, young = ack(_tenant(client, short), 200), ack(_tenant(client, short), 150)
+    kept = ack(_tenant(client, long), 200)
+    assert _run()["auto_acks"] == 1
+    assert _get(EbayAutoAck, gone) is None
+    assert _get(EbayAutoAck, young).buyer == "buyer-x" == _get(EbayAutoAck, kept).buyer
 
 
 def test_only_the_offered_periods_and_never_earlier_through_a_bad_value(client, register):
