@@ -19,7 +19,7 @@
 <body class="bg-white text-ink antialiased">
 <div id="signup-closed" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-sm text-center p-2" data-i18n="signup.closedBanner">Neue Konten sind gerade nicht möglich. Trag dich in die Warteliste ein – wir melden uns, sobald es losgeht.</div>
 <script>
-    const API_URL = location.protocol.startsWith("http") ? location.origin : "https://express-print-saas.onrender.com";
+    const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
 </script>
 
     <nav class="bg-cream border-b border-line">

@@ -10,10 +10,10 @@
 // Links added later (pricing cards rendered after the plans load) are
 // switched as well.
 (function () {
-    const API = location.protocol.startsWith("http") ? location.origin : "https://express-print-saas.onrender.com";
+    const API = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
 
-    // The free Render plan sleeps after 15 minutes; the first request can fail
-    // or take up to about a minute. Retry a few times before giving up.
+    // While the server restarts (every deploy) a request can fail or be answered
+    // with 502/503. Retry a few times before giving up.
     window.fetchWithRetry = async function (url, options, onRetry) {
         const delays = [2000, 4000, 6000, 8000, 10000, 10000];
         let lastError;

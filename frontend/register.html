@@ -35,7 +35,7 @@
         <div class="w-full max-w-md">
             <span class="inline-block bg-brand-soft text-brand-deep text-xs font-semibold px-3 py-1.5 rounded-full mb-4" data-i18n="home.badge">Für eBay-Verkäufer gebaut</span>
             <h2 class="text-2xl font-bold mb-2" data-i18n="register.formTitle">Konto erstellen</h2>
-            <p class="text-slate-500 text-sm mb-6" data-i18n="register.formSubtitle">Kostenlos starten, in unter 2 Minuten</p>
+            <p id="form-subtitle" class="text-slate-500 text-sm mb-6" data-i18n="register.formSubtitle">Kostenlos starten, in unter 2 Minuten</p>
 
             <div id="error-box" class="hidden bg-red-50 text-red-700 border border-red-200 p-3 rounded-lg mb-4 text-center text-sm"></div>
             <div id="success-box" class="hidden bg-emerald-50 text-emerald-700 border border-emerald-200 p-3 rounded-lg mb-4 text-center text-sm"></div>
@@ -78,7 +78,7 @@
     </main>
 
     <script>
-        const API_URL = location.protocol.startsWith("http") ? location.origin : "https://express-print-saas.onrender.com";
+        const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
 
         (async () => {
             try {
@@ -86,6 +86,7 @@
                 if (r.ok && !(await r.json()).open) {
                     document.getElementById("auth-form").classList.add("hidden");
                     document.getElementById("no-card-note").classList.add("hidden");
+                    document.getElementById("form-subtitle").classList.add("hidden");
                     fetch(`${API_URL}/legal/operator`).then(o => o.json()).then(o => {
                         if (o.email) document.getElementById("waitlist-link").href = `mailto:${o.email}?subject=${encodeURIComponent(t("signup.waitlistSubject"))}`;
                     }).catch(() => {});
