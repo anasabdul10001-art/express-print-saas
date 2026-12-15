@@ -23,7 +23,7 @@ def run_once() -> int:
                 synced += 1
             except Exception as exc:  # one broken account must not stop the loop
                 db.rollback()
-                log.warning("auto sync failed for %s: %s", account.id, exc)
+                log.warning("auto sync failed for %s: %r", account.id, exc)
     return synced
 
 

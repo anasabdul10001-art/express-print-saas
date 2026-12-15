@@ -84,7 +84,7 @@ def _run_accounts(db: Session, tenant_id, accounts: list, result: dict) -> None:
         except Exception as exc:  # one broken account must not stop the others
             db.rollback()
             complete = False
-            log.warning("live sync failed for %s: %s", account.id, exc)
+            log.warning("live sync failed for %s: %r", account.id, exc)
             result["errors"].append(f"{name}: {str(exc)[:200]}")
 
     # With one account missing, its products would look ended and goods listed on two
