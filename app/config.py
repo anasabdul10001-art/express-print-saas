@@ -29,11 +29,6 @@ class Settings(BaseSettings):
     # delivers to the Resend account's own verified email until a real
     # domain is verified).
     resend_from_email: str = "NettoDesk <onboarding@resend.dev>"
-    # --- Scheduled market-research snapshots ---
-    # Shared secret checked on POST /market-research/tracked/run-snapshots,
-    # so only our own daily scheduler (not the public internet) can trigger
-    # it - it fans out to many eBay API calls and writes to the database.
-    cron_secret: str = ""
     # --- Seller watch (app/services/seller_watch_service.py) ---
     # Background loop that reads every watched seller once a night, shortly
     # after midnight Berlin time. Off in tests.
@@ -135,7 +130,7 @@ class Settings(BaseSettings):
     operator_small_business: bool = True
     # Daily removal of personal data that is no longer needed (services/retention_service.py)
     retention_enabled: bool = True
-    background_jobs_enabled: bool = True  # morning alert e-mail + automatic buyer feedback
+    background_jobs_enabled: bool = True  # see services/background_jobs.py
     # AI safeguards. Reply drafts send buyer messages (eBay content) to AI services, so
     # they stay off until eBay's licence and the provider's data terms are checked.
     ai_reply_enabled: bool = False
