@@ -1,9 +1,11 @@
 """
 Things the seller should act on, worked out on demand from data we already have.
-Nothing is stored or sent anywhere: an alert disappears once its cause is gone.
+Nothing is stored: an alert disappears once its cause is gone. The morning e-mail
+(alert_email_service.py) sends the same list.
 """
 
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
@@ -12,6 +14,8 @@ from app.models.amazon_account import AmazonAccount
 from app.models.ebay_account import EbayAccount
 from app.models.order import Order, OrderItem
 from app.models.product import Product
+from app.models.seller_watch import (SellerDay, SellerListing, SellerListingDay, TrackedItem, TrackedItemDay,
+                                     WatchedItem, WatchedSeller)
 from app.models.shopify_account import ShopifyAccount
 from app.services import order_money
 
@@ -21,6 +25,9 @@ SHIP_AFTER_HOURS = 24      # an order this old should have been shipped
 SHIP_WINDOW_DAYS = 14      # older ones are more likely unsynced history than forgotten parcels
 TOKEN_WARNING_DAYS = 30
 MAX_ITEMS = 5
+WATCH_RECENT_DAYS = 2      # watch alerts only for what the last two nightly reads found
+SPIKE_MIN_SOLD = 5         # a watched seller's listing that sold at least this many since the read before
+BERLIN = ZoneInfo("Europe/Berlin")
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 
 
@@ -35,6 +42,51 @@ def _short(text: str) -> str:
 
 def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _euro(value) -> str:
+    return f"{value:.2f} €".replace(".", ",")
+
+
+def _watch_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
+    """Price changes of watched products, and watched sellers' listings that suddenly sold a lot."""
+    since = now.astimezone(BERLIN).date() - timedelta(days=WATCH_RECENT_DAYS)
+    alerts = []
+
+    changes = []
+    for (legacy_id,) in db.query(WatchedItem.legacy_item_id).filter(WatchedItem.tenant_id == tenant_id).all():
+        last_two = (db.query(TrackedItemDay.day, TrackedItemDay.price)
+                    .filter(TrackedItemDay.legacy_item_id == legacy_id, TrackedItemDay.price.isnot(None))
+                    .order_by(TrackedItemDay.day.desc()).limit(2).all())
+        if len(last_two) < 2 or last_two[0].day < since or last_two[0].price == last_two[1].price:
+            continue
+        new, old = last_two[0].price, last_two[1].price
+        title = db.query(TrackedItem.title).filter(TrackedItem.legacy_item_id == legacy_id).scalar() or legacy_id
+        change = (new - old) / old * 100 if old else 0
+        changes.append((-abs(change), f"{_short(title)}: {_euro(old)} → {_euro(new)} ({change:+.0f} %)"))
+    if changes:
+        alerts.append(_alert("competitor_price", "warning", "Preisänderung bei beobachteten Produkten",
+                             [text for _, text in sorted(changes)], "market-research.html"))
+
+    spikes = []
+    for (seller,) in db.query(WatchedSeller.seller).filter(WatchedSeller.tenant_id == tenant_id).all():
+        last = (db.query(SellerDay).filter(SellerDay.seller == seller, SellerDay.is_baseline.is_(False))
+                .order_by(SellerDay.day.desc()).first())
+        if last is None or last.day < since:
+            continue
+        rows = (db.query(SellerListingDay.item_id, SellerListingDay.sold_delta)
+                .filter(SellerListingDay.seller == seller, SellerListingDay.day == last.day,
+                        SellerListingDay.sold_delta >= SPIKE_MIN_SOLD)
+                .order_by(SellerListingDay.sold_delta.desc()).limit(MAX_ITEMS).all())
+        days = f" in {last.days_covered} Tg." if (last.days_covered or 1) > 1 else " an einem Tag"
+        for item_id, sold in rows:
+            title = db.query(SellerListing.title).filter(SellerListing.seller == seller,
+                                                         SellerListing.item_id == item_id).scalar() or item_id
+            spikes.append((-sold, f"{seller}: {_short(title)} – {sold} verkauft{days}"))
+    if spikes:
+        alerts.append(_alert("seller_spike", "info", "Starke Verkäufe bei beobachteten Händlern",
+                             [text for _, text in sorted(spikes)], "market-research.html"))
+    return alerts
 
 
 def build_alerts(db: Session, tenant_id, now: datetime | None = None) -> list[dict]:
@@ -88,7 +140,7 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None) -> list[di
             if item.product_id:
                 sold[item.product_id] = sold.get(item.product_id, 0) + item.quantity
     products = db.query(Product).filter(Product.tenant_id == tenant_id, Product.active.is_(True),
-                                        Product.unlisted.is_(False)).all()
+                                        Product.unlisted.is_(False), Product.ebay_ended_at.is_(None)).all()
     empty, low = [], []
     for product in products:
         units = sold.get(product.id, 0)
@@ -127,4 +179,5 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None) -> list[di
         alerts.append(_alert("missing_cost", "info", "Einkaufspreis fehlt – Gewinn ist unvollständig",
                              no_cost, "products.html"))
 
+    alerts += _watch_alerts(db, tenant_id, now)
     return sorted(alerts, key=lambda a: SEVERITY_ORDER[a["severity"]])

@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Portokasse — NettoDesk</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
+    <script src="trial-guard.js"></script>
+    <script src="layout.js"></script>
+    <script src="../file-input.js" defer></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+<main class="max-w-6xl mx-auto p-4 sm:p-6 space-y-4 text-sm">
+    <div class="flex items-center justify-between gap-2">
+        <h1 class="text-2xl font-bold">Portokasse (Deutsche Post)</h1>
+        <a href="accounting.html" class="text-slate-500 hover:text-brand-deep">← Buchhaltung</a>
+    </div>
+    <div id="banner" class="hidden p-3 rounded"></div>
+
+    <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center gap-3">
+            <span class="font-semibold">Ansicht:</span>
+            <div class="inline-flex rounded-lg border border-slate-300 overflow-hidden" role="radiogroup" aria-label="Ansicht">
+                <button type="button" data-mode="gewerbe" role="radio" class="mode px-4 py-2 font-semibold">Gewerbe / Kleinunternehmer</button>
+                <button type="button" data-mode="privat" role="radio" class="mode px-4 py-2 font-semibold border-l border-slate-300">Privat</button>
+            </div>
+            <span id="mode-saved" class="text-slate-500"></span>
+        </div>
+        <p id="mode-help" class="text-slate-600"></p>
+    </div>
+
+    <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+        <h2 class="font-bold">Buchungsjournal hochladen</h2>
+        <p class="text-slate-600">In der Portokasse unter <b>Buchungsjournal</b> den Zeitraum wählen und als CSV herunterladen. Dieselbe Datei mehrmals hochzuladen ist kein Problem: jede Buchung (Auftragsnr.) wird nur einmal gespeichert.</p>
+        <div class="flex flex-wrap items-center gap-2">
+            <input type="file" id="file" accept=".csv,text/csv" class="text-sm" />
+            <button type="button" id="upload" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded disabled:opacity-50">Importieren</button>
+        </div>
+        <div id="import-result" class="hidden p-3 rounded"></div>
+    </div>
+
+    <div class="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-end gap-3">
+        <label class="block">Monat
+            <select id="month" class="mt-1 block p-2 border border-slate-300 rounded"></select>
+        </label>
+        <span class="self-center text-slate-400 pb-2">oder</span>
+        <label class="block">Von <input type="date" id="start" class="mt-1 block p-2 border border-slate-300 rounded" /></label>
+        <label class="block">Bis <input type="date" id="end" class="mt-1 block p-2 border border-slate-300 rounded" /></label>
+        <button type="button" id="show" class="border border-slate-300 rounded px-4 py-2 bg-white font-semibold">Anzeigen</button>
+        <div class="ml-auto flex flex-wrap gap-2">
+            <button type="button" data-format="pdf" class="export bg-brand text-ink font-semibold rounded px-4 py-2 disabled:opacity-50">PDF</button>
+            <button type="button" data-format="xlsx" class="export border border-slate-300 rounded px-4 py-2 bg-white disabled:opacity-50">Excel</button>
+            <button type="button" data-format="csv" class="export border border-slate-300 rounded px-4 py-2 bg-white disabled:opacity-50">CSV</button>
+        </div>
+    </div>
+
+    <div id="cards" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"></div>
+    <div id="notes" class="space-y-2"></div>
+    <div id="table" class="overflow-x-auto"></div>
+    <div id="documents" class="overflow-x-auto"></div>
+    <div class="text-right"><button type="button" id="clear" class="text-slate-400 hover:text-red-700 underline">Alle importierten Buchungen entfernen</button></div>
+</main>
+
+<script>
+const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
+const token = localStorage.getItem("access_token");
+if (!token) window.location.href = "../login.html";
+const AUTH = { "Authorization": `Bearer ${token}` };
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const eur = v => Number(v).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+const HELP = {
+    gewerbe: "Für die Buchhaltung: Als Portokosten zählen nur gekaufte Briefmarken (abzüglich Erstattungen). Aufladungen sind ein Geldtransfer in die Portokasse und keine Ausgabe. Jede Buchung mit Auftragsnr., Zahlungsreferenz und Belegliste.",
+    privat: "Einfache Übersicht: wie viel aufgeladen wurde, wie viel für Briefmarken ausgegeben wurde und was sich im Zeitraum bewegt hat.",
+};
+let mode = "gewerbe";
+let lastMonths = null;
+
+function banner(text) {
+    const b = $("banner");
+    b.className = "p-3 rounded bg-red-100 text-red-800";
+    b.innerText = text;
+}
+async function api(path, options = {}) {
+    const r = await fetch(`${API_URL}${path}`, { ...options, headers: { ...AUTH, ...(options.headers || {}) } });
+    if (r.status === 401) { window.location.href = "../login.html"; throw new Error("login"); }
+    return r;
+}
+async function detail(r, fallback) {
+    const data = await r.json().catch(() => ({}));
+    return typeof data.detail === "string" ? data.detail : fallback;
+}
+function query() {
+    const p = new URLSearchParams({ mode });
+    if ($("start").value || $("end").value) {
+        if ($("start").value) p.set("start", $("start").value);
+        if ($("end").value) p.set("end", $("end").value);
+    } else if ($("month").value) p.set("month", $("month").value);
+    return p.toString();
+}
+
+function renderMode() {
+    document.querySelectorAll(".mode").forEach(b => {
+        const on = b.dataset.mode === mode;
+        b.className = `mode px-4 py-2 font-semibold ${b.dataset.mode === "privat" ? "border-l border-slate-300 " : ""}${on ? "bg-slate-900 text-white" : "bg-white text-slate-700 hover:bg-slate-50"}`;
+        b.setAttribute("aria-checked", String(on));
+    });
+    $("mode-help").textContent = HELP[mode];
+}
+
+function card(label, value, strong = false, hint = "") {
+    return `<div class="bg-white border ${strong ? "border-slate-900" : "border-slate-200"} rounded-xl p-4">
+        <div class="text-slate-500">${esc(label)}</div>
+        <div class="text-xl font-bold mt-1">${eur(value)}</div>
+        ${hint ? `<div class="text-xs text-slate-500 mt-1">${esc(hint)}</div>` : ""}</div>`;
+}
+
+function render(d) {
+    const t = d.totals;
+    if (d.mode === "gewerbe") {
+        $("cards").innerHTML = card("Portokosten (Betriebsausgabe)", t.porto_expense, true, `${d.stamps} Briefmarken, Erstattungen abgezogen`)
+            + card("Briefmarken gekauft", t.stamps_bought)
+            + card("Aufladungen (kein Aufwand)", t.topped_up, false, "Geldtransfer in die Portokasse")
+            + card("Saldo der Bewegungen", t.net);
+    } else {
+        $("cards").innerHTML = card("Aufgeladen", t.topped_up)
+            + card("Für Briefmarken ausgegeben", t.stamps_bought, true, `${d.stamps} Briefmarken`)
+            + (Number(t.refunded) ? card("Erstattet", t.refunded) : "")
+            + card("Saldo im Zeitraum", t.net, false, "Aufgeladen minus ausgegeben");
+    }
+    $("notes").innerHTML = (d.notes || []).map(n => `<div class="p-3 rounded bg-amber-50 border border-amber-200 text-amber-900">${esc(n)}</div>`).join("")
+        + (d.not_counted ? `<div class="p-3 rounded bg-slate-100 text-slate-700">${d.not_counted} Buchung(en) mit Status wie „storniert“ werden angezeigt, aber nicht gezählt.</div>` : "");
+
+    if (!d.rows.length) {
+        $("table").innerHTML = "<p class='text-slate-500 bg-white border border-slate-200 rounded-xl p-4'>Keine Buchungen in diesem Zeitraum. Lade oben ein Buchungsjournal hoch.</p>";
+        $("documents").innerHTML = "";
+        return;
+    }
+    const amount = r => `<td class="px-2 py-1.5 text-right whitespace-nowrap ${Number(r.amount) < 0 ? "text-red-700" : "text-emerald-700"}">${eur(r.amount)}</td>`;
+    const faded = r => r.counted ? "" : "opacity-50 line-through";
+    if (d.mode === "gewerbe") {
+        $("table").innerHTML = `<table class="w-full bg-white border border-slate-200 rounded-xl">
+            <thead><tr class="border-b text-slate-500 text-left"><th class="px-2 py-2">Beleg</th><th class="px-2">Datum</th><th class="px-2">Buchungsart</th><th class="px-2">Einordnung</th><th class="px-2 text-right">Betrag</th><th class="px-2">Auftragsnr.</th><th class="px-2">Belegtext</th><th class="px-2">Zahlungsreferenz</th><th class="px-2">Status</th></tr></thead>
+            <tbody>${d.rows.map(r => `<tr class="border-b ${faded(r)}"><td class="px-2 py-1.5 font-mono whitespace-nowrap">${esc(r.document_no || "–")}</td><td class="px-2 whitespace-nowrap">${esc(r.date)}</td><td class="px-2">${esc(r.booking_type)}</td><td class="px-2">${esc(r.kind_label)}</td>${amount(r)}<td class="px-2 font-mono">${esc(r.order_no)}</td><td class="px-2">${esc(r.receipt_text)}</td><td class="px-2 font-mono">${esc(r.reference)}</td><td class="px-2">${esc(r.status)}</td></tr>`).join("")}</tbody></table>`;
+        $("documents").innerHTML = `<h2 class="font-bold mb-2">Belegliste (aufbewahren)</h2>
+            <table class="w-full bg-white border border-slate-200 rounded-xl">
+            <thead><tr class="border-b text-slate-500 text-left"><th class="px-2 py-2">Beleg-Nr.</th><th class="px-2">Datum</th><th class="px-2">Auftragsnr.</th><th class="px-2">Einordnung</th><th class="px-2 text-right">Betrag</th><th class="px-2">Aufzubewahren</th></tr></thead>
+            <tbody>${d.documents.map(x => `<tr class="border-b"><td class="px-2 py-1.5 font-mono whitespace-nowrap">${esc(x.document_no)}</td><td class="px-2 whitespace-nowrap">${esc(x.date)}</td><td class="px-2 font-mono">${esc(x.order_no)}</td><td class="px-2">${esc(x.kind_label)}</td><td class="px-2 text-right whitespace-nowrap">${eur(x.amount)}</td><td class="px-2">${esc(x.evidence)}</td></tr>`).join("")}</tbody></table>`;
+    } else {
+        $("table").innerHTML = `<table class="w-full bg-white border border-slate-200 rounded-xl">
+            <thead><tr class="border-b text-slate-500 text-left"><th class="px-2 py-2">Datum</th><th class="px-2">Art</th><th class="px-2">Nr.</th><th class="px-2 text-right">Betrag</th></tr></thead>
+            <tbody>${d.rows.map(r => `<tr class="border-b ${faded(r)}"><td class="px-2 py-1.5 whitespace-nowrap">${esc(r.date)}</td><td class="px-2">${esc(r.kind_label)}</td><td class="px-2 font-mono">${esc(r.order_no)}</td>${amount(r)}</tr>`).join("")}</tbody></table>`;
+        $("documents").innerHTML = "";
+    }
+}
+
+function fillMonths(months) {
+    const key = months.join(",");
+    if (key === lastMonths) return;
+    lastMonths = key;
+    const current = $("month").value;
+    $("month").innerHTML = `<option value="">Alle Monate</option>` + months.map(m => {
+        const [y, mo] = m.split("-");
+        const name = new Date(Number(y), Number(mo) - 1, 1).toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+        return `<option value="${m}">${esc(name)}</option>`;
+    }).join("");
+    if (months.includes(current)) $("month").value = current;
+}
+
+async function load() {
+    $("banner").className = "hidden";
+    try {
+        const r = await api(`/portokasse/report?${query()}`);
+        if (!r.ok) { banner(await detail(r, "Die Übersicht konnte nicht geladen werden.")); return; }
+        const d = await r.json();
+        fillMonths(d.months);
+        render(d);
+    } catch (e) { if (e.message !== "login") banner("Die Übersicht konnte nicht geladen werden."); }
+}
+
+document.querySelectorAll(".mode").forEach(b => b.onclick = async () => {
+    if (b.dataset.mode === mode) return;
+    mode = b.dataset.mode;
+    renderMode();
+    load();
+    $("mode-saved").textContent = "";
+    const r = await api("/portokasse/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
+    $("mode-saved").textContent = r.ok ? "Als Standard gespeichert" : "Konnte nicht gespeichert werden";
+});
+
+$("upload").onclick = async () => {
+    const file = $("file").files[0];
+    const box = $("import-result");
+    if (!file) { box.className = "p-3 rounded bg-amber-100 text-amber-900"; box.textContent = "Bitte zuerst die CSV-Datei auswählen."; return; }
+    $("upload").disabled = true;
+    try {
+        const form = new FormData();
+        form.append("file", file);
+        const r = await api("/portokasse/import", { method: "POST", body: form });
+        if (!r.ok) {
+            box.className = "p-3 rounded bg-red-100 text-red-800";
+            box.textContent = await detail(r, "Die Datei konnte nicht importiert werden.");
+            return;
+        }
+        const d = await r.json();
+        box.className = `p-3 rounded ${d.error_count ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900"}`;
+        box.innerHTML = `${d.added} neue Buchung(en) gespeichert, ${d.duplicates} schon vorhanden.`
+            + (d.error_count ? `<br>${d.error_count} Zeile(n) nicht lesbar:<br>${d.errors.map(esc).join("<br>")}` : "");
+        $("file").value = "";
+        $("start").value = ""; $("end").value = "";
+        await load();
+    } catch (e) {
+        if (e.message !== "login") { box.className = "p-3 rounded bg-red-100 text-red-800"; box.textContent = "Die Datei konnte nicht importiert werden."; }
+    } finally { $("upload").disabled = false; }
+};
+
+$("show").onclick = load;
+$("month").onchange = () => { $("start").value = ""; $("end").value = ""; load(); };
+
+document.querySelectorAll(".export").forEach(b => b.onclick = async () => {
+    const format = b.dataset.format;
+    b.disabled = true;
+    $("banner").className = "hidden";
+    try {
+        const r = await api(`/portokasse/export.${format}?${query()}`);
+        if (!r.ok) { banner(await detail(r, "Die Datei konnte nicht erstellt werden.")); return; }
+        const name = (r.headers.get("content-disposition") || "").match(/filename="([^"]+)"/);
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(await r.blob());
+        a.download = name ? name[1] : `portokasse.${format}`;
+        document.body.appendChild(a); a.click(); a.remove();
+        URL.revokeObjectURL(a.href);
+    } catch (e) { if (e.message !== "login") banner("Die Datei konnte nicht erstellt werden."); }
+    finally { b.disabled = false; }
+});
+
+$("clear").onclick = async () => {
+    if (!confirm("Alle importierten Portokasse-Buchungen hier entfernen? Bei der Deutschen Post ändert sich nichts. Die CSV-Datei kann danach wieder hochgeladen werden.")) return;
+    const r = await api("/portokasse/entries", { method: "DELETE" });
+    if (!r.ok) { banner("Konnte nicht entfernt werden."); return; }
+    lastMonths = null;
+    load();
+};
+
+(async () => {
+    try {
+        const r = await api("/portokasse/settings");
+        if (r.ok) mode = (await r.json()).mode;
+    } catch (e) { /* login redirect */ }
+    renderMode();
+    load();
+})();
+</script>
+</body>
+</html>

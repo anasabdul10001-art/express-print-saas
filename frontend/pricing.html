@@ -11,15 +11,11 @@
     <script src="cookie-notice.js"></script>
     <script src="translations.js"></script>
     <script src="i18n.js"></script>
+    <script src="signup-state.js"></script>
     <style>[data-lang-btn].text-brand-deep { color: #A8431F; }</style>
 </head>
 <body class="bg-cream text-ink min-h-screen">
-<div id="signup-closed" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-sm text-center p-2">Die Registrierung ist derzeit geschlossen. NettoDesk richtet sich ausschließlich an Unternehmer. · Sign-up is currently closed.</div>
-<script>
-    fetch((["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com") + "/auth/registration-status")
-        .then(r => r.json()).then(s => { if (!s.open) document.getElementById("signup-closed").classList.remove("hidden"); })
-        .catch(() => {});
-</script>
+<div id="signup-closed" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-sm text-center p-2" data-i18n="signup.closedBanner">Neue Konten sind gerade nicht möglich. Trag dich in die Warteliste ein – wir melden uns, sobald es losgeht.</div>
     <nav class="bg-white border-b border-line px-4 sm:px-6 py-4">
         <div class="max-w-6xl mx-auto flex items-center justify-between">
             <a href="index.html" class="flex items-center gap-2">
@@ -75,7 +71,13 @@
             if (amount === 0) {
                 return { amount: t("pricing.free"), suffix: "" };
             }
-            return { amount: `${amount.toFixed(2)} ${plan.currency}`, suffix: t("pricing.perMonth") };
+            let text;
+            try {
+                text = new Intl.NumberFormat(getLang() === "en" ? "en-IE" : "de-DE", { style: "currency", currency: plan.currency || "EUR" }).format(amount);
+            } catch (err) {
+                text = `${amount.toFixed(2)} ${plan.currency}`;
+            }
+            return { amount: text, suffix: t("pricing.perMonth") };
         }
 
         function limitLine(value, label) {
@@ -97,8 +99,16 @@
 
         function renderPlan(plan) {
             const price = formatPrice(plan);
+            const watch = (value, label) => featureLine(value === null || value === undefined ? label : `${value} ${label}`);
             const limits = [
                 limitLine(plan.order_limit, t("pricing.limitOrders")),
+                plan.seller_watch_limit === 0 ? "" : watch(plan.seller_watch_limit, t("pricing.limitSellers")),
+                plan.item_watch_limit === 0 ? "" : watch(plan.item_watch_limit, t("pricing.limitItems")),
+                plan.tracked_search_limit === 0 ? "" : limitLine(plan.tracked_search_limit, t("pricing.limitSearches")),
+                plan.accounting_enabled === false
+                    ? `<li class="flex items-start gap-3"><span class="mt-0.5 flex-shrink-0 w-5 h-5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-xs">–</span><span class="text-sm text-slate-400">${t("pricing.accountingNo")}</span></li>`
+                    : featureLine(t("pricing.accountingYes")),
+                featureLine(t("pricing.allPlansExtras")),
             ].join("");
             const features = (plan.features || []).map(featureLine).join("");
 
@@ -125,6 +135,24 @@
                 </div>`;
         }
 
+        const isFreePlan = plan => plan.price_monthly !== null && plan.price_monthly !== undefined && Number(plan.price_monthly) === 0;
+
+        async function chooseFreePlan(planId, nextPage) {
+            try {
+                const response = await fetch(`${API_URL}/billing/free-plan`, {
+                    method: "POST",
+                    headers: { "Authorization": `Bearer ${localStorage.getItem("access_token")}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({ plan_id: planId }),
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { alert(data.detail || t("pricing.subscribeError")); return; }
+                alert(t("pricing.freeDone"));
+                window.location.href = nextPage;
+            } catch (err) {
+                alert(t("pricing.subscribeError"));
+            }
+        }
+
         // Logged-in tenants (typically arriving here from a trial-expired
         // redirect) subscribe directly via Stripe instead of registering
         // again; a logged-out visitor gets the normal signup CTA.
@@ -133,7 +161,10 @@
             const isLoggedIn = !!localStorage.getItem("access_token");
 
             if (!isLoggedIn) {
-                return `<a href="register.html?plan=${encodeURIComponent(plan.name)}" class="${ctaClasses}">${t("pricing.cta")}</a>`;
+                return `<a href="register.html?plan=${encodeURIComponent(plan.name)}" class="${ctaClasses}">${isFreePlan(plan) ? t("pricing.freeCta") : t("pricing.cta")}</a>`;
+            }
+            if (isFreePlan(plan)) {
+                return `<button onclick='chooseFreePlan(${JSON.stringify(plan.id)}, "app/dashboard.html")' class="${ctaClasses} w-full">${t("pricing.freeCta")}</button>`;
             }
             const buttons = [];
             if (payReady.stripe) {
@@ -190,25 +221,13 @@
             const grid = document.getElementById("plans-grid");
 
             try {
-                // Fire the payment-methods request alongside; it's optional and
-                // must never block or fail the plan list.
-                const methodsPromise = fetch(`${API_URL}/billing/methods`)
-                    .then(r => r.ok ? r.json() : null).catch(() => null);
-
-                // The free Render instance sleeps when idle and answers the
-                // first request(s) with a 502/timeout while it wakes up, so
-                // retry for about a minute before showing an error.
-                let plans = null;
-                for (let attempt = 0; attempt < 8 && plans === null; attempt++) {
-                    try {
-                        const response = await fetch(`${API_URL}/plans`, { signal: AbortSignal.timeout(15000) });
-                        if (response.ok) plans = await response.json();
-                    } catch (e) { /* retry */ }
-                    if (plans === null) await new Promise(r => setTimeout(r, 4000));
-                }
-                if (plans === null) throw new Error("request failed");
-
-                const methods = await methodsPromise;
+                const [response, methods] = await Promise.all([
+                    fetchWithRetry(`${API_URL}/plans`, undefined, () => {
+                        loadingState.setAttribute("data-i18n", "home.pricingWaking");
+                        loadingState.textContent = t("home.pricingWaking");
+                    }),
+                    fetch(`${API_URL}/billing/methods`).then(r => r.ok ? r.json() : null).catch(() => null),
+                ]);
                 if (methods) payReady = methods;
 
                 loadingState.classList.add("hidden");

@@ -62,6 +62,8 @@ class OrderOut(BaseModel):
     # When the sale happened (eBay creation date, else import time); the list is newest first.
     ordered_at: datetime | None = None
     shipping_label_cost: Decimal | None = None
+    # Deutsche Post stamp bought through NettoDesk (counted in total_profit like the eBay label).
+    stamp_cost: Decimal | None = None
     # Return handling (see models/order.py).
     refund_amount: Decimal | None = None
     item_returned_to_stock: bool = False
@@ -69,6 +71,10 @@ class OrderOut(BaseModel):
     fully_refunded: bool = False
     can_delete: bool = False  # typed in by the seller, so it may be removed again
     ebay_quantity_results: list[dict] | None = None
+    # Printed, but eBay was not told it shipped: why (see stamp_ship_service).
+    ebay_report_error: str | None = None
+    # Set once the seller marked it as packed; the pick list only adds up orders without it.
+    packed_at: datetime | None = None
 
     class Config:
         from_attributes = True
@@ -84,6 +90,11 @@ class ProfitHistoryPoint(BaseModel):
     profit: Decimal
     revenue: Decimal = Decimal("0")  # what buyers paid, minus refunds
     orders: int = 0
+
+
+class PackedUpdate(BaseModel):
+    order_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=500)
+    packed: bool = True
 
 
 class RefundUpdate(BaseModel):

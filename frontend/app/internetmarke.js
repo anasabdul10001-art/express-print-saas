@@ -102,6 +102,11 @@ const Internetmarke = (() => {
         const make = (action, id, text) =>
             `<button type="button" class="${css}" data-im="${action}" data-id="${esc(id)}" data-country="${esc(country)}">${text}</button>`;
         if (bought && bought.status === "BOUGHT") {
+            const closed = order.status === "canceled" || order.fully_refunded;
+            if (bought.has_label && closed && bought.own_address) {
+                return make("reprint", bought.id, "Marke erneut drucken")
+                    + make("keep", bought.id, "Brief nicht verschickt – Marke aufheben");
+            }
             if (bought.has_label) return make("reprint", bought.id, "Marke erneut drucken");
             return bought.can_fetch_label ? make("fetch", bought.id, "Etikett erneut laden (bezahlt)")
                 : '<span class="ml-2 text-xs text-slate-500">Briefmarke gekauft (PDF gelöscht)</span>';
@@ -110,6 +115,9 @@ const Internetmarke = (() => {
             return `<span class="ml-2 text-xs font-semibold text-red-700">Kauf unklar – Portokasse prüfen (Nr. ${esc(bought.shop_order_id)})</span>`
                 + make("release", bought.id, "Nicht abgebucht");
         }
+        const kept = purchases.find((p) => p.spare && p.previous_order_id === order.id);
+        if (kept) return '<span class="ml-2 text-xs text-emerald-700">Marke aufgehoben – wird für die nächste passende Bestellung verwendet</span>'
+            + make("unkeep", kept.id, "Rückgängig");
         if (order.status === "shipped" || order.status === "canceled" || order.fully_refunded) return "";
         return choiceBox(order, country);
     }
@@ -143,7 +151,7 @@ const Internetmarke = (() => {
         if (!chosen) {
             lines.push(`<span class="text-amber-700">${esc(plan.reason || "Bitte das Porto wählen.")}</span>`);
         } else {
-            if (plan.ok && plan.code === chosen.code) lines.push('<span class="text-emerald-700">Automatisch nach Stückzahl gewählt</span>');
+            if (plan.ok && plan.code === chosen.code) lines.push(`<span class="text-emerald-700">${plan.is_default ? "Dein Standard-Porto" : plan.mixed ? "Automatisch für alle Stück der Bestellung (mehrere Produkte – größtes nötiges Porto)" : plan.weight_g ? `Automatisch nach Gewicht gewählt (ca. ${plan.weight_g} g)` : "Automatisch nach Stückzahl gewählt"}</span>`);
             else if (plan.ok) lines.push(`<span class="font-semibold text-amber-700">Von Hand geändert – automatisch wäre: ${esc(plan.name)} (${price(plan.price_cents)})</span>`);
             else lines.push("Von Hand gewählt");
             lines.push(esc(limits(chosen)));
@@ -294,6 +302,15 @@ const Internetmarke = (() => {
                     return;
                 }
                 if (im === "pdf") { await downloadPdf(id); return; }
+                if (im === "keep") {
+                    if (!confirm("Nur wenn dieser Brief NICHT verschickt wurde:\n\nDie Marke wird aufgehoben und bei der nächsten Bestellung mit dem gleichen Porto verwendet – dann wird nichts neu gekauft und NettoDesk druckt sie mit der neuen Adresse.\n\nDas alte Etikett bitte wegwerfen: Eine Marke darf nur einmal verwendet werden.")) return;
+                    await api(`/purchases/${id}/keep`, { method: "POST" });
+                    showBanner("Marke aufgehoben. Sie wird bei der nächsten passenden Bestellung verwendet.", false);
+                }
+                if (im === "unkeep") {
+                    await api(`/purchases/${id}/unkeep`, { method: "POST" });
+                    showBanner("Die Marke gehört wieder zur ursprünglichen Bestellung.", false);
+                }
                 if (im === "fetch") {
                     const result = await api(`/purchases/${id}/fetch-label`, { method: "POST" });
                     showBanner(result.message, !result.has_label);
@@ -388,7 +405,9 @@ const Internetmarke = (() => {
                 q("image").classList.remove("hidden");
                 const reduced = data.applied_percent < values().zoom_percent
                     ? `Passt nicht größer auf das Papier: ${data.applied_percent} %. ` : "";
-                q("info").textContent = `${reduced}Die Testseite zeigt nur das Porto-Zeichen. Auf dem echten Etikett kommen die Adressen dazu; reicht der Platz nicht, wird automatisch verkleinert.`;
+                q("info").textContent = status.own_address
+                    ? `${reduced}Die Testseite zeigt das Porto-Zeichen mit einer Beispiel-Adresse, so wie NettoDesk sie daneben druckt.`
+                    : `${reduced}Die Testseite zeigt nur das Porto-Zeichen. Auf dem echten Etikett kommen die Adressen dazu; reicht der Platz nicht, wird automatisch verkleinert.`;
             } catch (e) {
                 if (mine === latest) q("info").textContent = e.message;
             }
@@ -574,15 +593,22 @@ const Internetmarke = (() => {
 
     // ---- per product: which stamp for how many pieces ----
 
-    async function openTiers(productId, title) {
-        let info, saved;
+    // The editor itself, used in the product form and in the envelope dialog of the product list.
+    // inForm: the piece weight comes from the form's own "Gewicht (kg)" field, so it is not asked twice.
+    // Returns { save(pieceWeightG) } or null when the Portokasse is not connected yet.
+    async function mountTiers(box, productId, { inForm = false } = {}) {
+        box.innerHTML = '<p class="text-sm text-slate-500">Porto wird geladen…</p>';
+        let info, saved = { tiers: [] }, weight = {};
         try {
             info = await api("/status");
-            saved = await api(`/products/${productId}/tiers`);
-        } catch (e) { alert(e.message); return; }
+            if (productId) {
+                saved = await api(`/products/${productId}/tiers`);
+                weight = await api(`/products/${productId}/postage-weight`);
+            }
+        } catch (e) { box.innerHTML = `<p class="text-sm text-red-700">${esc(e.message)}</p>`; return null; }
         if (!info.configured || !info.connected) {
-            alert("Bitte zuerst in den Einstellungen die Portokasse verbinden.");
-            return;
+            box.innerHTML = '<p class="text-sm text-slate-500">Porto nach Stückzahl: zuerst in den Einstellungen die Portokasse verbinden.</p>';
+            return null;
         }
         const home = info.products.filter((p) => !p.international);
         const abroad = info.products.filter((p) => p.international);
@@ -591,52 +617,107 @@ const Internetmarke = (() => {
         const options = (list, chosen, empty) => (empty ? `<option value="">${empty}</option>` : "")
             + `<optgroup label="Ohne Sendungsnummer">${list.filter((p) => !p.tracking).map((p) => option(p, chosen)).join("")}</optgroup>`
             + `<optgroup label="Mit Sendungsnummer (Einschreiben) - die Nummer geht an eBay">${list.filter((p) => p.tracking).map((p) => option(p, chosen)).join("")}</optgroup>`;
+        const field = "w-full p-1 border border-slate-300 rounded text-sm";
         const row = (tier) => `
-            <div data-tier class="grid gap-2 p-2 border border-slate-300 rounded" style="grid-template-columns: 6rem 1fr 1fr 2rem">
-                <label class="text-xs text-slate-600">ab Stück<input type="number" min="1" data-qty value="${tier.min_quantity}" class="w-full p-1 border border-slate-300 rounded text-sm"></label>
-                <label class="text-xs text-slate-600">Porto Deutschland<select data-home class="w-full p-1 border border-slate-300 rounded text-sm">${options(home, tier.product_code)}</select></label>
-                <label class="text-xs text-slate-600">Porto Ausland<select data-abroad class="w-full p-1 border border-slate-300 rounded text-sm">${options(abroad, tier.intl_product_code, "kein Ausland")}</select></label>
-                <button type="button" data-remove class="text-red-700 self-end pb-1" title="Stufe löschen">✕</button>
+            <div data-tier class="grid gap-2 p-2 border border-slate-300 rounded items-end" style="grid-template-columns: 6rem 7rem 1fr 1fr 2rem">
+                <label class="text-xs text-slate-600">ab Stück<input type="number" min="1" step="1" data-qty value="${tier.min_quantity}" class="${field}"></label>
+                <span class="text-xs text-slate-600">gilt für<b data-span class="block text-sm text-slate-900 py-1"></b></span>
+                <label class="text-xs text-slate-600">Porto Deutschland<select data-home class="${field}">${options(home, tier.product_code, tier.product_code ? "" : "– Porto wählen –")}</select></label>
+                <label class="text-xs text-slate-600">Porto Ausland<select data-abroad class="${field}">${options(abroad, tier.intl_product_code, "kein Ausland")}</select></label>
+                <button type="button" data-remove class="text-red-700 pb-1" title="Stufe löschen">✕</button>
             </div>`;
+        box.innerHTML = `
+            <div class="space-y-3 text-sm">
+                <div class="p-3 border border-slate-300 rounded space-y-2">
+                    <p class="font-semibold">Automatisch nach Gewicht</p>
+                    <p class="text-slate-500">${inForm ? "Gewicht (kg) oben" : "Gewicht je Stück"} plus Verpackung ergibt das Gesamtgewicht der Bestellung. NettoDesk wählt dann das günstigste Porto, das passt. Das gilt, solange unten keine eigenen Stufen eingetragen sind.</p>
+                    <div class="grid gap-2" style="grid-template-columns: 1fr 1fr">
+                        ${inForm ? "" : `<label class="text-xs text-slate-600">Gewicht je Stück (g)<input type="number" min="1" data-piece-g value="${weight.piece_weight_g ?? ""}" class="${field}"></label>`}
+                        <label class="text-xs text-slate-600">Verpackung je Sendung (g)<input type="number" min="0" data-pack-g value="${weight.packaging_g ?? ""}" class="${field}"></label>
+                    </div>
+                    <label class="flex gap-2 text-xs text-slate-700"><input type="checkbox" data-tracked ${weight.tracked ? "checked" : ""}> Mit Sendungsnummer (Einschreiben Einwurf). Die echte Nummer geht immer an eBay.</label>
+                </div>
+                <p class="font-semibold">Oder eigene Stufen nach Stückzahl</p>
+                <p class="text-slate-500">Eigene Stufen haben Vorrang vor dem Gewicht. Kommt eine Bestellung, zählt NettoDesk die Stück und nimmt die passende Stufe; Porto und Preis stehen dann in der Bestellung. Über der letzten Stufe gilt die letzte Stufe. Enthält eine Bestellung mehrere Produkte, gilt für alle Stück zusammen das größte nötige Porto. Der Preis kommt immer aus der aktuellen Preisliste der Post.</p>
+                <div data-rows class="space-y-2"></div>
+                <button type="button" data-add class="${secondary}">+ Stufe hinzufügen</button>
+                <p data-error class="text-red-700 font-semibold" aria-live="polite"></p>
+            </div>`;
+        const rows = box.querySelector("[data-rows]");
+        // "gilt für": each tier runs up to the piece before the next one, the last one has no end.
+        const relabel = () => {
+            const all = [...rows.querySelectorAll("[data-tier]")];
+            all.forEach((r, i) => {
+                const qty = r.querySelector("[data-qty]");
+                if (i === 0) { qty.value = 1; qty.readOnly = true; qty.title = "Die erste Stufe beginnt immer bei 1 Stück."; }
+                else { qty.readOnly = false; qty.title = ""; }
+                const from = Number(qty.value), next = all[i + 1] ? Number(all[i + 1].querySelector("[data-qty]").value) : null;
+                r.querySelector("[data-span]").textContent = next == null ? `ab ${from} Stück`
+                    : next - 1 > from ? `${from}–${next - 1} Stück` : next - 1 === from ? `${from} Stück` : "Reihenfolge prüfen";
+            });
+        };
+        const add = (tier) => { rows.insertAdjacentHTML("beforeend", row(tier)); relabel(); };
+        saved.tiers.forEach(add);
+        // No tiers yet: show the first row at once, with nothing chosen, so the stamp list is visible
+        // without hunting for "+ Stufe hinzufügen". Left empty, it saves nothing and the weight rule applies.
+        if (!saved.tiers.length) add({ min_quantity: 1, product_code: null, intl_product_code: null });
+        box.querySelector("[data-add]").addEventListener("click", () => {
+            const last = rows.querySelector("[data-tier]:last-child");
+            add({ min_quantity: last ? Number(last.querySelector("[data-qty]").value || 0) + 1 : 1,
+                  product_code: Number(last?.querySelector("[data-home]").value) || home[0]?.code,
+                  intl_product_code: Number(last?.querySelector("[data-abroad]").value) || null });
+        });
+        rows.addEventListener("click", (event) => {
+            if (event.target.closest("[data-remove]")) { event.target.closest("[data-tier]").remove(); relabel(); }
+        });
+        rows.addEventListener("input", relabel);
+        const error = box.querySelector("[data-error]");
+        return {
+            // pieceWeightG: from the product form; undefined in the dialog, which has its own field.
+            async save(id = productId, pieceWeightG) {
+                error.textContent = "";
+                const all = [...rows.querySelectorAll("[data-tier]")];
+                const empty = all.filter((r) => !r.querySelector("[data-home]").value);
+                if (empty.length && all.length > 1) { error.textContent = "Porto: bitte für jede Stufe ein Porto Deutschland wählen."; return false; }
+                const tiers = all.filter((r) => r.querySelector("[data-home]").value).map((r) => ({
+                    min_quantity: Number(r.querySelector("[data-qty]").value),
+                    product_code: Number(r.querySelector("[data-home]").value),
+                    intl_product_code: Number(r.querySelector("[data-abroad]").value) || null }))
+                    .sort((x, y) => x.min_quantity - y.min_quantity);
+                const pack = box.querySelector("[data-pack-g]").value;
+                const piece = inForm ? pieceWeightG : Number(box.querySelector("[data-piece-g]").value) || null;
+                try {
+                    await api(`/products/${id}/postage-weight`, { method: "PUT", body: JSON.stringify({
+                        piece_weight_g: piece || null, packaging_g: pack === "" ? null : Number(pack),
+                        tracked: box.querySelector("[data-tracked]").checked }) });
+                    await api(`/products/${id}/tiers`, { method: "PUT", body: JSON.stringify({ tiers }) });
+                    return true;
+                } catch (e) { error.textContent = `Porto: ${e.message}`; return false; }
+            },
+        };
+    }
+
+    async function openTiers(productId, title) {
         const dialog = document.createElement("dialog");
         dialog.className = "rounded-xl p-0 w-full max-w-3xl shadow-xl";
         dialog.innerHTML = `
             <div class="p-5 space-y-3 text-sm">
-                <h3 class="text-lg font-bold">Porto nach Stückzahl</h3>
+                <h3 class="text-lg font-bold">Porto für dieses Produkt</h3>
                 <p class="text-slate-600">${esc(title)}</p>
-                <p class="text-slate-500">Wird dieses Produkt allein bestellt, wählt NettoDesk anhand der Stückzahl die passende Stufe (die höchste „ab Stück“, die nicht über der Bestellmenge liegt). Der Preis kommt immer aus der aktuellen Preisliste.</p>
-                <div data-rows class="space-y-2"></div>
-                <button type="button" data-add class="${secondary}">+ Stufe hinzufügen</button>
-                <p data-error class="text-red-700 font-semibold" aria-live="polite"></p>
+                <div data-editor></div>
                 <div class="flex justify-end gap-2">
                     <button type="button" data-cancel class="${secondary}">Abbrechen</button>
                     <button type="button" data-save class="${primary}">Speichern</button>
                 </div>
             </div>`;
         document.body.appendChild(dialog);
-        const rows = dialog.querySelector("[data-rows]");
-        const add = (tier) => rows.insertAdjacentHTML("beforeend", row(tier));
-        (saved.tiers.length ? saved.tiers : [{ min_quantity: 1, product_code: home[0]?.code }]).forEach(add);
-        dialog.querySelector("[data-add]").addEventListener("click", () => {
-            const last = rows.querySelector("[data-tier]:last-child");
-            add({ min_quantity: Number(last?.querySelector("[data-qty]").value || 0) + 1,
-                  product_code: Number(last?.querySelector("[data-home]").value) || home[0]?.code,
-                  intl_product_code: Number(last?.querySelector("[data-abroad]").value) || null });
-        });
-        rows.addEventListener("click", (event) => { if (event.target.closest("[data-remove]")) event.target.closest("[data-tier]").remove(); });
         dialog.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
         dialog.addEventListener("close", () => dialog.remove());
-        dialog.querySelector("[data-save]").addEventListener("click", async () => {
-            const tiers = [...rows.querySelectorAll("[data-tier]")].map((r) => ({
-                min_quantity: Number(r.querySelector("[data-qty]").value),
-                product_code: Number(r.querySelector("[data-home]").value),
-                intl_product_code: Number(r.querySelector("[data-abroad]").value) || null }));
-            try {
-                await api(`/products/${productId}/tiers`, { method: "PUT", body: JSON.stringify({ tiers }) });
-                dialog.close();
-            } catch (e) { dialog.querySelector("[data-error]").textContent = e.message; }
-        });
         dialog.showModal();
+        const editor = await mountTiers(dialog.querySelector("[data-editor]"), productId);
+        const saveButton = dialog.querySelector("[data-save]");
+        if (!editor) { saveButton.disabled = true; return; }
+        saveButton.addEventListener("click", async () => { if (await editor.save()) dialog.close(); });
     }
 
     function mountPrintMode(box) {
@@ -646,11 +727,39 @@ const Internetmarke = (() => {
             <label class="flex gap-2"><input type="radio" name="im-mode" value="manual" ${manual ? "checked" : ""}>
                 <span><b>Mit einem Klick:</b> in der Bestellliste auf „Marke kaufen &amp; drucken“ klicken. Gekauft, adressiert und gedruckt wird in einem Schritt.</span></label>
             <label class="flex gap-2"><input type="radio" name="im-mode" value="auto" ${manual ? "" : "checked"}>
-                <span><b>Automatisch:</b> sobald eine neue Bestellung eintrifft, wird die Marke gekauft und gedruckt. Bestellungen mit mehreren verschiedenen Produkten oder ohne eingerichtetes Porto bleiben für deine Wahl stehen.</span></label>
+                <span><b>Automatisch:</b> sobald eine neue Bestellung eintrifft, wird die Marke gekauft und gedruckt. Bestellungen ohne eingerichtetes Porto, nur mit dem Standard-Porto oder mit mehreren verschiedenen Produkten (Porto ist dort vorausgewählt) bleiben für deinen Klick stehen.</span></label>
+            <label class="flex gap-2"><input type="checkbox" data-own-address ${status.own_address ? "checked" : ""}>
+                <span><b>Adresse selbst drucken (Marke ohne Adresse kaufen):</b> NettoDesk kauft die Marke ohne Adresse und druckt Absender und Empfänger daneben. Wird eine Bestellung storniert oder erstattet und der Brief nicht verschickt, kannst du die Marke aufheben – sie wird dann für die nächste Bestellung mit dem gleichen Porto verwendet, statt eine neue zu kaufen. Gilt für Briefe innerhalb Deutschlands ohne Einschreiben; Einschreiben, Ausland und Adressen mit Sonderzeichen druckt weiter die Deutsche Post.</span></label>
+            <div data-kept class="hidden p-3 border border-slate-300 rounded space-y-1"></div>
             <label class="flex gap-2"><input type="checkbox" data-send-number ${status.send_stamp_number === false ? "" : "checked"}>
                 <span><b>Markennummer an eBay senden:</b> Nach dem Druck wird die Bestellung bei eBay als versendet gemeldet. Mit Haken zeigt eBay die Nummer der Marke als Sendungsnummer (Deutsche Post), ohne Haken wird nur „versendet“ gemeldet.</span></label>
+            <div class="p-3 border border-slate-300 rounded space-y-2">
+                <p class="font-semibold">Standard-Porto</p>
+                <p class="text-slate-500">Wird vorausgewählt, wenn beim Produkt weder eigene Stufen noch ein Gewicht eingetragen sind. Du kannst es bei jeder Bestellung ändern. Im Modus „Automatisch“ wird damit allein nichts gekauft.</p>
+                <label class="block text-xs text-slate-600">Deutschland<select data-default-home class="w-full p-1 border border-slate-300 rounded text-sm"><option value="">kein Standard</option>${choiceOptions(status.products.filter((p) => !p.international), status.default_product_code)}</select></label>
+                <label class="block text-xs text-slate-600">Ausland<select data-default-abroad class="w-full p-1 border border-slate-300 rounded text-sm"><option value="">kein Standard</option>${choiceOptions(status.products.filter((p) => p.international), status.default_intl_product_code)}</select></label>
+            </div>
             <p class="text-slate-500">Das Porto je Produkt stellst du unter Produkte beim Brief-Symbol ein. Bezahlt wird aus deiner Portokasse.</p>
             <p data-mode-result aria-live="polite" class="font-semibold"></p>`;
+        const home = box.querySelector("[data-default-home]"), abroad = box.querySelector("[data-default-abroad]");
+        [home, abroad].forEach((select) => select.addEventListener("change", async () => {
+            const out = box.querySelector("[data-mode-result]");
+            try {
+                const saved = await api("/default-postage", { method: "PUT", body: JSON.stringify({
+                    product_code: Number(home.value) || null, intl_product_code: Number(abroad.value) || null }) });
+                Object.assign(status, saved);
+                out.textContent = "Standard-Porto gespeichert.";
+            } catch (e) { out.textContent = e.message; }
+        }));
+        box.querySelector("[data-own-address]").addEventListener("change", async (event) => {
+            const out = box.querySelector("[data-mode-result]");
+            try {
+                await api("/own-address", { method: "PUT", body: JSON.stringify({ own_address: event.target.checked }) });
+                status.own_address = event.target.checked;
+                out.textContent = event.target.checked ? "Gespeichert: Neue Marken werden ohne Adresse gekauft." : "Gespeichert: Die Deutsche Post druckt die Adresse wieder in die Marke.";
+            } catch (e) { out.textContent = e.message; event.target.checked = !event.target.checked; }
+        });
+        showKept(box.querySelector("[data-kept]"));
         box.querySelector("[data-send-number]").addEventListener("change", async (event) => {
             const out = box.querySelector("[data-mode-result]");
             try {
@@ -669,8 +778,27 @@ const Internetmarke = (() => {
         }));
     }
 
+    // Stamps kept from cancelled orders, waiting for the next order with the same postage.
+    async function showKept(panel) {
+        let list = [];
+        try { list = (await api("/purchases")).filter((p) => p.spare); } catch (e) { return; }
+        if (!list.length) { panel.classList.add("hidden"); return; }
+        const name = (code) => (status.products.find((p) => p.code === code) || {}).name || `Porto ${code}`;
+        const day = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString("de-DE");
+        panel.innerHTML = `<p class="font-semibold">Aufgehobene Marken (${list.length})</p>
+            <p class="text-slate-500 text-xs">Werden automatisch für die nächste Bestellung mit genau diesem Porto und Preis verwendet.</p>
+            ${list.map((p) => `<div class="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span>${esc(name(p.product_code))} – ${price(p.price_cents)} · gültig bis ${esc(day(p.valid_until))}</span>
+                <button type="button" data-unkeep="${esc(p.id)}" class="underline text-slate-600 text-xs">Doch verwendet (rückgängig)</button></div>`).join("")}`;
+        panel.classList.remove("hidden");
+        panel.querySelectorAll("[data-unkeep]").forEach((button) => button.addEventListener("click", async () => {
+            try { await api(`/purchases/${button.dataset.unkeep}/unkeep`, { method: "POST" }); showKept(panel); }
+            catch (e) { showBanner(e.message, true); }
+        }));
+    }
+
     // True once the Portokasse is connected: then the stamp button does everything and the old label buttons are hidden.
     const isActive = () => !!(status && status.configured && status.connected);
 
-    return { loadOrdersData, button, watchOrders, mountSettings, openTiers, isActive };
+    return { loadOrdersData, button, watchOrders, mountSettings, openTiers, mountTiers, isActive };
 })();

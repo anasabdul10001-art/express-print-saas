@@ -1,12 +1,16 @@
 """
 Letter products that can be bought: product code, price and size limits.
 
-The table (internetmarke_ppl600.json) was generated from Deutsche Post's partner
-price list 6.00 ("PPL60_EPORTO_komplett_20260513", developer.dhl.com,
-INTERNETMARKE downloads): all 51 products, valid until 31.12.2026. Checkout must
-send the exact current price, so after that day nothing is offered until the next
-list is entered - an old price is never sent. Kompaktbrief is listed first and
-Großbrief second; the first domestic one is preselected when buying.
+The tables come from Deutsche Post's partner price lists (developer.dhl.com, INTERNETMARKE downloads,
+"Produkt-/Preisliste für Partner"), converted with scripts/internetmarke_price_list.py:
+
+- internetmarke_ppl600.json: list 6.00 ("PPL60_EPORTO_komplett_20260513"), 51 products, until 31.12.2026.
+- internetmarke_ppl610.json: list 6.10 ("20261116_PARTNER_PPL61"), 43 products, from 1.1.2027. It has
+  no end date: it stays valid until a newer list is added here.
+
+Checkout must send the exact current price, so only the list valid today (Berlin time) is offered: the
+switch to a new list happens by itself at midnight, and a price from an older list is never sent.
+Kompaktbrief is listed first and Großbrief second; the first domestic one is preselected when buying.
 """
 
 import json
@@ -36,10 +40,18 @@ class Product:
     note: str = ""
 
 
+# Oldest first. A new list gets its own file (with --from its first day) and the one before it an end
+# date (--to the day before), so that two lists never overlap.
+PRICE_LISTS = ("internetmarke_ppl600.json", "internetmarke_ppl610.json")
+
+
 def _load() -> tuple[Product, ...]:
-    rows = json.loads(Path(__file__).with_name("internetmarke_ppl600.json").read_text(encoding="utf-8"))
-    return tuple(Product(**{**row, "valid_from": date.fromisoformat(row["valid_from"]),
-                            "valid_to": date.fromisoformat(row["valid_to"])}) for row in rows)
+    products = []
+    for name in PRICE_LISTS:
+        rows = json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
+        products += [Product(**{**row, "valid_from": date.fromisoformat(row["valid_from"]),
+                                "valid_to": date.fromisoformat(row["valid_to"])}) for row in rows]
+    return tuple(products)
 
 
 PRODUCTS: tuple[Product, ...] = _load()

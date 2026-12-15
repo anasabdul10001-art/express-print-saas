@@ -11,8 +11,9 @@ from app.core.deps import get_current_user, get_db
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.services import eks_pdf_service, eks_profile_service, eks_service
+from app.services import plan_features
 
-router = APIRouter(prefix="/accounting/eks", tags=["accounting"])
+router = APIRouter(prefix="/accounting/eks", tags=["accounting"], dependencies=[Depends(plan_features.require_accounting)])
 
 UNREADABLE = ("Die gespeicherten Angaben können nicht gelesen werden. Bitte löschen und neu eingeben, "
               "oder das Formular ohne diese Angaben herunterladen.")

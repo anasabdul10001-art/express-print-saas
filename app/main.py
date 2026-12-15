@@ -13,7 +13,7 @@ from app.core.sentry import init_sentry
 from app.database import Base, SessionLocal, engine
 from app.services import site_page_fixes
 from app import models  # noqa: F401 - import registers all models with Base, needed for create_all() below
-from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_create_listing, ebay_offers, eks, euer, expenses, internetmarke, market_research, orders, plans, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
+from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_auto_ack, ebay_create_listing, ebay_feedback, ebay_offers, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
 
 # Before the app is created: a no-op until settings.sentry_dsn is set (see
 # app/core/sentry.py) - safe to always call.
@@ -35,11 +35,21 @@ with engine.begin() as connection:
     connection.execute(text("CREATE INDEX IF NOT EXISTS ix_ebay_accounts_tenant_id ON ebay_accounts (tenant_id)"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_account_id UUID REFERENCES ebay_accounts(id) ON DELETE SET NULL"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_fees DECIMAL(10,2)"))
+    for column in ("postage_code INTEGER", "postage_price_cents INTEGER", "postage_reason VARCHAR(255)"):
+        connection.execute(text(f"ALTER TABLE orders ADD COLUMN IF NOT EXISTS {column}"))
+    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_report_error VARCHAR(500)"))
+    # Only when the column is new: everything shipped before the "Verpackt" button existed left long ago.
+    if not connection.execute(text("SELECT 1 FROM information_schema.columns "
+                                   "WHERE table_name = 'orders' AND column_name = 'packed_at'")).first():
+        connection.execute(text("ALTER TABLE orders ADD COLUMN packed_at TIMESTAMPTZ"))
+        connection.execute(text("UPDATE orders SET packed_at = now() WHERE status = 'shipped'"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS amazon_account_id UUID REFERENCES amazon_accounts(id) ON DELETE SET NULL"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS shopify_account_id UUID REFERENCES shopify_accounts(id) ON DELETE SET NULL"))
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS supplier_shipping_cost DECIMAL(10,2)"))
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS packaging_cost DECIMAL(10,2)"))
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS ebay_fee_percent DECIMAL(5,2)"))
+    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS postage_packaging_g INTEGER"))
+    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS postage_tracked BOOLEAN NOT NULL DEFAULT false"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ordered_at TIMESTAMPTZ"))
     connection.execute(text("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000)"))
     connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_label_cost DECIMAL(10,2)"))
@@ -76,6 +86,7 @@ with engine.begin() as connection:
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS current_period_end TIMESTAMPTZ"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS vat_mode VARCHAR(20) NOT NULL DEFAULT 'kleinunternehmer'"))
+    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS porto_report_mode VARCHAR(20) NOT NULL DEFAULT 'gewerbe'"))
     connection.execute(text("ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS logo_height INTEGER"))
     connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT"))
     connection.execute(text("ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS company_legal_name VARCHAR(255)"))
@@ -90,6 +101,8 @@ with engine.begin() as connection:
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS unlisted BOOLEAN NOT NULL DEFAULT false"))
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS acquired_on DATE"))
     connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS merged_into UUID"))
+    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS ebay_item_id VARCHAR(32)"))
+    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS ebay_ended_at TIMESTAMPTZ"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS default_package_weight_kg DECIMAL(6,3) NOT NULL DEFAULT 1.0"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS default_package_length_cm INTEGER NOT NULL DEFAULT 20"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS default_package_width_cm INTEGER NOT NULL DEFAULT 15"))
@@ -124,6 +137,14 @@ with engine.begin() as connection:
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS billing_country VARCHAR(2)"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS billing_vat_id VARCHAR(30)"))
     connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS welcome_email_sent_at TIMESTAMPTZ"))
+    for column in ("auto_feedback_enabled BOOLEAN NOT NULL DEFAULT false", "auto_feedback_text VARCHAR(80)",
+                   "auto_ack_enabled BOOLEAN NOT NULL DEFAULT false", "auto_ack_text VARCHAR(1000)",
+                   "auto_ack_since TIMESTAMPTZ",
+                   "alert_email_enabled BOOLEAN NOT NULL DEFAULT true", "alert_email_sent_on DATE"):
+        connection.execute(text(f"ALTER TABLE tenants ADD COLUMN IF NOT EXISTS {column}"))
+    for column in ("seller_watch_limit INTEGER", "item_watch_limit INTEGER", "tracked_search_limit INTEGER",
+                   "accounting_enabled BOOLEAN NOT NULL DEFAULT true"):
+        connection.execute(text(f"ALTER TABLE plans ADD COLUMN IF NOT EXISTS {column}"))
     connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_street VARCHAR(255)"))
     connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_zip_city VARCHAR(255)"))
     connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_country VARCHAR(2)"))
@@ -139,8 +160,15 @@ with engine.begin() as connection:
     for column in ("print_width_mm INTEGER", "print_height_mm INTEGER", "print_zoom_percent INTEGER",
                    "print_turn BOOLEAN NOT NULL DEFAULT false",
                    "print_mode VARCHAR(10) NOT NULL DEFAULT 'manual'",
-                   "send_stamp_number BOOLEAN NOT NULL DEFAULT true"):
+                   "send_stamp_number BOOLEAN NOT NULL DEFAULT true",
+                   "default_product_code INTEGER", "default_intl_product_code INTEGER",
+                   "own_address BOOLEAN NOT NULL DEFAULT false"):
         connection.execute(text(f"ALTER TABLE internetmarke_accounts ADD COLUMN IF NOT EXISTS {column}"))
+    connection.execute(text("ALTER TABLE internetmarke_purchases ADD COLUMN IF NOT EXISTS awaiting_print_since TIMESTAMPTZ"))
+    connection.execute(text("ALTER TABLE print_agents ADD COLUMN IF NOT EXISTS agent_version VARCHAR(20)"))
+    for column in ("layout VARCHAR(15)", "spare_since TIMESTAMPTZ",
+                   "previous_order_id UUID REFERENCES orders(id) ON DELETE SET NULL", "reassigned_at TIMESTAMPTZ"):
+        connection.execute(text(f"ALTER TABLE internetmarke_purchases ADD COLUMN IF NOT EXISTS {column}"))
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_stripe_invoice_id ON invoices (stripe_invoice_id)"))
     connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_cancels_id ON invoices (cancels_id)"))
     # Older databases delete invoices together with their account; they have to be kept.
@@ -148,6 +176,8 @@ with engine.begin() as connection:
         connection.execute(text("ALTER TABLE invoices DROP CONSTRAINT invoices_tenant_id_fkey, "
                                 "ADD CONSTRAINT invoices_tenant_id_fkey FOREIGN KEY (tenant_id) "
                                 "REFERENCES tenants(id) ON DELETE RESTRICT"))
+    # The packing slip (print_mode INTEGRATED) was removed: nobody gets one printed any more.
+    connection.execute(text("UPDATE tenants SET print_mode = 'DASHBOARD_MANUAL' WHERE print_mode = 'INTEGRATED'"))
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
@@ -195,16 +225,21 @@ app.include_router(print_agents.router)
 app.include_router(print_jobs.router)
 app.include_router(ebay.router)
 app.include_router(ebay_offers.router)
+app.include_router(ebay_feedback.router)
+app.include_router(ebay_auto_ack.router)
 app.include_router(ebay_create_listing.router)
 app.include_router(shopify.router)
 app.include_router(amazon.router)
 app.include_router(uploads.router)
 app.include_router(expenses.router)
+app.include_router(seller_watch.router)
+app.include_router(item_watch.router)
 app.include_router(market_research.router)
 app.include_router(admin.router)
 app.include_router(plans.router)
 app.include_router(dhl.router)
 app.include_router(internetmarke.router)
+app.include_router(porto_journal.router)
 app.include_router(affiliate_portal.router)
 app.include_router(billing.router)
 
@@ -220,9 +255,24 @@ def health_check():
 # Serves the frontend (index.html, login.html, app/dashboard.html, app/ebay.html)
 # from the same service, at the same domain, so the API and the UI share one
 # Render deployment. Mounted last so it never shadows the API routes above.
-app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")
+class _RevalidatingStaticFiles(StaticFiles):
+    """Makes browsers re-check pages and scripts on every visit (a cheap 304 when unchanged).
 
-from app.services import auto_sync, retention_service  # noqa: E402
+    Without it a browser may keep an old translations.js after a release while it loads the
+    new HTML, and new texts then show as their raw keys.
+    """
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.setdefault("Cache-Control", "no-cache")
+        return response
+
+
+app.mount("/", _RevalidatingStaticFiles(directory="frontend", html=True), name="frontend")
+
+from app.services import auto_sync, background_jobs, retention_service, seller_watch_service  # noqa: E402
 
 auto_sync.start()
+background_jobs.start()
 retention_service.start()
+seller_watch_service.start()

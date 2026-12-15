@@ -38,6 +38,10 @@ class InternetmarkeChoice(BaseModel):
     price_cents: int = Field(..., gt=0)  # the price shown; a changed price list is refused
 
 
+class InternetmarkeOwnAddress(BaseModel):
+    own_address: bool
+
+
 class InternetmarkeSendStampNumber(BaseModel):
     send: bool
 
@@ -50,6 +54,17 @@ class PostageTier(BaseModel):
     min_quantity: int = Field(..., ge=1, le=10000)
     product_code: int
     intl_product_code: int | None = None
+
+
+class DefaultPostage(BaseModel):
+    product_code: int | None = None
+    intl_product_code: int | None = None
+
+
+class PostageWeight(BaseModel):
+    piece_weight_g: int | None = Field(None, ge=1, le=100000)
+    packaging_g: int | None = Field(None, ge=0, le=100000)
+    tracked: bool = False
 
 
 class PostageTiers(BaseModel):

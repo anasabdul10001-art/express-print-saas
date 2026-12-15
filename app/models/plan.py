@@ -3,8 +3,9 @@ Subscription plans, managed by the Super Admin. `stripe_price_id_monthly`
 links a plan to a real Stripe Price for Checkout (see app/routers/billing.py) -
 a plan with it unset simply can't be checked out via Stripe (the manual
 "confirm payment" admin action still works regardless, for payment methods
-Stripe doesn't handle). Plan limits (order_limit/printer_limit/user_limit)
-are still not enforced anywhere.
+Stripe doesn't handle). order_limit is enforced when an order is printed
+(app/services/plan_limit.py); the watch/search limits and accounting_enabled in
+app/services/plan_features.py; printer_limit/user_limit are still not enforced.
 """
 
 import uuid
@@ -26,10 +27,17 @@ class Plan(Base):
     price_monthly = Column(DECIMAL(10, 2))
     currency = Column(String(3), nullable=False, default="EUR")
 
-    # Null = unlimited. Not enforced anywhere yet - see module docstring.
+    # Null = unlimited. order_limit is enforced (plan_limit.py), the other two are not - see module docstring.
     order_limit = Column(Integer, nullable=True)
     printer_limit = Column(Integer, nullable=True)
     user_limit = Column(Integer, nullable=True)
+
+    # Other services of the plan (plan_features.py). Null watch limit = the general maximum from the
+    # settings (seller_watch_max_per_tenant / item_watch_max_per_tenant); null search limit = unlimited.
+    seller_watch_limit = Column(Integer, nullable=True)
+    item_watch_limit = Column(Integer, nullable=True)
+    tracked_search_limit = Column(Integer, nullable=True)
+    accounting_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
 
     # Null or 0 = no trial. Not enforced anywhere yet - see module docstring.
     trial_days = Column(Integer, nullable=True)

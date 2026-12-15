@@ -11,8 +11,9 @@ from app.models.expense import Expense, ExpenseReceipt
 from app.models.user import User
 from app.schemas.expense import ExpenseCreate, ExpenseOut, ExpenseSummaryOut, ExpenseUpdate, ReceiptOut
 from app.services import document_files
+from app.services import plan_features
 
-router = APIRouter(prefix="/expenses", tags=["expenses"])
+router = APIRouter(prefix="/expenses", tags=["expenses"], dependencies=[Depends(plan_features.require_accounting)])
 
 MAX_RECEIPTS = 5
 

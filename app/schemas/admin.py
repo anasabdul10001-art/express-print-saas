@@ -14,6 +14,10 @@ class PlanCreate(BaseModel):
     printer_limit: int | None = None
     user_limit: int | None = None
     trial_days: int | None = None
+    seller_watch_limit: int | None = Field(None, ge=0)
+    item_watch_limit: int | None = Field(None, ge=0)
+    tracked_search_limit: int | None = Field(None, ge=0)
+    accounting_enabled: bool = True
     features: list[str] = Field(default_factory=list)
     is_active: bool = True
     is_recommended: bool = False
@@ -30,6 +34,10 @@ class PlanUpdate(BaseModel):
     printer_limit: int | None = None
     user_limit: int | None = None
     trial_days: int | None = None
+    seller_watch_limit: int | None = Field(None, ge=0)
+    item_watch_limit: int | None = Field(None, ge=0)
+    tracked_search_limit: int | None = Field(None, ge=0)
+    accounting_enabled: bool | None = None
     features: list[str] | None = None
     is_active: bool | None = None
     is_recommended: bool | None = None
@@ -47,6 +55,10 @@ class PlanOut(BaseModel):
     printer_limit: int | None
     user_limit: int | None
     trial_days: int | None
+    seller_watch_limit: int | None = None
+    item_watch_limit: int | None = None
+    tracked_search_limit: int | None = None
+    accounting_enabled: bool = True
     features: list[str]
     is_active: bool
     is_recommended: bool

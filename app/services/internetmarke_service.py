@@ -106,14 +106,19 @@ def page_formats(session: Session) -> list[dict]:
             for f in body.get("pageFormats") or [] if f.get("isAddressPossible")]
 
 
-def preview(session: Session, product_code: int, page_format_id: int) -> bytes:
+# ADDRESS_ZONE: Deutsche Post prints the address into the stamp. FRANKING_ZONE: the stamp alone, with no
+# address in it (the address is optional in the API then), so NettoDesk prints the address next to it.
+ADDRESS_ZONE, FRANKING_ZONE = "ADDRESS_ZONE", "FRANKING_ZONE"
+
+
+def preview(session: Session, product_code: int, page_format_id: int, layout: str = ADDRESS_ZONE) -> bytes:
     """
     Deutsche Post's sample of a stamp in the given page format. Nothing is bought:
     the request is a "validate" one, with no cart and no checkout.
     """
     body = _call("POST", "/app/shoppingcart/pdf", params={"validate": "true"}, headers=_bearer(session.token), json={
         "type": "AppShoppingCartPreviewPDFRequest", "productCode": product_code,
-        "voucherLayout": "ADDRESS_ZONE", "pageFormatId": page_format_id, "dpi": "DPI300"})
+        "voucherLayout": layout, "pageFormatId": page_format_id, "dpi": "DPI300"})
     return download_label(body.get("link"))
 
 
@@ -125,8 +130,18 @@ def create_cart(session: Session) -> str:
 
 
 def checkout(session: Session, shop_order_id: str, product_code: int, price_cents: int,
-             page_format_id: int, sender: dict, receiver: dict) -> Checkout:
-    """Spends money. Only a clear rejection raises plain InternetmarkeError."""
+             page_format_id: int, sender: dict, receiver: dict | None, layout: str = ADDRESS_ZONE) -> Checkout:
+    """Spends money. Only a clear rejection raises plain InternetmarkeError.
+    With FRANKING_ZONE no address is sent: the stamp then fits any letter."""
+    position = {
+        "positionType": "AppShoppingCartPDFPosition",
+        "productCode": product_code,
+        "voucherLayout": layout,
+        # First field of the first page; counting from 1 is unverified.
+        "position": {"labelX": 1, "labelY": 1, "page": 1},
+    }
+    if layout == ADDRESS_ZONE:
+        position["address"] = {"sender": sender, "receiver": receiver}
     payload = {
         "type": "AppShoppingCartPDFRequest",
         "shopOrderId": shop_order_id,
@@ -135,14 +150,7 @@ def checkout(session: Session, shop_order_id: str, product_code: int, price_cent
         "createShippingList": "0",
         "dpi": "DPI300",
         "pageFormatId": page_format_id,
-        "positions": [{
-            "positionType": "AppShoppingCartPDFPosition",
-            "productCode": product_code,
-            "address": {"sender": sender, "receiver": receiver},
-            "voucherLayout": "ADDRESS_ZONE",
-            # First field of the first page; counting from 1 is unverified.
-            "position": {"labelX": 1, "labelY": 1, "page": 1},
-        }],
+        "positions": [position],
     }
     try:
         response = httpx.post(f"{BASE_URL}/app/shoppingcart/pdf", params={"directCheckout": "true"},
