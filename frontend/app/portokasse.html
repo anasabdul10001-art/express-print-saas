@@ -187,6 +187,7 @@ document.querySelectorAll(".mode").forEach(b => b.onclick = async () => {
     $("mode-saved").textContent = "";
     const r = await api("/portokasse/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
     $("mode-saved").textContent = r.ok ? "Als Standard gespeichert" : "Konnte nicht gespeichert werden";
+    showToast($("mode-saved").textContent, !r.ok);
 });
 
 $("upload").onclick = async () => {
@@ -201,17 +202,20 @@ $("upload").onclick = async () => {
         if (!r.ok) {
             box.className = "p-3 rounded bg-red-100 text-red-800";
             box.textContent = await detail(r, "Die Datei konnte nicht importiert werden.");
+            showToast(box.textContent, true);
             return;
         }
         const d = await r.json();
         box.className = `p-3 rounded ${d.error_count ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-900"}`;
         box.innerHTML = `${d.added} neue Buchung(en) gespeichert, ${d.duplicates} schon vorhanden.`
             + (d.error_count ? `<br>${d.error_count} Zeile(n) nicht lesbar:<br>${d.errors.map(esc).join("<br>")}` : "");
+        showToast(`${d.added} neue Buchung(en) gespeichert, ${d.duplicates} schon vorhanden.`
+            + (d.error_count ? ` ${d.error_count} Zeile(n) nicht lesbar.` : ""), d.error_count > 0);
         $("file").value = "";
         $("start").value = ""; $("end").value = "";
         await load();
     } catch (e) {
-        if (e.message !== "login") { box.className = "p-3 rounded bg-red-100 text-red-800"; box.textContent = "Die Datei konnte nicht importiert werden."; }
+        if (e.message !== "login") { box.className = "p-3 rounded bg-red-100 text-red-800"; box.textContent = "Die Datei konnte nicht importiert werden."; showToast(box.textContent, true); }
     } finally { $("upload").disabled = false; }
 };
 
@@ -239,6 +243,7 @@ $("clear").onclick = async () => {
     if (!confirm("Alle importierten Portokasse-Buchungen hier entfernen? Bei der Deutschen Post ändert sich nichts. Die CSV-Datei kann danach wieder hochgeladen werden.")) return;
     const r = await api("/portokasse/entries", { method: "DELETE" });
     if (!r.ok) { banner("Konnte nicht entfernt werden."); return; }
+    showToast("Buchungen entfernt.", false);
     lastMonths = null;
     load();
 };
@@ -252,5 +257,6 @@ $("clear").onclick = async () => {
     load();
 })();
 </script>
+    <script src="toast.js"></script>
 </body>
 </html>

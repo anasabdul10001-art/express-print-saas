@@ -89,7 +89,7 @@ async function api(path, options) {
     if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Eingabe bitte prüfen.");
     return data;
 }
-function fail(e) { $("error").textContent = e.message; $("error").classList.remove("hidden"); }
+function fail(e) { $("error").textContent = e.message; $("error").classList.remove("hidden"); showToast(e.message, true); }
 
 let latest = 0;
 let regularMode = false;
@@ -145,6 +145,7 @@ function showFeeAmount() {
 async function save(path, body) {
     try {
         await api(path, { method: "PUT", body: JSON.stringify(body) });
+        showToast("Gespeichert.", false);
         await load();
     } catch (e) { fail(e); }
 }
@@ -178,5 +179,6 @@ $("refunds").addEventListener("change", ev => {
     load();
 })();
 </script>
+    <script src="toast.js"></script>
 </body>
 </html>

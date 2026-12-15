@@ -102,6 +102,7 @@ let draftId = crypto.randomUUID();
 function show(text, kind) {
     const colour = { error: "bg-red-100 text-red-800", ok: "bg-emerald-100 text-emerald-800", warning: "bg-amber-50 text-amber-900" }[kind];
     $("result").insertAdjacentHTML("beforeend", `<div class="p-3 rounded ${colour}">${esc(text)}</div>`);
+    if (kind !== "warning") showToast(text, kind === "error");
 }
 async function call(path, options) {
     const r = await fetch(API_URL + path, { headers: H, ...options });
@@ -445,5 +446,6 @@ $("from_supplier").onclick = async () => {
     finally { button.disabled = false; button.textContent = "Übernehmen"; }
 };
 </script>
+    <script src="toast.js"></script>
 </body>
 </html>

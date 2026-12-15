@@ -10,7 +10,7 @@
     <script src="../password-toggle.js" defer></script>
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
-    <script src="internetmarke.js?v=13"></script>
+    <script src="internetmarke.js?v=14"></script>
     <script src="days-left.js"></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
@@ -394,7 +394,7 @@
         <section class="bg-white border border-slate-200 rounded-xl p-6 space-y-3 text-sm">
             <h3 class="text-lg font-bold">Portokasse (Deutsche Post)</h3>
             <label class="block">Ansicht des Buchungsjournals
-                <select id="porto-mode" class="ml-1 p-2 border border-slate-300 rounded">
+                <select id="porto-mode" class="ml-1 p-2 max-w-full border border-slate-300 rounded">
                     <option value="gewerbe">Gewerbe / Kleinunternehmer (Portokosten für die EÜR)</option>
                     <option value="privat">Privat (einfache Übersicht)</option>
                 </select>
@@ -899,6 +899,7 @@
                 saved = response.ok;
             } catch (e) { /* shown below */ }
             result.textContent = saved ? t("settings.labelPaperSaved") : t("settings.labelPaperFailed");
+            showToast(result.textContent, !saved);
             if (!saved) { loadLabelPaper(); return; }
             // An already created test label still has the old size.
             dhlTestPdf = null;
@@ -1098,6 +1099,7 @@
             const r = await fetch(`${API_URL}/portokasse/settings`, { method: "PUT", headers: authHeaders(true),
                 body: JSON.stringify({ mode: document.getElementById("porto-mode").value }) });
             message.textContent = r.ok ? "Gespeichert." : "Konnte nicht gespeichert werden.";
+            showToast(message.textContent, !r.ok);
         };
         document.getElementById("retention-save").onclick = async () => {
             const months = Number(document.getElementById("retention").value);
@@ -1132,6 +1134,7 @@
                     auto_ack_text: document.getElementById("auto-ack-text").value,
                 }) });
             message.textContent = r.ok ? "Gespeichert." : "Konnte nicht gespeichert werden.";
+            showToast(message.textContent, !r.ok);
         };
         document.getElementById("auto-feedback-preview").onclick = async () => {
             const list = document.getElementById("auto-feedback-list");
@@ -1177,5 +1180,6 @@
             URL.revokeObjectURL(a.href);
         };
     </script>
+    <script src="toast.js"></script>
 </body>
 </html>

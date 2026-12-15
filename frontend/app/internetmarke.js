@@ -425,7 +425,8 @@ const Internetmarke = (() => {
             try {
                 status.print_settings = await api("/print-settings", { method: "PUT", body: JSON.stringify(settings) });
                 mountPrintSettings(panel);
-            } catch (e) { q("info").textContent = e.message; }
+                showToast("Gespeichert.", false);
+            } catch (e) { report(q("info"), e.message, true); }
         }
 
         ["paper", "width", "height", "zoom", "turn"].forEach((name) => q(name).addEventListener("input", changed));
@@ -536,8 +537,8 @@ const Internetmarke = (() => {
             try {
                 await api("/page-format", { method: "PUT", body: JSON.stringify({ page_format_id: id }) });
                 await mountSettings(box);
-                box.querySelector("[data-result]").textContent = "Gespeichert. Prüfe den ersten Ausdruck, ob alles vollständig ist.";
-            } catch (e) { result.textContent = e.message; }
+                report(box.querySelector("[data-result]"), "Gespeichert. Prüfe den ersten Ausdruck, ob alles vollständig ist.", false);
+            } catch (e) { report(result, e.message, true); }
         }
 
         async function showFormats() {
@@ -720,6 +721,12 @@ const Internetmarke = (() => {
         saveButton.addEventListener("click", async () => { if (await editor.save()) dialog.close(); });
     }
 
+    // Shows the result of a save next to the setting and as a message in the window (toast.js).
+    function report(out, text, isError) {
+        out.textContent = text;
+        showToast(text, isError);
+    }
+
     function mountPrintMode(box) {
         const manual = status.print_mode !== "auto";
         box.innerHTML = `
@@ -748,16 +755,16 @@ const Internetmarke = (() => {
                 const saved = await api("/default-postage", { method: "PUT", body: JSON.stringify({
                     product_code: Number(home.value) || null, intl_product_code: Number(abroad.value) || null }) });
                 Object.assign(status, saved);
-                out.textContent = "Standard-Porto gespeichert.";
-            } catch (e) { out.textContent = e.message; }
+                report(out, "Standard-Porto gespeichert.", false);
+            } catch (e) { report(out, e.message, true); }
         }));
         box.querySelector("[data-own-address]").addEventListener("change", async (event) => {
             const out = box.querySelector("[data-mode-result]");
             try {
                 await api("/own-address", { method: "PUT", body: JSON.stringify({ own_address: event.target.checked }) });
                 status.own_address = event.target.checked;
-                out.textContent = event.target.checked ? "Gespeichert: Neue Marken werden ohne Adresse gekauft." : "Gespeichert: Die Deutsche Post druckt die Adresse wieder in die Marke.";
-            } catch (e) { out.textContent = e.message; event.target.checked = !event.target.checked; }
+                report(out, event.target.checked ? "Gespeichert: Neue Marken werden ohne Adresse gekauft." : "Gespeichert: Die Deutsche Post druckt die Adresse wieder in die Marke.", false);
+            } catch (e) { report(out, e.message, true); event.target.checked = !event.target.checked; }
         });
         showKept(box.querySelector("[data-kept]"));
         box.querySelector("[data-send-number]").addEventListener("change", async (event) => {
@@ -765,16 +772,16 @@ const Internetmarke = (() => {
             try {
                 await api("/send-stamp-number", { method: "PUT", body: JSON.stringify({ send: event.target.checked }) });
                 status.send_stamp_number = event.target.checked;
-                out.textContent = "Gespeichert.";
-            } catch (e) { out.textContent = e.message; event.target.checked = !event.target.checked; }
+                report(out, "Gespeichert.", false);
+            } catch (e) { report(out, e.message, true); event.target.checked = !event.target.checked; }
         });
         box.querySelectorAll("[name=im-mode]").forEach((radio) => radio.addEventListener("change", async () => {
             const out = box.querySelector("[data-mode-result]");
             try {
                 await api("/print-mode", { method: "PUT", body: JSON.stringify({ mode: radio.value }) });
                 status.print_mode = radio.value;
-                out.textContent = radio.value === "auto" ? "Automatisch gespeichert." : "Klick-Modus gespeichert.";
-            } catch (e) { out.textContent = e.message; }
+                report(out, radio.value === "auto" ? "Automatisch gespeichert." : "Klick-Modus gespeichert.", false);
+            } catch (e) { report(out, e.message, true); }
         }));
     }
 
