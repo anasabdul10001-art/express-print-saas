@@ -24,6 +24,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.models.auto_ack import EbayAutoAck, blank_buyer
 from app.models.ebay_account import EbayAccount
 from app.models.internetmarke import InternetmarkePurchase, remove_buyer_data
 from app.models.order import Order
@@ -149,8 +150,9 @@ def delete_user_data(username: str | None, user_id: str | None, db: Session) -> 
     # The user as a buyer in any seller's orders.
     for order in db.query(Order).filter(Order.buyer_username.in_(identifiers)).all():
         _wipe_order(order, db)
+    blank_buyer(db, EbayAutoAck.buyer.in_(identifiers))
 
-    # The user as a connected seller: their tokens and their imported orders.
+    # The user as a connected seller: their tokens, their imported orders and their message log.
     accounts = (
         db.query(EbayAccount)
         .filter(or_(EbayAccount.ebay_user_id.in_(identifiers), EbayAccount.ebay_immutable_id.in_(identifiers)))
@@ -167,6 +169,7 @@ def delete_user_data(username: str | None, user_id: str | None, db: Session) -> 
         )
         for order in imported_orders:
             _wipe_order(order, db)
+        blank_buyer(db, EbayAutoAck.ebay_account_id == account.id)
 
         account.ebay_user_id = None
         account.ebay_immutable_id = None

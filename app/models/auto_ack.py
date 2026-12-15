@@ -9,6 +9,7 @@ import uuid
 
 from sqlalchemy import Column, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -32,3 +33,10 @@ class EbayAutoAck(Base):
     detail = Column(String(500), nullable=True)        # eBay's error, or why it was skipped
 
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+def blank_buyer(db: Session, *conditions) -> None:
+    """Takes the buyer out of the matching rows. The rows themselves stay, so a message that was
+    already answered is not answered again; the daily cleanup deletes them later."""
+    db.query(EbayAutoAck).filter(*conditions).update(
+        {EbayAutoAck.buyer: "", EbayAutoAck.subject: None, EbayAutoAck.detail: None}, synchronize_session=False)

@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 from app.config import settings
 from app.database import SessionLocal
+from app.models.auto_ack import EbayAutoAck
 from app.models.ebay_account import EbayAccount
 from app.models.order import Order
 from app.models.print_agent import PrintAgent
@@ -152,6 +153,41 @@ def test_seller_deletion_removes_tokens_and_imported_orders(client, register):
         assert account.access_token_encrypted is None
         assert account.refresh_token_encrypted is None
         assert db.get(Order, order_id).recipient_name is None
+
+
+def _acks(tenant_id, seller, *buyers):
+    with SessionLocal() as db:
+        account = EbayAccount(tenant_id=tenant_id, ebay_user_id=seller, status="CONNECTED")
+        db.add(account)
+        db.flush()
+        db.add_all([EbayAutoAck(tenant_id=tenant_id, ebay_account_id=account.id, message_id=f"m-{b}", buyer=b,
+                                subject=f"Frage von {b}", status="failed", detail=f"{b}: not allowed") for b in buyers])
+        db.commit()
+        return account.id
+
+
+def _log(account_id):
+    with SessionLocal() as db:
+        return {a.message_id: (a.buyer, a.subject, a.detail)
+                for a in db.query(EbayAutoAck).filter_by(ebay_account_id=account_id)}
+
+
+def test_deletion_also_takes_the_buyer_out_of_the_automatic_replies(client, register):
+    """The row stays without the buyer, so the message is not answered a second time."""
+    account = _acks(_tenant_id(register), "shop-a", "buyer1", "someone-else")
+    body, headers = _signed(_notification())
+    assert client.post("/ebay/account-deletion", content=body, headers=headers).status_code == 204
+    assert _log(account) == {"m-buyer1": ("", None, None),
+                             "m-someone-else": ("someone-else", "Frage von someone-else", "someone-else: not allowed")}
+
+
+def test_seller_deletion_clears_the_automatic_replies_of_that_shop_only(client, register):
+    tenant_id = _tenant_id(register)
+    gone, kept = _acks(tenant_id, "seller1", "b1"), _acks(tenant_id, "shop-b", "b1")
+    body, headers = _signed(_notification(username="seller1", user_id=None))
+    assert client.post("/ebay/account-deletion", content=body, headers=headers).status_code == 204
+    assert _log(gone) == {"m-b1": ("", None, None)}
+    assert _log(kept)["m-b1"][0] == "b1"
 
 
 def test_unknown_user_and_other_topics_are_acknowledged(client, register):
