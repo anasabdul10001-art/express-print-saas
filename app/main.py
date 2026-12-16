@@ -4,15 +4,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from sqlalchemy import text
 
 from app.config import settings
 from app.core.errors import validation_error_handler
 from app.core.rate_limit import limiter
 from app.core.sentry import init_sentry
-from app.database import Base, SessionLocal, engine
+from app import schema_updates
+from app.database import SessionLocal
 from app.services import site_page_fixes
-from app import models  # noqa: F401 - import registers all models with Base, needed for create_all() below
+from app import models  # noqa: F401 - import registers all models with Base, needed for schema_updates below
 from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_auto_ack, ebay_create_listing, ebay_feedback, ebay_offers, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
 
 # Before the app is created: a no-op until settings.sentry_dsn is set (see
@@ -21,163 +21,8 @@ init_sentry()
 
 app = FastAPI(title="eBay Seller SaaS API", version="0.1.0")
 
-# There's no Alembic here (see init_db.py) - create_all() only creates
-# missing tables, it never adds a column to one that already exists in
-# production. Calling it on every startup means a brand-new model (like
-# PaymentMethod) gets its table automatically instead of requiring a
-# manual `python init_db.py` run against the live database; it's a no-op
-# for tables that already exist. Column changes on an existing table still
-# need an explicit ALTER below.
-Base.metadata.create_all(bind=engine)
-
-with engine.begin() as connection:
-    connection.execute(text("ALTER TABLE ebay_accounts DROP CONSTRAINT IF EXISTS ebay_accounts_tenant_id_key"))
-    connection.execute(text("CREATE INDEX IF NOT EXISTS ix_ebay_accounts_tenant_id ON ebay_accounts (tenant_id)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_account_id UUID REFERENCES ebay_accounts(id) ON DELETE SET NULL"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_fees DECIMAL(10,2)"))
-    for column in ("postage_code INTEGER", "postage_price_cents INTEGER", "postage_reason VARCHAR(255)"):
-        connection.execute(text(f"ALTER TABLE orders ADD COLUMN IF NOT EXISTS {column}"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_report_error VARCHAR(500)"))
-    # Only when the column is new: everything shipped before the "Verpackt" button existed left long ago.
-    if not connection.execute(text("SELECT 1 FROM information_schema.columns "
-                                   "WHERE table_name = 'orders' AND column_name = 'packed_at'")).first():
-        connection.execute(text("ALTER TABLE orders ADD COLUMN packed_at TIMESTAMPTZ"))
-        connection.execute(text("UPDATE orders SET packed_at = now() WHERE status = 'shipped'"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS amazon_account_id UUID REFERENCES amazon_accounts(id) ON DELETE SET NULL"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS shopify_account_id UUID REFERENCES shopify_accounts(id) ON DELETE SET NULL"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS supplier_shipping_cost DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS packaging_cost DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS ebay_fee_percent DECIMAL(5,2)"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS postage_packaging_g INTEGER"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS postage_tracked BOOLEAN NOT NULL DEFAULT false"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ordered_at TIMESTAMPTZ"))
-    connection.execute(text("ALTER TABLE order_items ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipping_label_cost DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_fee_credit DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE expenses ADD COLUMN IF NOT EXISTS external_ref VARCHAR(100)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_buyer_total DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_payout DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS ebay_payment_status VARCHAR(30)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS refund_amount DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS item_returned_to_stock BOOLEAN NOT NULL DEFAULT FALSE"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS return_shipping_cost DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE expenses ADD COLUMN IF NOT EXISTS category VARCHAR(50)"))
-    connection.execute(text("ALTER TABLE expenses ADD COLUMN IF NOT EXISTS supplier VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE expenses ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(100)"))
-    connection.execute(text("ALTER TABLE expenses ADD COLUMN IF NOT EXISTS tax_treatment VARCHAR(20)"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchases ADD COLUMN IF NOT EXISTS tax_treatment VARCHAR(20)"))
-    connection.execute(text("ALTER TABLE expenses ADD COLUMN IF NOT EXISTS vat_amount DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchases ADD COLUMN IF NOT EXISTS vat_amount DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchases ADD COLUMN IF NOT EXISTS original_currency VARCHAR(3)"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchases ADD COLUMN IF NOT EXISTS original_total DECIMAL(12,2)"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchases ADD COLUMN IF NOT EXISTS exchange_rate DECIMAL(12,6)"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchases ADD COLUMN IF NOT EXISTS rate_source VARCHAR(10)"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchases ADD COLUMN IF NOT EXISTS rate_date DATE"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchases ADD COLUMN IF NOT EXISTS in_transit BOOLEAN NOT NULL DEFAULT false"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchases ADD COLUMN IF NOT EXISTS arrived_on DATE"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchases ADD COLUMN IF NOT EXISTS arrival_costs DECIMAL(10,2)"))
-    connection.execute(text("ALTER TABLE IF EXISTS purchase_lines ADD COLUMN IF NOT EXISTS ordered_quantity INTEGER"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS refund_date DATE"))
-    connection.execute(text("ALTER TABLE ebay_accounts ADD COLUMN IF NOT EXISTS signing_key_id VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE ebay_accounts ADD COLUMN IF NOT EXISTS signing_jwe TEXT"))
-    connection.execute(text("ALTER TABLE ebay_accounts ADD COLUMN IF NOT EXISTS signing_private_key_encrypted TEXT"))
-    connection.execute(text("ALTER TABLE plans ADD COLUMN IF NOT EXISTS trial_days INTEGER"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS plan_id UUID REFERENCES plans(id)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS trial_ends_at TIMESTAMPTZ"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS current_period_end TIMESTAMPTZ"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS vat_mode VARCHAR(20) NOT NULL DEFAULT 'kleinunternehmer'"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS porto_report_mode VARCHAR(20) NOT NULL DEFAULT 'gewerbe'"))
-    connection.execute(text("ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS logo_height INTEGER"))
-    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT"))
-    connection.execute(text("ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS company_legal_name VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS company_address VARCHAR(1000)"))
-    connection.execute(text("ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS company_tax_id VARCHAR(100)"))
-    connection.execute(text("ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS company_email VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE site_settings ADD COLUMN IF NOT EXISTS last_invoice_number INTEGER NOT NULL DEFAULT 0"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS weight_kg DECIMAL(6,3)"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS length_cm INTEGER"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS width_cm INTEGER"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS height_cm INTEGER"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS unlisted BOOLEAN NOT NULL DEFAULT false"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS acquired_on DATE"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS merged_into UUID"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS ebay_item_id VARCHAR(32)"))
-    connection.execute(text("ALTER TABLE products ADD COLUMN IF NOT EXISTS ebay_ended_at TIMESTAMPTZ"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS default_package_weight_kg DECIMAL(6,3) NOT NULL DEFAULT 1.0"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS default_package_length_cm INTEGER NOT NULL DEFAULT 20"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS default_package_width_cm INTEGER NOT NULL DEFAULT 15"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS default_package_height_cm INTEGER NOT NULL DEFAULT 10"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient_name VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient_street1 VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient_street2 VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient_city VARCHAR(100)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient_state VARCHAR(100)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient_zip VARCHAR(20)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient_country_code VARCHAR(2)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS recipient_phone VARCHAR(50)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_number VARCHAR(50)"))
-    connection.execute(text("ALTER TABLE orders ADD COLUMN IF NOT EXISTS buyer_username VARCHAR(255)"))
-    connection.execute(text("CREATE INDEX IF NOT EXISTS ix_orders_buyer_username ON orders (buyer_username)"))
-    connection.execute(text("ALTER TABLE ebay_accounts ADD COLUMN IF NOT EXISTS ebay_immutable_id VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE print_jobs ADD COLUMN IF NOT EXISTS label_pdf_data BYTEA"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS label_paper VARCHAR(10) NOT NULL DEFAULT '100x150'"))
-    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS early_service_consent_at TIMESTAMPTZ"))
-    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS business_confirmed_at TIMESTAMPTZ"))
-    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ"))
-    connection.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version VARCHAR(20)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS buyer_data_retention_months INTEGER NOT NULL DEFAULT 36"))
-    connection.execute(text("ALTER TABLE affiliates ADD COLUMN IF NOT EXISTS password_hash VARCHAR"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS stripe_customer_id VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS stripe_subscription_id VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS subscription_status VARCHAR(30)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS billing_name VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS billing_street VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS billing_zip VARCHAR(20)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS billing_city VARCHAR(100)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS billing_country VARCHAR(2)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS billing_vat_id VARCHAR(30)"))
-    connection.execute(text("ALTER TABLE tenants ADD COLUMN IF NOT EXISTS welcome_email_sent_at TIMESTAMPTZ"))
-    for column in ("auto_feedback_enabled BOOLEAN NOT NULL DEFAULT false", "auto_feedback_text VARCHAR(80)",
-                   "auto_ack_enabled BOOLEAN NOT NULL DEFAULT false", "auto_ack_text VARCHAR(1000)",
-                   "auto_ack_since TIMESTAMPTZ",
-                   "alert_email_enabled BOOLEAN NOT NULL DEFAULT true", "alert_email_sent_on DATE"):
-        connection.execute(text(f"ALTER TABLE tenants ADD COLUMN IF NOT EXISTS {column}"))
-    for column in ("seller_watch_limit INTEGER", "item_watch_limit INTEGER", "tracked_search_limit INTEGER",
-                   "accounting_enabled BOOLEAN NOT NULL DEFAULT true"):
-        connection.execute(text(f"ALTER TABLE plans ADD COLUMN IF NOT EXISTS {column}"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_street VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_zip_city VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_country VARCHAR(2)"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS customer_vat_id VARCHAR(30)"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS service_start DATE"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS service_end DATE"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS paid_on DATE"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_method VARCHAR(20)"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS stripe_invoice_id VARCHAR(255)"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS cancels_id UUID REFERENCES invoices(id)"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS pdf BYTEA"))
-    connection.execute(text("ALTER TABLE invoices ADD COLUMN IF NOT EXISTS email_sent_at TIMESTAMPTZ"))
-    for column in ("print_width_mm INTEGER", "print_height_mm INTEGER", "print_zoom_percent INTEGER",
-                   "print_turn BOOLEAN NOT NULL DEFAULT false",
-                   "print_mode VARCHAR(10) NOT NULL DEFAULT 'manual'",
-                   "send_stamp_number BOOLEAN NOT NULL DEFAULT true",
-                   "default_product_code INTEGER", "default_intl_product_code INTEGER",
-                   "own_address BOOLEAN NOT NULL DEFAULT false"):
-        connection.execute(text(f"ALTER TABLE internetmarke_accounts ADD COLUMN IF NOT EXISTS {column}"))
-    connection.execute(text("ALTER TABLE internetmarke_purchases ADD COLUMN IF NOT EXISTS awaiting_print_since TIMESTAMPTZ"))
-    connection.execute(text("ALTER TABLE print_agents ADD COLUMN IF NOT EXISTS agent_version VARCHAR(20)"))
-    for column in ("layout VARCHAR(15)", "spare_since TIMESTAMPTZ",
-                   "previous_order_id UUID REFERENCES orders(id) ON DELETE SET NULL", "reassigned_at TIMESTAMPTZ"):
-        connection.execute(text(f"ALTER TABLE internetmarke_purchases ADD COLUMN IF NOT EXISTS {column}"))
-    connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_stripe_invoice_id ON invoices (stripe_invoice_id)"))
-    connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_cancels_id ON invoices (cancels_id)"))
-    # Older databases delete invoices together with their account; they have to be kept.
-    if connection.execute(text("SELECT 1 FROM pg_constraint WHERE conname = 'invoices_tenant_id_fkey' AND confdeltype = 'c'")).first():
-        connection.execute(text("ALTER TABLE invoices DROP CONSTRAINT invoices_tenant_id_fkey, "
-                                "ADD CONSTRAINT invoices_tenant_id_fkey FOREIGN KEY (tenant_id) "
-                                "REFERENCES tenants(id) ON DELETE RESTRICT"))
-    # The packing slip (print_mode INTEGRATED) was removed: nobody gets one printed any more.
-    connection.execute(text("UPDATE tenants SET print_mode = 'DASHBOARD_MANUAL' WHERE print_mode = 'INTEGRATED'"))
+# Creates missing tables and columns (a new column on an existing table: see COLUMNS there).
+schema_updates.apply()
 
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)

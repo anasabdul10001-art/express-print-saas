@@ -36,8 +36,8 @@ from sqlalchemy import create_engine, text
 from app.config import settings
 
 # Reset to a bare, empty schema BEFORE importing app.main - its import runs
-# Base.metadata.create_all() plus the manual ALTER TABLE statements (see
-# app/main.py), which is the app's real startup schema-creation path. We
+# schema_updates.apply() (missing tables and columns, see
+# app/schema_updates.py), which is the app's real startup schema-creation path. We
 # want that exact path exercised fresh every test session, not whatever
 # state a previous local run left behind.
 _bootstrap_engine = create_engine(settings.database_url)
