@@ -20,7 +20,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import load_der_public_key
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -29,6 +29,9 @@ from app.models.ebay_account import EbayAccount
 from app.models.internetmarke import InternetmarkePurchase, remove_buyer_data
 from app.models.order import Order
 from app.models.print_job import PrintJob
+from app.models.seller_watch import (
+    SellerDay, SellerListing, SellerListingDay, TrackedItem, TrackedItemDay, WatchedItem, WatchedSeller,
+)
 from app.models.stock_movement import StockMovement
 
 DELETION_TOPIC = "MARKETPLACE_ACCOUNT_DELETION"
@@ -141,6 +144,17 @@ def _wipe_order(order: Order, db: Session) -> None:
     remove_buyer_data(db, InternetmarkePurchase.order_id == order.id)
 
 
+def _forget_watched_seller(identifiers: list[str], db: Session) -> None:
+    """The user as a seller somebody watches: the name and everything read about their listings."""
+    names = [value.lower() for value in identifiers]
+    items = [i for (i,) in db.query(TrackedItem.legacy_item_id).filter(func.lower(TrackedItem.seller).in_(names))]
+    if items:
+        for model in (WatchedItem, TrackedItemDay, TrackedItem):
+            db.query(model).filter(model.legacy_item_id.in_(items)).delete(synchronize_session=False)
+    for model in (WatchedSeller, SellerListingDay, SellerListing, SellerDay):
+        db.query(model).filter(func.lower(model.seller).in_(names)).delete(synchronize_session=False)
+
+
 def delete_user_data(username: str | None, user_id: str | None, db: Session) -> None:
     """Safe to repeat, since eBay resends notifications until acknowledged."""
     identifiers = [value for value in (username, user_id) if value]
@@ -151,6 +165,7 @@ def delete_user_data(username: str | None, user_id: str | None, db: Session) -> 
     for order in db.query(Order).filter(Order.buyer_username.in_(identifiers)).all():
         _wipe_order(order, db)
     blank_buyer(db, EbayAutoAck.buyer.in_(identifiers))
+    _forget_watched_seller(identifiers, db)
 
     # The user as a connected seller: their tokens, their imported orders and their message log.
     accounts = (

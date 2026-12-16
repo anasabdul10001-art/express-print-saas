@@ -116,7 +116,9 @@ liegen nur Angaben, die für die von dir gewünschten Funktionen nötig sind (§
 <ul>
 <li>dein Anmeldestatus (auch für das Partnerportal),</li>
 <li>die gewählte Sprache,</li>
-<li>deine Einstellungen für den Etikettendruck,</li>
+<li>deine Einstellungen für den Etikettendruck und die Ansicht (z. B. Menü und Diagramm),</li>
+<li>deine letzten Vorgaben für neue Angebote und für den DATEV-Export,</li>
+<li>der Zeitpunkt des letzten Abgleichs,</li>
 <li>dass du diesen Hinweis geschlossen hast.</li>
 </ul>
 <p>Mehr dazu in der <a href="privacy.html">Datenschutzerklärung</a>.</p>

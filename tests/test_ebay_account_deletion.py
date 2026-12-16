@@ -4,6 +4,7 @@ import base64
 import hashlib
 import json
 import uuid
+from datetime import date
 
 import pytest
 from cryptography.hazmat.primitives import hashes, serialization
@@ -17,6 +18,9 @@ from app.models.order import Order
 from app.models.print_agent import PrintAgent
 from app.models.print_job import PrintJob
 from app.models.product import Product
+from app.models.seller_watch import (
+    SellerDay, SellerListing, SellerListingDay, TrackedItem, TrackedItemDay, WatchedItem, WatchedSeller,
+)
 from app.models.stock_movement import StockMovement
 from app.models.user import User
 from app.services import ebay_deletion_service, ebay_order_service
@@ -188,6 +192,35 @@ def test_seller_deletion_clears_the_automatic_replies_of_that_shop_only(client, 
     assert client.post("/ebay/account-deletion", content=body, headers=headers).status_code == 204
     assert _log(gone) == {"m-b1": ("", None, None)}
     assert _log(kept)["m-b1"][0] == "b1"
+
+
+def _watch(tenant_id, seller, item):
+    day = date(2026, 12, 1)
+    with SessionLocal() as db:
+        db.add_all([
+            WatchedSeller(tenant_id=tenant_id, seller=seller.lower()),
+            SellerListing(seller=seller.lower(), item_id=item, first_seen=day, last_seen=day),
+            SellerListingDay(seller=seller.lower(), item_id=item, day=day),
+            SellerDay(seller=seller.lower(), day=day),
+            WatchedItem(tenant_id=tenant_id, legacy_item_id=item),
+            TrackedItem(legacy_item_id=item, seller=seller),
+            TrackedItemDay(legacy_item_id=item, day=day),
+        ])
+        db.commit()
+
+
+def test_deletion_forgets_a_watched_seller_and_keeps_the_others(client, register):
+    tenant_id = _tenant_id(register)
+    _watch(tenant_id, "Gone-Shop", "111")
+    _watch(tenant_id, "Other-Shop", "222")
+    body, headers = _signed(_notification(username="Gone-Shop", user_id="gone-id"))
+    for _ in range(2):  # eBay may resend
+        assert client.post("/ebay/account-deletion", content=body, headers=headers).status_code == 204
+    with SessionLocal() as db:
+        for model in (WatchedSeller, SellerListing, SellerListingDay, SellerDay):
+            assert [row.seller for row in db.query(model)] == ["other-shop"]
+        for model in (WatchedItem, TrackedItem, TrackedItemDay):
+            assert [row.legacy_item_id for row in db.query(model)] == ["222"]
 
 
 def test_unknown_user_and_other_topics_are_acknowledged(client, register):

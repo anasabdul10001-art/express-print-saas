@@ -122,6 +122,13 @@ def test_stored_pages_get_the_new_product_name_once(client):
     assert _page(client, "about") == "NettoDesk hilft. Der NettoDesk-Print-Agent druckt."
 
 
+def test_the_earlier_cookie_text_is_replaced_once():
+    old = "<ul><li>die gewählte Sprache,</li>\n<li>deine Einstellungen für den Etikettendruck,</li></ul>"
+    fixed = site_page_fixes.corrected("cookies", old)
+    assert "DATEV" in fixed
+    assert site_page_fixes.corrected("cookies", fixed) == fixed
+
+
 def test_a_page_the_admin_completed_is_left_alone():
     own = "<h1>Impressum</h1><p>Eigener, fertiger Text.</p>"
     for slug in ("impressum", "policies", "contact", "withdrawal", "customers"):
