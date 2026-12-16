@@ -18,6 +18,7 @@ import ipaddress
 import json
 import re
 import socket
+import time
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -258,6 +259,15 @@ def picture_bytes(url: str) -> bytes:
 
 # ---------------------------------------------------------------- writing the listing
 
+MAX_LIMIT_WAIT = 60.0  # seconds; the browser's request may take about 100 in all
+
+
+class AiLimitError(ValueError):
+    def __init__(self, message: str, wait: float):
+        super().__init__(message)
+        self.wait = wait
+
+
 PROMPT = """Du schreibst eBay-Angebote für einen kleinen Händler. Er hat das Produkt bei einem Lieferanten gekauft und gibt dir die Daten von dessen Produktseite und einige Produktbilder.
 
 Schreibe das Angebot in dieser Sprache: {language}.
@@ -299,14 +309,35 @@ def _parse(answer: str, language: str = "de") -> dict:
             "category_query": str(data.get("category_query", "")).strip()[:100]}
 
 
+def _limit_wait(exc: Exception) -> float | None:
+    """Seconds until a provider that is over its limit takes requests again; None for any other problem."""
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code != 429:
+        return None
+    try:
+        return max(1.0, float(exc.response.headers.get("retry-after", "")))
+    except ValueError:
+        return MAX_LIMIT_WAIT
+
+
 def write_listing(source: dict, language: str, pictures: list[bytes]) -> dict:
+    """Free AI plans take about one listing per minute: if that is the only problem, wait once and ask again."""
+    try:
+        return _ask_providers(source, language, pictures)
+    except AiLimitError as exc:
+        if exc.wait > MAX_LIMIT_WAIT:
+            raise
+        time.sleep(exc.wait)
+    return _ask_providers(source, language, pictures)
+
+
+def _ask_providers(source: dict, language: str, pictures: list[bytes]) -> dict:
     chain = invoice_ai_service.providers()
     if not chain:
         raise ValueError("Die KI ist auf diesem Server nicht eingerichtet.")
     system = PROMPT.format(language=LANGUAGES.get(language, "Deutsch"), **WORDS.get(language, WORDS["de"]))
     text = (f"Produkttitel des Lieferanten:\n{source['title']}\n\n"
             f"Weitere Angaben der Seite:\n{source['text'] or '(keine)'}")
-    errors = []
+    errors, waits = [], []
     for provider in chain:
         images = pictures[:provider.get("max_images", 0)]
         content = [{"type": "text", "text": text}] + [
@@ -324,6 +355,13 @@ def write_listing(source: dict, language: str, pictures: list[bytes]) -> dict:
             return result
         except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
             errors.append(f"{provider['name']}: {exc.__class__.__name__}")
+            wait = _limit_wait(exc)
+            if wait is not None:
+                waits.append(wait)
+    if waits:
+        when = "in einer Minute" if min(waits) <= MAX_LIMIT_WAIT else "später"
+        raise AiLimitError(f"Die KI hat gerade ihr Limit erreicht. Bitte {when} noch einmal versuchen.",
+                           min(waits))
     raise ValueError("Die KI konnte das Angebot nicht schreiben (" + "; ".join(errors) + ").")
 
 
