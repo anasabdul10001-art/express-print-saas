@@ -9,8 +9,8 @@ class RegisterRequest(BaseModel):
     password: str = Field(..., min_length=8)
     full_name: str | None = None
     # Which pricing-page plan the signup came from, e.g. "Pro". Optional -
-    # a direct registration with no plan selected falls back to a default
-    # plan in the register endpoint.
+    # without one, or with a paid plan that has no trial days, the account
+    # starts on the free plan (see _plan_for_signup in routers/auth.py).
     plan_name: str | None = None
     # An affiliate's referral_code, e.g. from a ?ref=CODE link (see
     # register.html and app/models/affiliate.py). Optional - a bad or

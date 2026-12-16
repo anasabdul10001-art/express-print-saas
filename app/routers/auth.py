@@ -44,6 +44,24 @@ def registration_status():
     return {"open": settings.registration_open}
 
 
+def _plan_for_signup(db: Session, plan_name: str | None) -> Plan | None:
+    """
+    The plan a new account starts on. A paid plan is only handed out with its
+    trial days; without any it has to be paid for first, so the account starts
+    on the free plan (price 0) and upgrades from inside the app.
+    """
+    active = db.query(Plan).filter(Plan.is_active == True)  # noqa: E712
+    ordered = active.order_by(Plan.is_recommended.desc(), Plan.display_order.asc(), Plan.created_at.asc())
+
+    requested = active.filter(Plan.name.ilike(plan_name)).first() if plan_name else None
+    if requested is not None and (requested.trial_days or requested.price_monthly == 0):
+        return requested
+    free = ordered.filter(Plan.price_monthly == 0).first()
+    # No free plan on this installation: the requested plan, else the recommended
+    # one, else the first one shown on the pricing page.
+    return free or requested or ordered.first()
+
+
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     if not settings.registration_open:
@@ -57,23 +75,7 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     if not payload.terms_accepted:
         raise HTTPException(status_code=400, detail="Bitte die AGB und den Vertrag zur Auftragsverarbeitung annehmen.")
 
-    plan = None
-    if payload.plan_name:
-        plan = (
-            db.query(Plan)
-            .filter(Plan.is_active == True, Plan.name.ilike(payload.plan_name))  # noqa: E712
-            .first()
-        )
-    if plan is None:
-        # No plan requested (or the name didn't match anything active) -
-        # fall back to the recommended plan, or the first one shown on the
-        # pricing page, so a direct registration still starts a trial.
-        plan = (
-            db.query(Plan)
-            .filter(Plan.is_active == True)  # noqa: E712
-            .order_by(Plan.is_recommended.desc(), Plan.display_order.asc(), Plan.created_at.asc())
-            .first()
-        )
+    plan = _plan_for_signup(db, payload.plan_name)
 
     # Tenant and User are created in the SAME transaction: if anything fails
     # before commit(), both roll back together - no orphaned tenant left behind.
