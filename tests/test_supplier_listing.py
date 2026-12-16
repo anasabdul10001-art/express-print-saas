@@ -83,6 +83,45 @@ def test_unusable_ai_answer_tries_the_next_provider(monkeypatch):
     assert "Deutsch" in sent[0][1]["messages"][0]["content"]
 
 
+def _limited(monkeypatch, limits, retry_after):
+    """One AI provider that refuses the first `limits` requests with "too many requests"."""
+    monkeypatch.setattr(s.invoice_ai_service, "providers", lambda: [
+        {"name": "A", "url": "https://a", "key": "k", "model": "m", "max_images": 1, "extra": {}}])
+    calls, waits = [], []
+
+    def post(url, headers, json, timeout):
+        calls.append(url)
+        request = s.httpx.Request("POST", url)
+        if len(calls) <= limits:
+            return s.httpx.Response(429, headers=retry_after, request=request)
+        content = '{"title":"USB Adapter","description":"Ein guter Adapter für USB.","specifics":{}}'
+        return s.httpx.Response(200, json={"choices": [{"message": {"content": content}}]}, request=request)
+    monkeypatch.setattr(s.httpx, "post", post)
+    monkeypatch.setattr(s.time, "sleep", waits.append)
+    return calls, waits
+
+
+@pytest.mark.parametrize("header,wait", [({"retry-after": "17"}, 17.0), ({}, 60.0), ({"retry-after": "soon"}, 60.0)])
+def test_ai_over_its_limit_is_asked_again_after_the_wait(monkeypatch, header, wait):
+    calls, waits = _limited(monkeypatch, 1, header)
+    assert s.write_listing({"title": "x", "text": ""}, "de", [])["title"] == "USB Adapter"
+    assert len(calls) == 2 and waits == [wait]
+
+
+def test_ai_limit_is_retried_only_once_and_named(monkeypatch):
+    calls, waits = _limited(monkeypatch, 9, {"retry-after": "20"})
+    with pytest.raises(ValueError, match="Limit erreicht. Bitte in einer Minute"):
+        s.write_listing({"title": "x", "text": ""}, "de", [])
+    assert len(calls) == 2 and waits == [20.0]
+
+
+def test_a_daily_ai_limit_is_not_waited_for(monkeypatch):
+    calls, waits = _limited(monkeypatch, 9, {"retry-after": "3600"})
+    with pytest.raises(ValueError, match="Limit erreicht. Bitte später"):
+        s.write_listing({"title": "x", "text": ""}, "de", [])
+    assert len(calls) == 1 and waits == []
+
+
 def test_endpoint_fills_the_form_and_lists_nothing(client, register, ebay, monkeypatch):  # noqa: F811
     headers, account_id = _seller(client, register)
     monkeypatch.setattr(s, "read_page", lambda url: {"title": "OTG", "pictures": ["https://p/1.jpg"], "text": ""})

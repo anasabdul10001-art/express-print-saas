@@ -470,6 +470,8 @@ showWhen();
 const whenText = () => planned().toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) + " Uhr";
 function showResult(data) {
     (data.messages || []).forEach(m => show(m.text, m.severity === "warning" ? "warning" : "error"));
+    if (!$("ean_mode").value && (data.messages || []).some(m => /\bEAN\b/.test(m.text)))
+        show("Hat dein Produkt keine EAN? Dann oben bei „EAN“ die Auswahl „Produkt hat keine EAN“ nehmen und noch einmal prüfen.", "warning");
     (data.fees || []).forEach(f => show(`Gebühr laut eBay: ${f.name} ${f.amount} ${f.currency || "EUR"}`, "warning"));
 }
 function missingFields() {
@@ -654,7 +656,7 @@ const draftTexts = (button, path, input) => inTurn(() => askForTexts(button, pat
 async function askForTexts(button, path, input) {
     const label = button.textContent;
     busy(true);
-    button.textContent = "Wird erstellt… (bis zu 1 Minute)";
+    button.textContent = "Wird erstellt… (bis zu 1½ Minuten)";
     try {
         const d = await call(path, { method: "POST",
             body: JSON.stringify({ account_id: $("account_id").value, language: $("listing_language").value, market: $("market").value, ...input }) });
