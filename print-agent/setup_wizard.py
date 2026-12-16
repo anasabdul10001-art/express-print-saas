@@ -19,10 +19,11 @@ from printing import get_default_printer, list_printers
 
 
 def _test_credentials(agent_id: str, api_key: str) -> str | None:
-    """Returns an error message, or None if the credentials check out."""
+    """Returns an error message, or None if the credentials check out. Must not ask for the next
+    print job: the server would hand one over, and this window cannot print it."""
     try:
         response = requests.get(
-            f"{API_BASE_URL}/print-agents/{agent_id}/next-job",
+            f"{API_BASE_URL}/print-agents/{agent_id}/check",
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=15,
         )
@@ -33,7 +34,7 @@ def _test_credentials(agent_id: str, api_key: str) -> str | None:
         return "API-Key ungültig. Bitte den Key nochmal aus dem Dashboard kopieren."
     if response.status_code == 403:
         return "Dieser Print-Agent wurde im Dashboard deaktiviert."
-    if response.status_code not in (200, 204):
+    if response.status_code != 200:
         return f"Unerwartete Antwort vom Server ({response.status_code})."
     return None
 

@@ -2,7 +2,7 @@
 (alert_email_service.py), the automatic buyer feedback (feedback_service.py), the
 automatic acknowledgement of new buyer messages (auto_ack_service.py), the daily
 data point of tracked search terms (market_snapshot_service.py) and the open returns
-for the bell (ebay_return_service.py).
+and inquiries for the bell (ebay_return_service.py, ebay_inquiry_service.py).
 Off with BACKGROUND_JOBS_ENABLED=false (the tests run each service themselves)."""
 
 import logging
@@ -11,7 +11,7 @@ import time
 
 from app.config import settings
 from app.database import SessionLocal
-from app.services import alert_email_service, auto_ack_service, ebay_return_service, feedback_service, market_snapshot_service
+from app.services import alert_email_service, auto_ack_service, ebay_inquiry_service, ebay_return_service, feedback_service, market_snapshot_service
 
 log = logging.getLogger("background_jobs")
 LOOP_SECONDS = 300  # buyers should get the acknowledgement quickly; the other jobs pace themselves
@@ -20,7 +20,7 @@ LOOP_SECONDS = 300  # buyers should get the acknowledgement quickly; the other j
 def run_once() -> None:
     for name, job in (("alert e-mail", alert_email_service.run_due), ("feedback", feedback_service.run_due),
                       ("auto ack", auto_ack_service.run_due), ("market snapshot", market_snapshot_service.run_due),
-                      ("returns", ebay_return_service.run_due)):
+                      ("returns", ebay_return_service.run_due), ("inquiries", ebay_inquiry_service.run_due)):
         try:
             with SessionLocal() as db:
                 job(db)

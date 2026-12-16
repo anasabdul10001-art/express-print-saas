@@ -76,21 +76,34 @@ def run_tray_app(config: dict) -> None:
     def status_menu_text(_item):
         return state["status_text"]
 
+    settings_open = threading.Lock()
+
     def open_settings(_icon, _item):
+        if not settings_open.acquire(blocking=False):
+            return  # the window is already there
         log.info("Einstellungen geöffnet")
-        worker.stop()
-        stop_folder_watchers()
+        # Printing goes on with the old settings until new ones are saved. If the window is
+        # closed without saving, nothing changes.
         # Import here, not at module load, so the setup wizard's tkinter
         # window only ever appears when explicitly requested.
         from setup_wizard import run_setup_wizard
 
         def restart_with(new_config: dict):
             nonlocal worker
+            log.info("Neue Einstellungen gespeichert")
+            worker.stop()
             worker = PrintAgentWorker(new_config, on_status)
             worker.start()
             start_folder_watcher(new_config)
 
-        threading.Thread(target=lambda: run_setup_wizard(restart_with), daemon=True).start()
+        def show_window():
+            try:
+                run_setup_wizard(restart_with)
+            finally:
+                log.info("Einstellungen geschlossen")
+                settings_open.release()
+
+        threading.Thread(target=show_window, daemon=True).start()
 
     def quit_app(icon, _item):
         log.info("Beenden im Menü gewählt")

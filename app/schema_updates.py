@@ -164,6 +164,8 @@ COLUMNS = {
     ],
     "print_jobs": [
         "label_pdf_data BYTEA",
+        "taken_at TIMESTAMPTZ",
+        "label_fetched_at TIMESTAMPTZ",
     ],
     "affiliates": [
         "password_hash VARCHAR",

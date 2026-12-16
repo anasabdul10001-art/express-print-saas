@@ -37,6 +37,10 @@ class PrintJob(Base):
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     printed_at = Column(DateTime(timezone=True))
+    # When a print program was given the job, and when it first loaded the label file. A job that was
+    # given out but whose file was never loaded cannot have been printed (see print_recovery_service).
+    taken_at = Column(DateTime(timezone=True))
+    label_fetched_at = Column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint("rotation_degrees IN (0,90,180,270)", name="ck_print_jobs_rotation"),
