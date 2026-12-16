@@ -93,11 +93,13 @@ def prune_old_backups(supabase_url: str, service_key: str, retention_days: int) 
     (fixable later, worst case Supabase storage usage grows), losing the
     backup itself is not.
     """
-    headers = {"Authorization": f"Bearer {service_key}", "apikey": service_key, "Content-Type": "application/json"}
+    # No Content-Type here: the DELETE below has no body, and Supabase answers
+    # 400 "Body cannot be empty" when one is announced but not sent.
+    auth_headers = {"Authorization": f"Bearer {service_key}", "apikey": service_key}
     try:
         response = httpx.post(
             f"{supabase_url}/storage/v1/object/list/{BUCKET}",
-            headers=headers,
+            headers={**auth_headers, "Content-Type": "application/json"},
             json={"prefix": "", "limit": 1000, "sortBy": {"column": "name", "order": "asc"}},
             timeout=30.0,
         )
@@ -121,7 +123,9 @@ def prune_old_backups(supabase_url: str, service_key: str, retention_days: int) 
 
         if backup_time < cutoff:
             try:
-                del_response = httpx.delete(f"{supabase_url}/storage/v1/object/{BUCKET}/{name}", headers=headers, timeout=30.0)
+                del_response = httpx.delete(
+                    f"{supabase_url}/storage/v1/object/{BUCKET}/{name}", headers=auth_headers, timeout=30.0
+                )
                 if del_response.status_code in (200, 201):
                     print(f"Pruned old backup: {name}")
                 else:

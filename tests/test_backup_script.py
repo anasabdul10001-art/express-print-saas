@@ -87,6 +87,27 @@ def test_prune_deletes_only_backups_older_than_retention():
         assert len(deleted_urls) == 1  # the non-backup file was skipped, not deleted
 
 
+def test_prune_delete_request_announces_no_body():
+    """Supabase rejects a body-less DELETE that carries a JSON Content-Type
+    (400 "Body cannot be empty"), which silently kept every old backup."""
+    old_name = f"backup-{(datetime.now(timezone.utc) - timedelta(days=45)).strftime('%Y-%m-%dT%H-%M-%SZ')}.sql.gz"
+
+    with patch("scripts.backup_database.httpx.post") as mock_post, \
+         patch("scripts.backup_database.httpx.delete") as mock_delete:
+        mock_post.return_value = MagicMock(status_code=200, json=lambda: [{"name": old_name}])
+        mock_delete.return_value = MagicMock(status_code=200)
+
+        backup_database.prune_old_backups("https://x.supabase.co", "key", retention_days=30)
+
+        mock_delete.assert_called_once()
+        delete_headers = mock_delete.call_args.kwargs["headers"]
+        assert "content-type" not in {name.lower() for name in delete_headers}
+        assert delete_headers["Authorization"] == "Bearer key"
+        assert delete_headers["apikey"] == "key"
+        # The list request does send a JSON body, so it keeps the header.
+        assert mock_post.call_args.kwargs["headers"]["Content-Type"] == "application/json"
+
+
 def test_prune_never_raises_even_if_listing_fails():
     with patch("scripts.backup_database.httpx.post", side_effect=RuntimeError("network down")):
         backup_database.prune_old_backups("https://x.supabase.co", "key", retention_days=30)  # must not raise
