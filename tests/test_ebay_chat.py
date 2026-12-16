@@ -52,7 +52,9 @@ class FakeEbay:
             assert len(ids) <= 10
             rows = [m for m in self.inbox + self.sent if m["id"] in ids]
         return ET.fromstring(f"<R {XMLNS}><Messages>" + "".join(
-            f"<Message><MessageID>{m['id']}</MessageID><Sender>{m['sender']}</Sender><RecipientUserID>{m['to']}</RecipientUserID>"
+            # in the sent folder eBay gives the seller's own name as RecipientUserID
+            f"<Message><MessageID>{m['id']}</MessageID><Sender>{m['sender']}</Sender><RecipientUserID>myshop</RecipientUserID>"
+            + (f"<SendToName>{m['to']}</SendToName>" if m["to"] else "") +
             f"<Subject>{escape(m['subject'])}</Subject><ReceiveDate>{m['date']}</ReceiveDate><ItemID>111</ItemID>"
             f"<Replied>{str(m['replied']).lower()}</Replied>"
             + (f"<Text>{escape(m['text'])}</Text>" if m["text"] else "")
@@ -101,6 +103,18 @@ def test_the_inbox_is_shown_without_the_sent_folder(register, client, monkeypatc
     monkeypatch.setattr(ebay_extras_service, "_trading", FakeEbay([_msg(i, f"b{i}", i, "Hallo") for i in range(1, 25)], sent_fails=True))
     data = _chats(client, headers)
     assert len(data["chats"]) == 24 and "Gesendete Nachrichten" in data["errors"][0]
+
+
+def test_sent_messages_never_open_a_conversation_with_oneself(register, client, monkeypatch):
+    headers, _, _ = _connect(register, client, monkeypatch)
+    monkeypatch.setattr(ebay_extras_service, "_trading", FakeEbay(
+        [_msg(1, "anna", 1, "Passt das?"), _msg(2, "umfrage@go.ebay.com", 2, subject="Wie war es?")],
+        [_msg(3, "myshop", 3, "Ja", to=None, subject="Betreff: Anna hat eine Nachricht gesendet zu Kabel #920154196490"),
+         _msg(4, "myshop", 4, "Hallo", to="myshop", subject="Rechnung")]))
+    data = _chats(client, headers)
+    assert [(c["partner"], len(c["messages"]), c["open"]) for c in data["chats"]] == [("anna", 2, False)]
+    assert [n["subject"] for n in data["notices"]] == ["Wie war es?"]
+    assert data["errors"] == ["1 gesendete Nachrichten ohne Empfängerangabe von eBay werden nicht angezeigt."]
 
 
 def test_reply_goes_to_the_sender_ebay_names(register, client, monkeypatch):

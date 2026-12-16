@@ -41,7 +41,24 @@ def _headers(account: EbayAccount, token: str, folder: int, now: datetime) -> li
         for h in root.findall("e:Messages/e:Message", NS) if _t(h, "e:MessageID")])
 
 
-def _full(account: EbayAccount, token: str, ids: list[str]) -> list[dict]:
+def _from_ebay(sender: str) -> bool:
+    """eBay itself, also under one of its mail addresses (a member's name never contains "@")."""
+    return sender.lower() in ("", "ebay") or "@" in sender
+
+
+def _recipient(account: EbayAccount, message, subject: str, known: dict[str, str]) -> str:
+    """The member a sent message went to. eBay names them in SendToName; RecipientUserID can be
+    the seller's own name there."""
+    own = (account.ebay_user_id or "").lower()
+    for path in ("e:SendToName", "e:RecipientUserID"):
+        name = _t(message, path) or ""
+        if name and name.lower() != own:
+            return name
+    words = {w.strip(".,:;()").lower() for w in subject.split()}
+    return next((known[k] for k in known if k in words), "")
+
+
+def _full(account: EbayAccount, token: str, ids: list[str], known: dict[str, str] | None = None) -> list[dict]:
     out = []
     for start in range(0, len(ids), ebay_extras_service.MESSAGE_BATCH):
         id_xml = "".join(f"<MessageID>{escape(i)}</MessageID>"
@@ -52,7 +69,7 @@ def _full(account: EbayAccount, token: str, ids: list[str]) -> list[dict]:
         for m in root.findall("e:Messages/e:Message", NS):
             out.append({
                 "id": _t(m, "e:MessageID"), "sender": _t(m, "e:Sender") or "",
-                "recipient": _t(m, "e:RecipientUserID") or _t(m, "e:SendToName") or "",
+                "recipient": _recipient(account, m, _t(m, "e:Subject") or "", known or {}),
                 "subject": _t(m, "e:Subject") or "", "date": _t(m, "e:ReceiveDate"),
                 "text": ebay_extras_service.typed_text(_t(m, "e:Text")), "item_id": _t(m, "e:ItemID"),
                 "replied": _t(m, "e:Replied") == "true", "external_id": _t(m, "e:ExternalMessageID"),
@@ -102,13 +119,17 @@ def inbox(account: EbayAccount, db: Session, ack_text: str, now: datetime | None
     now = now or datetime.now(timezone.utc)
     token = ebay_oauth_service.get_valid_access_token(account, db)
     heads = _headers(account, token, INBOX, now)
-    notices = [h for h in heads if h["sender"].lower() == "ebay"][:MAX_NOTICES]
-    member_ids = [h["id"] for h in heads if h["sender"].lower() != "ebay"][:MAX_MESSAGES]
+    notices = [h for h in heads if _from_ebay(h["sender"])][:MAX_NOTICES]
+    member_ids = [h["id"] for h in heads if not _from_ebay(h["sender"])][:MAX_MESSAGES]
     received = [dict(m, mine=False, partner=m["sender"]) for m in _full(account, token, member_ids)]
     errors, sent = [], []
     try:
         ids = [h["id"] for h in _headers(account, token, SENT, now)][:MAX_MESSAGES]
-        sent = [dict(m, mine=True, partner=m["recipient"]) for m in _full(account, token, ids)]
+        known = {m["sender"].lower(): m["sender"] for m in received}
+        sent = [dict(m, mine=True, partner=m["recipient"]) for m in _full(account, token, ids, known)]
+        unknown = sum(not m["partner"] for m in sent)
+        if unknown:
+            errors.append(f"{unknown} gesendete Nachrichten ohne Empfängerangabe von eBay werden nicht angezeigt.")
     except (ValueError, httpx.HTTPError) as exc:  # the buyers' messages are still worth showing
         errors.append(f"Gesendete Nachrichten: {exc}")
     acked = {mid: status for mid, status in db.query(EbayAutoAck.message_id, EbayAutoAck.status).filter(
@@ -132,6 +153,7 @@ def reply(account: EbayAccount, db: Session, message_id: str, text: str) -> None
     found = next((m for m in _full(account, token, [message_id]) if m["id"] == message_id), None)
     if found is None:
         raise ValueError("Die Nachricht wurde bei eBay nicht gefunden.")
-    if not found["can_reply"] or found["sender"].lower() in ("", "ebay", (account.ebay_user_id or "").lower()):
+    if not found["can_reply"] or _from_ebay(found["sender"]) or (
+            found["sender"].lower() == (account.ebay_user_id or "").lower()):
         raise ValueError("eBay bietet für diese Nachricht keine Antwort an.")
     auto_ack_service.send_answer(account, token, found["external_id"], found["item_id"], found["sender"], text)
