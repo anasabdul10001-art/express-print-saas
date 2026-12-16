@@ -106,9 +106,9 @@
         const btn = document.getElementById("watch-add-btn");
         btn.disabled = true;
         try {
-            await api("", { method: "POST", body: JSON.stringify({ seller }) });
+            const added = await api("", { method: "POST", body: JSON.stringify({ seller }) });
             input.value = "";
-            showBanner(tx("watch.added", "„{seller}“ wird jetzt jede Nacht erfasst.").replace("{seller}", seller), false);
+            showBanner(tx("watch.added", "„{seller}“ wird jetzt jede Nacht erfasst.").replace("{seller}", added.seller), false);
             await load();
             document.getElementById("watch-section").scrollIntoView({ behavior: "smooth", block: "start" });
         } catch (err) {

@@ -3,6 +3,7 @@
 import re
 import uuid
 from datetime import date, timedelta
+from urllib.parse import unquote
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -22,10 +23,54 @@ router = APIRouter(prefix="/market-research/sellers", tags=["seller-watch"])
 
 # eBay usernames: letters, digits and . _ - * (no spaces), 2-64 characters.
 SELLER_RE = re.compile(r"^[A-Za-z0-9._\-*]{2,64}$")
+# Links that already carry the username: the profile page and a "more from this seller" search.
+PROFILE_LINK_RE = re.compile(r"/usr/([^/?#\s]+)|[?&]_ssn=([^&#\s]+)", re.IGNORECASE)
+STORE_LINK_RE = re.compile(r"/str/", re.IGNORECASE)
+
+NAME_HELP = (
+    "Das ist kein eBay-Verkäufername. Der Shop-Name (mit Leerzeichen) ist oft anders als der Verkäufername. "
+    "Am einfachsten: den Link zu einem Produkt dieses Händlers einfügen."
+)
+STORE_LINK_HELP = (
+    "Ein Shop-Link (ebay.de/str/…) enthält nicht den Verkäufernamen. "
+    "Bitte den Link zu einem Produkt dieses Händlers einfügen."
+)
 
 
 class WatchCreate(BaseModel):
-    seller: str = Field(..., min_length=1, max_length=64)
+    seller: str = Field(..., min_length=1, max_length=1000, description="eBay username, or a link to one of the seller's listings")
+
+
+def _resolve_seller(value: str) -> str:
+    """
+    The username behind what was typed or pasted: a name, a profile link, or a
+    link to any listing of the seller. Links are only parsed, never opened; a
+    listing's seller is asked from eBay by item number.
+    """
+    value = value.strip()
+    listing = svc.ITEM_ID_RE.search(value)
+    if listing:
+        try:
+            data = svc.read_item(listing.group(1))
+        except (ValueError, httpx.HTTPError):
+            raise HTTPException(status_code=502, detail="eBay ist gerade nicht erreichbar. Bitte später erneut versuchen.")
+        if data is None or not data.get("seller"):
+            raise HTTPException(
+                status_code=404,
+                detail="Dieses Angebot ist bei eBay nicht mehr aktiv. Bitte den Link zu einem anderen Produkt des Händlers einfügen.",
+            )
+        name = data["seller"]
+    elif profile := PROFILE_LINK_RE.search(value):
+        name = unquote(profile.group(1) or profile.group(2))
+    elif STORE_LINK_RE.search(value):
+        raise HTTPException(status_code=422, detail=STORE_LINK_HELP)
+    else:
+        name = value
+
+    seller = svc.normalize_seller(name)
+    if not SELLER_RE.match(seller):
+        raise HTTPException(status_code=422, detail=NAME_HELP)
+    return seller
 
 
 def _since(watch: WatchedSeller) -> date:
@@ -107,9 +152,7 @@ def list_watched(current_user: User = Depends(get_current_user), db: Session = D
 
 @router.post("", status_code=201)
 def add_watched(payload: WatchCreate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    seller = svc.normalize_seller(payload.seller)
-    if not SELLER_RE.match(seller):
-        raise HTTPException(status_code=422, detail="Ungültiger eBay-Verkäufername")
+    seller = _resolve_seller(payload.seller)
 
     existing = (
         db.query(WatchedSeller)
@@ -124,7 +167,11 @@ def add_watched(payload: WatchCreate, current_user: User = Depends(get_current_u
 
     try:
         if not _seller_exists(seller):
-            raise HTTPException(status_code=404, detail="Kein eBay-Verkäufer mit diesem Namen und aktiven Angeboten gefunden.")
+            raise HTTPException(
+                status_code=404,
+                detail="Kein eBay-Verkäufer mit diesem Namen und aktiven Angeboten gefunden. "
+                       "Tipp: den Link zu einem Produkt dieses Händlers einfügen.",
+            )
     except (ValueError, httpx.HTTPError):
         raise HTTPException(status_code=502, detail="eBay ist gerade nicht erreichbar. Bitte später erneut versuchen.")
 
