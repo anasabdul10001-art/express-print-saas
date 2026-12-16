@@ -43,6 +43,7 @@ class NotificationSettings(BaseModel):
     alert_email_enabled: bool | None = None
     auto_ack_enabled: bool | None = None
     auto_ack_text: str | None = Field(None, max_length=1000)
+    ai_chat_enabled: bool | None = None
 
 
 class BillingProfile(BaseModel):
@@ -98,6 +99,7 @@ class TenantOut(BaseModel):
     auto_ack_enabled: bool = False
     auto_ack_text: str | None = None
     auto_ack_since: datetime | None = None
+    ai_chat_enabled: bool = False
     trial_ends_at: datetime | None = None
     subscription_status: str | None = None
     current_period_end: datetime | None = None

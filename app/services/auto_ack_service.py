@@ -113,6 +113,17 @@ def _skip_reason(account: EbayAccount, msg: dict, detail: dict | None, db: Sessi
     return None
 
 
+def send_answer(account: EbayAccount, token: str, external_id: str, item_id: str | None, recipient: str,
+                text: str) -> None:
+    """Answers a member's message on eBay, visible only to that member."""
+    item_xml = f"<ItemID>{escape(item_id)}</ItemID>" if item_id else ""
+    ebay_extras_service._trading(
+        account, token, "AddMemberMessageRTQ",
+        f"{item_xml}<MemberMessage><Body>{escape(text)}</Body><DisplayToPublic>false</DisplayToPublic>"
+        f"<ParentMessageID>{escape(external_id)}</ParentMessageID>"
+        f"<RecipientID>{escape(recipient)}</RecipientID></MemberMessage>")
+
+
 def _claim(db: Session, account: EbayAccount, msg: dict, item_id: str | None, status: str,
            detail: str | None = None) -> EbayAutoAck | None:
     row = EbayAutoAck(tenant_id=account.tenant_id, ebay_account_id=account.id, message_id=msg["id"],
@@ -141,7 +152,7 @@ def acknowledge(account: EbayAccount, tenant: Tenant, db: Session, now: datetime
     if not new:
         return counts
     details = _details(account, token, [m["id"] for m in new])
-    body = escape(text_for(tenant))
+    body = text_for(tenant)
     # oldest first, so a buyer's first message is the one that gets the confirmation
     for msg in sorted(new, key=lambda m: m["received"]):
         detail = details.get(msg["id"])
@@ -154,13 +165,8 @@ def acknowledge(account: EbayAccount, tenant: Tenant, db: Session, now: datetime
         row = _claim(db, account, msg, item_id, "sending")
         if row is None:
             continue
-        item_xml = f"<ItemID>{escape(item_id)}</ItemID>" if item_id else ""
         try:
-            ebay_extras_service._trading(
-                account, token, "AddMemberMessageRTQ",
-                f"{item_xml}<MemberMessage><Body>{body}</Body><DisplayToPublic>false</DisplayToPublic>"
-                f"<ParentMessageID>{escape(detail['external_id'])}</ParentMessageID>"
-                f"<RecipientID>{escape(msg['sender'])}</RecipientID></MemberMessage>")
+            send_answer(account, token, detail["external_id"], item_id, msg["sender"], body)
             row.status = "sent"
             counts["sent"] += 1
         except Exception as exc:  # noqa: BLE001 - one refused message must not stop the others

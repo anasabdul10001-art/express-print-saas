@@ -143,6 +143,7 @@ COLUMNS = {
         "auto_ack_enabled BOOLEAN NOT NULL DEFAULT false",
         "auto_ack_text VARCHAR(1000)",
         "auto_ack_since TIMESTAMPTZ",
+        "ai_chat_enabled BOOLEAN NOT NULL DEFAULT false",
         "alert_email_enabled BOOLEAN NOT NULL DEFAULT true",
         "alert_email_sent_on DATE",
     ],
