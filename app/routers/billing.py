@@ -331,8 +331,23 @@ def _service_period(stripe_invoice: dict) -> tuple[date, date] | None:
     return (start, end) if end >= start else None
 
 
+def _ordered_plan_id(stripe_invoice: dict) -> uuid.UUID | None:
+    """The plan chosen at checkout, which the subscription carries in its metadata and Stripe
+    copies to its invoices: under "parent" since API 2025-03-31, before that at the top level,
+    and on the subscription's invoice line."""
+    parent = stripe_invoice.get("parent") or {}
+    for source in (parent.get("subscription_details"), stripe_invoice.get("subscription_details"),
+                   _stripe_line(stripe_invoice)):
+        plan_id = _uuid(((source or {}).get("metadata") or {}).get("plan_id"))
+        if plan_id:
+            return plan_id
+    return None
+
+
 def _plan_for(db: Session, tenant: Tenant, stripe_invoice: dict) -> Plan | None:
-    """The plan actually charged; the account's plan if the price is unknown."""
+    """The plan actually charged: by its Stripe price, else the one ordered at checkout, else the
+    account's plan. That one can still be the old plan, as Stripe may report the payment before
+    the finished checkout."""
     line = _stripe_line(stripe_invoice)
     price_id = (line.get("price") or {}).get("id") \
         or ((line.get("pricing") or {}).get("price_details") or {}).get("price")
@@ -340,6 +355,10 @@ def _plan_for(db: Session, tenant: Tenant, stripe_invoice: dict) -> Plan | None:
         plan = db.query(Plan).filter(Plan.stripe_price_id_monthly == price_id).first()
         if plan:
             return plan
+    ordered_id = _ordered_plan_id(stripe_invoice)
+    plan = db.query(Plan).filter(Plan.id == ordered_id).first() if ordered_id else None
+    if plan:
+        return plan
     return db.query(Plan).filter(Plan.id == tenant.plan_id).first() if tenant.plan_id else None
 
 
