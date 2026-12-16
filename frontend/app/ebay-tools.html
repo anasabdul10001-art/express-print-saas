@@ -317,24 +317,44 @@ async function restock(i, button) {
         banner("Ware ist wieder im Lager.", false);
     } catch (e) { banner(e instanceof TypeError ? "Keine Verbindung. Bitte die Seite neu laden." : e.message, true); button.disabled = false; }
 }
+// "Artikel nicht erhalten": only shown here, the answer is given at eBay
+function inquiryCard(q) {
+    const hours = q.respond_by ? (new Date(q.respond_by) - Date.now()) / 3600000 : null;
+    const urgent = hours !== null && hours <= 48;
+    return `<div id="inquiry-${esc(q.id)}" class="bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
+        <div class="flex flex-wrap justify-between gap-2">
+            <b>${esc(q.buyer)}</b>
+            <span class="px-2 py-0.5 rounded text-xs font-semibold ${q.open ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}">${esc(q.status)}</span>
+        </div>
+        <div class="text-slate-600">Anfrage ${esc(q.id)} · ${esc(deDate(q.date))} · ${esc(q.account)}${q.order_id ? ` · <a class="underline" href="orders.html?order=${encodeURIComponent(q.order_id)}">Bestellung ${esc(q.order_ref)}</a>` : q.item_id ? ` · Artikel ${esc(q.item_id)}` : ""}</div>
+        ${q.waiting ? `<div class="${urgent ? "text-red-700" : "text-slate-700"}"><b>Nächster Schritt:</b> Bei eBay antworten${q.respond_by ? ` bis ${esc(deDate(q.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}. Sende die Sendungsnummer oder erstatte das Geld.</div>` : ""}
+        ${q.amount ? `<div class="text-slate-600">Betrag: ${euro(q.amount)}</div>` : ""}
+        ${q.open ? `<a class="inline-block underline text-slate-600 py-2" target="_blank" rel="noopener" href="https://www.ebay.de/sh/ord">Bestellungen bei eBay öffnen</a>` : ""}
+    </div>`;
+}
 async function showCases() {
     const [back, d] = await Promise.all([api("/ebay/returns"), api("/ebay/cases").catch(e => ({ items: [], errors: [e.message] }))]);
     RETURNS = back.items;
-    const label = { cancellation: "Stornierung", inquiry: "Anfrage", dispute: "Zahlungsstreit" };
+    const label = { cancellation: "Stornierung", dispute: "Zahlungsstreit" };
+    const inquiries = open => d.items.filter(c => c.type === "inquiry" && c.open === open);
+    const others = d.items.filter(c => c.type !== "inquiry");
     const cards = open => RETURNS.map((r, i) => r.open === open ? returnCard(r, i) : "").join("");
     const closed = RETURNS.filter(r => !r.open).length;
     panel.innerHTML = errorsBox([...back.errors, ...d.errors]) + `
         <h2 class="text-lg font-bold">Offene Rückgaben</h2>
         ${cards(true) ? numbered(cards(true)) : back.errors.length ? "" : "<p class='text-slate-600'>Keine offenen Rückgaben.</p>"}
         ${closed ? `<details id="closed-returns"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Rückgaben der letzten 90 Tage (${closed})</summary><div class="mt-2">${numbered(cards(false))}</div></details>` : ""}
-        <h2 class="text-lg font-bold pt-4">Stornierungen, Anfragen und Streitfälle</h2>
-        ${d.items.length ? numbered(d.items.map(c => `
+        <h2 class="text-lg font-bold pt-4">Artikel nicht erhalten</h2>
+        ${inquiries(true).length ? numbered(inquiries(true).map(inquiryCard).join("")) : d.errors.length ? "" : "<p class='text-slate-600'>Keine offenen Anfragen.</p>"}
+        ${inquiries(false).length ? `<details id="closed-inquiries"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Anfragen der letzten 90 Tage (${inquiries(false).length})</summary><div class="mt-2">${numbered(inquiries(false).map(inquiryCard).join(""))}</div></details>` : ""}
+        <h2 class="text-lg font-bold pt-4">Stornierungen und Streitfälle</h2>
+        ${others.length ? numbered(others.map(c => `
         <div class="bg-white border border-slate-200 rounded-xl p-3 text-sm flex justify-between gap-3">
-            <span><b>${label[c.type]}</b> · ${esc(c.buyer)} · ${esc(c.detail)}</span>
-            <span class="text-slate-500">${esc(c.status)} · ${esc((c.date || "").slice(0, 10))}</span>
+            <span>${[`<b>${label[c.type]}</b>`, c.buyer && esc(c.buyer), c.detail && esc(c.detail)].filter(Boolean).join(" · ")}</span>
+            <span class="text-slate-500">${[c.status, (c.date || "").slice(0, 10)].filter(Boolean).map(esc).join(" · ")}</span>
         </div>`).join("")) : d.errors.length ? "" : "<p class='text-slate-600'>Keine Fälle.</p>"}`;
-    const wanted = new URLSearchParams(location.search).get("return");
-    const card = wanted && document.getElementById("return-" + wanted);
+    const asked = new URLSearchParams(location.search);
+    const card = document.getElementById("return-" + asked.get("return")) || document.getElementById("inquiry-" + asked.get("inquiry"));
     if (card) { // opened from the bell
         if (card.closest("details")) card.closest("details").open = true;
         card.classList.add("ring-2", "ring-orange-400");

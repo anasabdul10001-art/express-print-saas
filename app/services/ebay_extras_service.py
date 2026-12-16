@@ -15,7 +15,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from app.models.ebay_account import EbayAccount
-from app.services import ebay_oauth_service
+from app.services import ebay_inquiry_service, ebay_oauth_service
 
 API = {"SANDBOX": "https://api.sandbox.ebay.com", "PRODUCTION": "https://api.ebay.com"}
 APIZ = {"SANDBOX": "https://apiz.sandbox.ebay.com", "PRODUCTION": "https://apiz.ebay.com"}
@@ -118,12 +118,6 @@ def cases(account: EbayAccount, db: Session) -> dict:
                  "buyer": c.get("buyerLoginName"), "date": (c.get("cancelRequestDate") or {}).get("value"),
                  "detail": c.get("cancelReason")} for c in data.get("cancellations", [])]
 
-    def inquiries():
-        data = _get_json(f"{base}/post-order/v2/inquiry/search", _post_order_headers(token), {"limit": 25})
-        return [{"type": "inquiry", "id": i.get("inquiryId"), "status": i.get("inquiryState"),
-                 "buyer": i.get("buyer"), "date": (i.get("creationDate") or {}).get("value"),
-                 "detail": i.get("inquiryType")} for i in data.get("members", [])]
-
     def disputes():
         data = _get_json(f"{basez}/sell/fulfillment/v1/payment_dispute_summary", _bearer(token), {"limit": 25})
         return [{"type": "dispute", "id": d.get("paymentDisputeId"), "status": d.get("paymentDisputeStatus"),
@@ -131,7 +125,7 @@ def cases(account: EbayAccount, db: Session) -> dict:
                 for d in data.get("paymentDisputeSummaries", [])]
 
     run("Stornierungen", cancellations)
-    run("Anfragen", inquiries)
+    run("Anfragen", lambda: ebay_inquiry_service.fetch(account, token, db))
     run("Zahlungsstreit", disputes)
     return {"items": items, "errors": errors}
 

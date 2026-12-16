@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.amazon_account import AmazonAccount
 from app.models.ebay_account import EbayAccount
+from app.models.ebay_inquiry import EbayInquiry
 from app.models.ebay_return import EbayReturn
 from app.models.order import Order, OrderItem
 from app.models.product import Product
@@ -31,7 +32,7 @@ SHIP_WINDOW_DAYS = 14      # older ones are more likely unsynced history than fo
 TOKEN_WARNING_DAYS = 30
 MAX_ITEMS = 5              # per alert in the e-mail
 MAX_ITEMS_PAGE = 50        # per alert behind the bell
-RETURN_URGENT_HOURS = 48    # a return that has to be answered this soon is critical
+RETURN_URGENT_HOURS = 48    # a return or inquiry that has to be answered this soon is critical
 WATCH_RECENT_DAYS = 2      # watch alerts only for what the last two nightly reads found
 SPIKE_MIN_SOLD = 5         # a watched seller's listing that sold at least this many since the read before
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -128,6 +129,26 @@ def _return_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
                    "ebay-tools.html?tab=cases")]
 
 
+def _inquiry_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
+    """Buyers who miss their parcel and asked through eBay; unanswered, eBay may decide for them."""
+    rows = (db.query(EbayInquiry, Order.external_order_ref)
+            .join(EbayAccount, EbayAccount.id == EbayInquiry.ebay_account_id)
+            .outerjoin(Order, Order.id == EbayInquiry.order_id)
+            .filter(EbayInquiry.tenant_id == tenant_id, EbayAccount.status == "CONNECTED")
+            .order_by(EbayInquiry.respond_by.asc().nulls_last()).all())
+    if not rows:
+        return []
+    items = []
+    for row, ref in rows:
+        until = f" bis {_aware(row.respond_by).astimezone(BERLIN):%d.%m. %H:%M}" if row.respond_by else ""
+        items.append((f"{ref or 'Anfrage ' + row.inquiry_id}: Artikel nicht erhalten, bitte antworten{until}",
+                      "ebay-tools.html?" + urlencode({"tab": "cases", "inquiry": row.inquiry_id})))
+    first = rows[0][0].respond_by
+    urgent = first is not None and _aware(first) - now <= timedelta(hours=RETURN_URGENT_HOURS)
+    return [_alert("inquiry_due", "critical" if urgent else "warning", "Käufer vermissen ihre Ware", items,
+                   "ebay-tools.html?tab=cases")]
+
+
 def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items: int = MAX_ITEMS) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     sold_at = func.coalesce(Order.ordered_at, Order.created_at)
@@ -155,6 +176,7 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items:
                               "orders.html", "order"))
 
     alerts += _return_alerts(db, tenant_id, now)
+    alerts += _inquiry_alerts(db, tenant_id, now)
 
     # Connections that stopped working or are about to.
     broken, expiring = [], []
