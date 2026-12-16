@@ -367,3 +367,47 @@ def test_nightly_lock_is_released_even_after_commits(client, register):
             conn.close()
     with p1, p2:
         assert svc.run_due(datetime(2026, 12, 11, 0, 10, tzinfo=svc.BERLIN))[0]["status"] == "done"
+
+
+def _add_seller(client, headers, value, item=None):
+    """POST the watch form with `value`; `item` is what eBay answers for a listing. Returns (response, names checked)."""
+    read = {"side_effect": item} if isinstance(item, Exception) else {"return_value": item}
+    with patch("app.routers.seller_watch._seller_exists", return_value=True) as exists, \
+            patch.object(svc, "read_item", **read) as read_item, patch.object(svc, "start_baseline"):
+        r = client.post("/market-research/sellers", json={"seller": value}, headers=headers)
+    return r, [c.args[0] for c in exists.call_args_list], [c.args[0] for c in read_item.call_args_list]
+
+
+def test_seller_is_found_from_a_listing_link(client, register):
+    headers, _ = register()
+    link = "https://www.ebay.de/itm/Some-Title/389071504331?var=656352119094&_ssn=wrong&amdata=" + "x" * 300
+    r, checked, read = _add_seller(client, headers, link, {"seller": "PCB-Tronic24-de"})
+    assert r.status_code == 201, r.text
+    assert r.json()["seller"] == "pcb-tronic24-de"
+    assert checked == ["pcb-tronic24-de"] and read == ["389071504331"]
+    # The name itself gives the same watch, without asking eBay for a listing.
+    again, _, read = _add_seller(client, headers, "pcb-tronic24-de")
+    assert again.json()["id"] == r.json()["id"] and read == []
+
+
+def test_seller_is_found_from_a_profile_link(client, register):
+    headers, _ = register()
+    for link, name in (
+        ("https://www.ebay.de/usr/Shop_1?_trksid=p1", "shop_1"),
+        ("ebay.de/usr/shop%2D2", "shop-2"),
+        ("https://www.ebay.de/sch/i.html?_nkw=usb&_ssn=shop.3&_pgn=2", "shop.3"),
+    ):
+        r, _, read = _add_seller(client, headers, link)
+        assert r.status_code == 201 and r.json()["seller"] == name and read == []
+
+
+def test_seller_input_that_cannot_work_says_what_to_do(client, register):
+    headers, _ = register()
+    for value in ("PCB-Tronic24 de", "https://www.ebay.de/str/pcbtronic24de", "https://example.com/shop"):
+        r, checked, _ = _add_seller(client, headers, value)
+        assert r.status_code == 422 and "Link zu einem Produkt" in r.json()["detail"], value
+        assert checked == []
+    link = "https://www.ebay.de/itm/389071504331"
+    assert _add_seller(client, headers, link, None)[0].status_code == 404  # listing ended
+    assert _add_seller(client, headers, link, ValueError("down"))[0].status_code == 502
+    assert client.get("/market-research/sellers", headers=headers).json() == []

@@ -10,7 +10,7 @@
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
     <script src="../site-logo.js"></script>
-    <script src="../translations.js?v=147"></script>
+    <script src="../translations.js?v=148"></script>
     <script src="../i18n.js"></script>
     <script src="../list-numbers.js"></script>
 </head>
@@ -299,7 +299,7 @@
                 Die Differenz zur Nacht davor sind die Verkäufe des Tages. Der Verlauf beginnt mit dem Tag, an dem du den Händler hinzufügst.
             </p>
             <form onsubmit="event.preventDefault(); sellerWatch.add()" class="flex gap-3 mb-4">
-                <input type="text" id="watch-input" maxlength="64" required data-i18n-placeholder="watch.placeholder" placeholder="eBay-Verkäufername, z.B. medimops"
+                <input type="text" id="watch-input" maxlength="1000" required data-i18n-placeholder="watch.placeholder" placeholder="Verkäufername oder Link zu einem Produkt des Händlers"
                        class="flex-1 px-3 py-2.5 rounded-lg bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 <button type="submit" id="watch-add-btn" class="bg-brand hover:bg-brand-hover text-ink font-semibold px-6 rounded-lg transition whitespace-nowrap">
                     <span data-i18n="watch.addButton">+ Beobachten</span>
@@ -790,7 +790,7 @@
         setToggle("mode", "product");
         setToggle("site", "ebay");
     </script>
-    <script src="seller-watch.js?v=2"></script>
+    <script src="seller-watch.js?v=3"></script>
     <script src="item-watch.js?v=1"></script>
     <script src="toast.js"></script>
 </body>
