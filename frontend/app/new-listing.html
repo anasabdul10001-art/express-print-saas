@@ -56,10 +56,10 @@
             <label id="picture_color_box" class="hidden">Hintergrundfarbe <input id="picture_color" type="color" value="#DCE6F2" class="mt-1 block w-full h-10 p-1 border border-slate-300 rounded cursor-pointer"></label>
         </div>
         <p class="text-slate-500">Jedes Bild wird 1600 × 1600 groß, das Produkt wird nicht abgeschnitten. Der Farbverlauf wirkt bei Fotos mit weißem Hintergrund; andere Fotos kommen auf eine weiße Karte.</p>
-        <label id="drop_zone" class="block border-2 border-dashed border-slate-300 rounded-lg p-5 text-center cursor-pointer hover:border-brand">
+        <label id="drop_zone" tabindex="0" role="button" class="block border-2 border-dashed border-slate-300 rounded-lg p-5 text-center cursor-pointer hover:border-brand">
             <span class="font-semibold">Fotos auswählen</span> oder hierher ziehen
             <span class="block text-slate-500">JPG, PNG, WEBP oder GIF, je bis 15 MB, höchstens 12 Bilder. Einfügen mit Strg+V geht auch.</span>
-            <input id="picture_files" type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only">
+            <input id="picture_files" type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" class="hidden">
         </label>
         <div id="picture_progress" class="hidden p-3 rounded bg-amber-50 text-amber-900" role="status"></div>
         <div id="picture_list" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
@@ -410,6 +410,7 @@ async function uploadFiles(files) {
         }
     } finally { busy(false); pictureProgress(""); }
 }
+$("drop_zone").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("picture_files").click(); } };
 $("picture_files").onchange = () => { addFiles($("picture_files").files); $("picture_files").value = ""; };
 ["dragover", "dragleave", "drop"].forEach(type => $("drop_zone").addEventListener(type, e => {
     e.preventDefault();
