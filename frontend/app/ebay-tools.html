@@ -232,7 +232,8 @@ function note(text, isError) {
 async function sendReply() {
     const c = CHAT, text = document.getElementById("chat-text").value.trim(), button = document.getElementById("chat-send");
     if (!text) { note("Bitte zuerst eine Antwort schreiben.", true); return; }
-    if (text.toUpperCase().includes("[BITTE")) { note("Bitte zuerst die Stellen [BITTE ERGÄNZEN …] ausfüllen.", true); return; }
+    const left = text.match(/\[\s*\p{L}[^\]]*\]|\[BITTE/iu); // [BITTE ERGÄNZEN: …] or masked data such as [SENDUNGSNUMMER]
+    if (left) { note(`Bitte zuerst ${left[0]} ersetzen oder löschen.`, true); return; }
     button.disabled = true;
     note("Wird gesendet …", false);
     try {

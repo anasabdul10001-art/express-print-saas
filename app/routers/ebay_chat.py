@@ -1,5 +1,6 @@
 """eBay messages as conversations, with translation and a drafted reply (buyer_chat_service.py)."""
 
+import re
 from uuid import UUID
 
 import httpx
@@ -40,6 +41,10 @@ def conversations(current_user: User = Depends(get_current_user), db: Session = 
             "errors": errors, "ai_configured": ai_reply_service.configured(), "ai_auto": tenant.ai_chat_enabled}
 
 
+# [BITTE ERGÄNZEN: …], or a mark of masked data such as [SENDUNGSNUMMER]: nothing a buyer should read
+_PLACEHOLDER = re.compile(r"\[\s*[^\W\d_][^\]]*\]|\[BITTE", re.I)
+
+
 class ReplyIn(BaseModel):
     account_id: UUID
     message_id: str = Field(min_length=1, max_length=50)
@@ -52,8 +57,9 @@ def reply(body: ReplyIn, current_user: User = Depends(get_current_user), db: Ses
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=422, detail="Bitte einen Text eingeben.")
-    if "[BITTE" in text.upper():
-        raise HTTPException(status_code=422, detail="Bitte zuerst die Stellen [BITTE ERGÄNZEN …] ausfüllen.")
+    left = _PLACEHOLDER.search(text)
+    if left:
+        raise HTTPException(status_code=422, detail=f"Bitte zuerst {left[0]} ersetzen oder löschen.")
     account = db.query(EbayAccount).filter(EbayAccount.id == body.account_id,
                                            EbayAccount.tenant_id == current_user.tenant_id,
                                            EbayAccount.status == "CONNECTED").first()

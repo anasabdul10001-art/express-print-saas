@@ -128,7 +128,9 @@ def test_reply_goes_to_the_sender_ebay_names(register, client, monkeypatch):
     assert send().status_code == 200
     assert "<RecipientID>anna</RecipientID>" in fake.out[0] and "<ParentMessageID>e1</ParentMessageID>" in fake.out[0]
     assert "Ja &lt;gern&gt; &amp; bald" in fake.out[0] and "<DisplayToPublic>false</DisplayToPublic>" in fake.out[0]
-    assert send(text="Kommt am [BITTE ERGÄNZEN: Datum]").status_code == 422
+    for mark in ("[BITTE ERGÄNZEN: Datum]", "[SENDUNGSNUMMER]", "[PLZ ORT]", "[E-MAIL]", "[Bitte Datum"):
+        refused = send(text=f"Kommt am {mark}")
+        assert refused.status_code == 422 and mark.split()[0].rstrip("]") in refused.json()["detail"], mark
     assert send(text="   ").status_code == 422 and send(text="x" * 2001).status_code == 422
     assert send("2").status_code == 502 and send("3").status_code == 502 and send("99").status_code == 502
     other, _ = register()
