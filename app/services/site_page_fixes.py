@@ -26,6 +26,9 @@ CUSTOMERS_PAGE = (
 )
 
 # the withdrawal page no longer applies, so the FAQ must not point to it
+# our own earlier cookie text, which did not list everything the browser keeps
+OLD_COOKIE_ITEM = "<li>deine Einstellungen für den Etikettendruck,</li>"
+
 FAQ_WITHDRAWAL = re.compile(r"(AGB\s*(?:</a>)?)\s+und\s+im\s+(?:<a[^>]*>)?\s*Widerrufsrecht\s*(?:</a>)?")
 
 
@@ -40,7 +43,7 @@ def _replacement(slug: str, content: str) -> str | None:
         return legal_texts.policies()
     if slug == "withdrawal" and (draft or "Muster-Widerrufsformular" in content):
         return legal_texts.WITHDRAWAL
-    if slug == "cookies" and ("Sitzungs-Token" in content or "insbesondere" in content):
+    if slug == "cookies" and ("Sitzungs-Token" in content or "insbesondere" in content or OLD_COOKIE_ITEM in content):
         return legal_texts.COOKIES
     if slug == "status" and "per E-Mail an betroffene" in " ".join(content.split()):
         return legal_texts.STATUS
