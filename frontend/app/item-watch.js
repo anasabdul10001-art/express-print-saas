@@ -4,6 +4,8 @@
 (function () {
     let items = [];
     const openHistory = {};  // watchId -> rows | "loading"
+    let marked = null;       // the product an alert pointed to
+    let loaded = false;
 
     function esc(value) {
         return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -57,7 +59,7 @@
         empty.classList.toggle("hidden", items.length > 0);
         table.classList.toggle("hidden", items.length === 0);
         body.innerHTML = items.map(i => `
-            <tr class="hover:bg-slate-50 ${i.status === "ended" ? "opacity-60" : ""}">
+            <tr id="item-watch-${i.id}" class="${i.id === marked ? "bg-sky-50" : "hover:bg-slate-50"} ${i.status === "ended" ? "opacity-60" : ""}">
                 <td class="px-2 py-2 w-14">${i.image_url ? `<img src="${esc(i.image_url)}" class="w-12 h-12 object-cover rounded" loading="lazy" onerror="this.style.display='none'">` : ""}</td>
                 <td class="px-2 py-2 min-w-[16rem]">
                     <a href="${esc(i.item_web_url)}" target="_blank" rel="noopener" class="font-medium text-slate-900 hover:text-brand-deep line-clamp-2">${esc(i.title || ("eBay " + i.item_id))}</a>
@@ -76,10 +78,26 @@
             </tr>${historyRow(i)}`).join("");
     }
 
+    // Opened from an alert: ?item=<eBay number> opens the history of that product.
+    let alertItem = new URLSearchParams(location.search).get("item");
+    async function showAlertItem() {
+        const item = items.find(i => i.item_id === alertItem);
+        alertItem = null;
+        if (!item) return;
+        marked = item.id;
+        await history(item.id);
+        const row = document.getElementById(`item-watch-${item.id}`);
+        if (row) row.scrollIntoView({ block: "center" });
+    }
+
     async function load() {
         try {
             items = await api("");
             render();
+            if (alertItem) showAlertItem();
+            // This table sits above the sellers and pushes them down when it appears.
+            else if (/^#(item-)?watch-section$/.test(location.hash) && !loaded) document.querySelector(location.hash).scrollIntoView({ block: "start" });
+            loaded = true;
             if (items.some(i => i.status === "waiting")) setTimeout(load, 20000);
         } catch (err) { /* not critical on page load */ }
     }

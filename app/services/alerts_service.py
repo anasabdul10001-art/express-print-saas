@@ -2,9 +2,13 @@
 Things the seller should act on, worked out on demand from data we already have.
 Nothing is stored: an alert disappears once its cause is gone. The morning e-mail
 (alert_email_service.py) sends the same list.
+
+"items" are the texts, "links" (same order) the page showing exactly that order, product,
+listing or connection; "link" opens everything the alert is about.
 """
 
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func
@@ -24,16 +28,24 @@ LOW_STOCK_DAYS = 14        # warn when the stock lasts no longer than this
 SHIP_AFTER_HOURS = 24      # an order this old should have been shipped
 SHIP_WINDOW_DAYS = 14      # older ones are more likely unsynced history than forgotten parcels
 TOKEN_WARNING_DAYS = 30
-MAX_ITEMS = 5
+MAX_ITEMS = 5              # per alert in the e-mail
+MAX_ITEMS_PAGE = 50        # per alert behind the bell
 WATCH_RECENT_DAYS = 2      # watch alerts only for what the last two nightly reads found
 SPIKE_MIN_SOLD = 5         # a watched seller's listing that sold at least this many since the read before
 BERLIN = ZoneInfo("Europe/Berlin")
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 
 
-def _alert(kind: str, severity: str, title: str, items: list[str], link: str) -> dict:
+def _alert(kind: str, severity: str, title: str, items: list[tuple[str, str]], link: str) -> dict:
+    """items: (text, link to exactly that thing)."""
     return {"type": kind, "severity": severity, "title": title, "count": len(items),
-            "items": items[:MAX_ITEMS], "link": link}
+            "items": [text for text, _ in items], "links": [target for _, target in items], "link": link}
+
+
+def _listed(kind: str, severity: str, title: str, items: list[tuple[str, object]], page: str, name: str) -> dict:
+    """An alert about orders or products: each has its own link, the alert's link shows all of them."""
+    return _alert(kind, severity, title, [(text, f"{page}?{name}={key}") for text, key in items],
+                  f"{page}?{name}=" + ",".join(str(key) for _, key in items[:MAX_ITEMS_PAGE]))
 
 
 def _short(text: str) -> str:
@@ -63,10 +75,12 @@ def _watch_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
         new, old = last_two[0].price, last_two[1].price
         title = db.query(TrackedItem.title).filter(TrackedItem.legacy_item_id == legacy_id).scalar() or legacy_id
         change = (new - old) / old * 100 if old else 0
-        changes.append((-abs(change), f"{_short(title)}: {_euro(old)} → {_euro(new)} ({change:+.0f} %)"))
+        changes.append((-abs(change), f"{_short(title)}: {_euro(old)} → {_euro(new)} ({change:+.0f} %)",
+                        "market-research.html?" + urlencode({"item": legacy_id})))
     if changes:
         alerts.append(_alert("competitor_price", "warning", "Preisänderung bei beobachteten Produkten",
-                             [text for _, text in sorted(changes)], "market-research.html"))
+                             [(text, link) for _, text, link in sorted(changes)],
+                             "market-research.html#item-watch-section"))
 
     spikes = []
     for (seller,) in db.query(WatchedSeller.seller).filter(WatchedSeller.tenant_id == tenant_id).all():
@@ -82,14 +96,16 @@ def _watch_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
         for item_id, sold in rows:
             title = db.query(SellerListing.title).filter(SellerListing.seller == seller,
                                                          SellerListing.item_id == item_id).scalar() or item_id
-            spikes.append((-sold, f"{seller}: {_short(title)} – {sold} verkauft{days}"))
+            spikes.append((-sold, f"{seller}: {_short(title)} – {sold} verkauft{days}",
+                           "market-research.html?" + urlencode({"seller": seller, "listing": title})))
     if spikes:
         alerts.append(_alert("seller_spike", "info", "Starke Verkäufe bei beobachteten Händlern",
-                             [text for _, text in sorted(spikes)], "market-research.html"))
+                             [(text, link) for _, text, link in sorted(spikes)],
+                             "market-research.html#watch-section"))
     return alerts
 
 
-def build_alerts(db: Session, tenant_id, now: datetime | None = None) -> list[dict]:
+def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items: int = MAX_ITEMS) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     sold_at = func.coalesce(Order.ordered_at, Order.created_at)
     orders = (
@@ -108,11 +124,12 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None) -> list[di
         if (order.status in ("new", "ready_to_print", "printed")
                 and timedelta(hours=SHIP_AFTER_HOURS) <= age <= timedelta(days=SHIP_WINDOW_DAYS)
                 and not order_money.fully_refunded(order)):
-            waiting.append((age, order.external_order_ref or "ohne Referenz"))
+            waiting.append((age, order.external_order_ref or "ohne Referenz", str(order.id)))
     if waiting:
         waiting.sort(reverse=True)
-        alerts.append(_alert("unshipped", "critical", "Bestellungen warten auf den Versand",
-                             [f"{ref} (seit {age.days} Tg.)" for age, ref in waiting], "orders.html"))
+        alerts.append(_listed("unshipped", "critical", "Bestellungen warten auf den Versand",
+                              [(f"{ref} (seit {age.days} Tg.)", key) for age, ref, key in waiting],
+                              "orders.html", "order"))
 
     # Connections that stopped working or are about to.
     broken, expiring = [], []
@@ -120,18 +137,19 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None) -> list[di
                                ("Amazon", AmazonAccount, "seller_id")):
         for account in db.query(model).filter(model.tenant_id == tenant_id).all():
             who = f"{label}: {getattr(account, name) or 'Konto'}"
+            link = f"dashboard.html#{label.lower()}-connection"
             if account.status == "ERROR":
-                broken.append(who)
+                broken.append((who, link))
             expires = getattr(account, "refresh_token_expires_at", None)
             if account.status == "CONNECTED" and expires:
                 left = _aware(expires) - now
                 if left <= timedelta(days=TOKEN_WARNING_DAYS):
-                    expiring.append(f"{who} (noch {max(left.days, 0)} Tg.)")
+                    expiring.append((f"{who} (noch {max(left.days, 0)} Tg.)", link))
     if broken:
         alerts.append(_alert("connection_error", "critical", "Verbindung gestört – bitte neu verbinden",
-                             broken, "dashboard.html"))
+                             broken, broken[0][1]))
     if expiring:
-        alerts.append(_alert("connection_expiring", "warning", "Verbindung läuft bald ab", expiring, "dashboard.html"))
+        alerts.append(_alert("connection_expiring", "warning", "Verbindung läuft bald ab", expiring, expiring[0][1]))
 
     # Stock, judged by what actually sold.
     sold: dict = {}
@@ -147,18 +165,19 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None) -> list[di
         if not units:
             continue
         if product.stock_quantity <= 0:
-            empty.append((-units, f"{_short(product.title)} ({units} verkauft in {SALES_WINDOW_DAYS} Tg.)"))
+            empty.append((-units, f"{_short(product.title)} ({units} verkauft in {SALES_WINDOW_DAYS} Tg.)",
+                          str(product.id)))
         else:
             days_left = product.stock_quantity * SALES_WINDOW_DAYS / units
             if days_left <= LOW_STOCK_DAYS:
                 low.append((days_left, f"{_short(product.title)} ({product.stock_quantity} Stück, "
-                                       f"reicht ca. {max(int(days_left), 1)} Tg.)"))
+                                       f"reicht ca. {max(int(days_left), 1)} Tg.)", str(product.id)))
     if empty:
-        alerts.append(_alert("out_of_stock", "critical", "Verkaufsstarke Artikel sind ausverkauft",
-                             [text for _, text in sorted(empty)], "products.html"))
+        alerts.append(_listed("out_of_stock", "critical", "Verkaufsstarke Artikel sind ausverkauft",
+                              [(text, key) for _, text, key in sorted(empty)], "products.html", "product"))
     if low:
-        alerts.append(_alert("low_stock", "warning", "Bestand wird bald knapp",
-                             [text for _, text in sorted(low)], "products.html"))
+        alerts.append(_listed("low_stock", "warning", "Bestand wird bald knapp",
+                              [(text, key) for _, text, key in sorted(low)], "products.html", "product"))
 
     # Orders that lost money (only where every cost is known).
     losses = []
@@ -166,18 +185,20 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None) -> list[di
         if order.items and all(item.purchase_price is not None for item in order.items):
             result = order_money.profit(order)
             if result < 0:
-                losses.append((result, order.external_order_ref or "ohne Referenz"))
+                losses.append((result, order.external_order_ref or "ohne Referenz", str(order.id)))
     if losses:
-        alerts.append(_alert("loss", "warning", f"Bestellungen mit Verlust (letzte {SALES_WINDOW_DAYS} Tage)",
-                             [f"{ref}: {result:.2f} €".replace(".", ",") for result, ref in sorted(losses)],
-                             "orders.html"))
+        alerts.append(_listed("loss", "warning", f"Bestellungen mit Verlust (letzte {SALES_WINDOW_DAYS} Tage)",
+                              [(f"{ref}: {result:.2f} €".replace(".", ","), key) for result, ref, key in sorted(losses)],
+                              "orders.html", "order"))
 
     # Without a purchase price there is no real profit figure.
-    no_cost = [_short(p.title) for p in products
+    no_cost = [(_short(p.title), str(p.id)) for p in products
                if p.purchase_price is None and (p.stock_quantity > 0 or p.id in sold)]
     if no_cost:
-        alerts.append(_alert("missing_cost", "info", "Einkaufspreis fehlt – Gewinn ist unvollständig",
-                             no_cost, "products.html"))
+        alerts.append(_listed("missing_cost", "info", "Einkaufspreis fehlt – Gewinn ist unvollständig",
+                              no_cost, "products.html", "product"))
 
     alerts += _watch_alerts(db, tenant_id, now)
+    for alert in alerts:
+        alert["items"], alert["links"] = alert["items"][:max_items], alert["links"][:max_items]
     return sorted(alerts, key=lambda a: SEVERITY_ORDER[a["severity"]])

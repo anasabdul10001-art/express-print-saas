@@ -1,7 +1,7 @@
 """
 The morning e-mail: once a day, from 7:00 Berlin time, every account that has it switched on
 (Tenant.alert_email_enabled, on by default) gets the alerts that are open right now - the same
-list as on the dashboard (alerts_service.py). No alerts = no e-mail.
+list as behind the bell (alerts_service.py). No alerts = no e-mail.
 
 Tenant.alert_email_sent_on is set before sending, in one UPDATE that only succeeds for the first
 caller, so two app instances never send the same morning twice. A failed send is not repeated
@@ -24,7 +24,7 @@ from app.services import alerts_service, email_service
 log = logging.getLogger("alert_email")
 BERLIN = ZoneInfo("Europe/Berlin")
 SEND_FROM_HOUR = 7
-# Shown on the dashboard, but nothing to e-mail about every single morning.
+# Shown behind the bell, but nothing to e-mail about every single morning.
 NOT_EMAILED = {"missing_cost"}
 
 
