@@ -108,6 +108,25 @@
         }
     }
 
+    // A soft curve through every point (monotone cubic). It never swings past a point, so
+    // it shows no amount that was not there: no dip below zero, no peak above the best day.
+    function curve(points) {
+        const n = points.length;
+        const at = (x, y) => `${x.toFixed(1)} ${y.toFixed(1)}`;
+        const slopes = points.slice(1).map((p, i) => (p.y - points[i].y) / (p.x - points[i].x));
+        const tangents = points.map((p, i) => {
+            if (i === 0 || i === n - 1) return 0;
+            const [a, b] = [slopes[i - 1], slopes[i]];
+            return a * b <= 0 ? 0 : 2 * a * b / (a + b); // flat at every high and low
+        });
+        return points.map((p, i) => {
+            if (i === 0) return `M ${at(p.x, p.y)}`;
+            const before = points[i - 1];
+            const third = (p.x - before.x) / 3;
+            return `C ${at(before.x + third, before.y + tangents[i - 1] * third)} ${at(p.x - third, p.y - tangents[i] * third)} ${at(p.x, p.y)}`;
+        }).join(" ");
+    }
+
     function render() {
         if (!history || !history.length) return;
         const metric = metricSelect.value; // "revenue" or "profit"
@@ -117,10 +136,12 @@
             : { line: "#dc2626", fill: "#fee2e2" };
         const values = history.map(p => Number(p[metric]));
         const sum = key => history.reduce((s, p) => s + Number(p[key]), 0);
-        totals.textContent = `${t("dashboard.chartRevenue")}: ${money(sum("revenue"))}  ·  `
-            + `${t("dashboard.chartMargin")}: ${money(sum("profit"))}  ·  `
-            + `${t("dashboard.chartOrders")}: ${sum("orders")}`
-            + (monthly ? `  ·  ${t("dashboard.chartPerMonth")}` : "");
+        totals.innerHTML = [
+            [t("dashboard.chartRevenue"), money(sum("revenue"))],
+            [t("dashboard.chartMargin"), money(sum("profit"))],
+            [t("dashboard.chartOrders"), sum("orders")],
+        ].map(([label, value]) => `<div><p class="text-xs text-slate-500">${label}</p><p class="text-lg font-bold">${value}</p></div>`).join("")
+            + (monthly ? `<p class="self-end text-xs text-slate-500 pb-1">${t("dashboard.chartPerMonth")}</p>` : "");
 
         const width = Math.max(container.clientWidth, 260);
         const height = 300;
@@ -156,7 +177,7 @@
             x: history.length > 1 ? margin.left + i * stepX : margin.left + plotW / 2,
             y: yOf(values[i]),
         }));
-        const line = points.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
+        const line = curve(points);
         const area = `${line} L ${points[points.length - 1].x.toFixed(1)} ${zeroY.toFixed(1)} L ${points[0].x.toFixed(1)} ${zeroY.toFixed(1)} Z`;
 
         const dateText = point => parse(point.date).toLocaleDateString(locale(), monthly
