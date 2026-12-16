@@ -1,5 +1,6 @@
 import logging
 import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
@@ -260,8 +261,12 @@ def get_print_job_label(job_id: str, db: Session = Depends(get_db)):
     job = db.query(PrintJob).filter(PrintJob.id == job_id).first()
     if not job or not job.label_pdf_data:
         raise HTTPException(status_code=404, detail="Label not found")
+    data = job.label_pdf_data
+    if job.label_fetched_at is None:
+        job.label_fetched_at = datetime.now(timezone.utc)  # from now on it may be on paper: never given out again
+        db.commit()
     # Only the label or stamp itself: the packing slip was removed on purpose.
-    return Response(content=job.label_pdf_data, media_type="application/pdf")
+    return Response(content=data, media_type="application/pdf")
 
 
 @router.patch("/{job_id}/status")

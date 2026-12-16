@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy.orm import Session
 
@@ -12,7 +14,7 @@ from app.schemas.print_agent import (
     PrintAgentDisabledUpdate,
     PrintAgentOut,
 )
-from app.services import agent_idle_cache
+from app.services import agent_idle_cache, print_recovery_service
 from app.services.agent_release import DOWNLOAD_URL, latest_version, parse_version
 
 router = APIRouter(prefix="/print-agents", tags=["print-agents"])
@@ -98,6 +100,14 @@ def update_print_agent(
     return agent
 
 
+@router.get("/{agent_id}/check")
+def check_credentials(agent_id: str, agent: PrintAgent = Depends(get_print_agent_from_api_key)):
+    """For the print program's settings window: are the ID and key right? Never hands out a print job."""
+    if str(agent.id) != agent_id:
+        raise HTTPException(status_code=403, detail="API key does not match this agent_id")
+    return {"ok": True}
+
+
 @router.get("/{agent_id}/next-job")
 def get_next_job(
     agent_id: str,
@@ -135,6 +145,7 @@ def get_next_job(
 
     from app.routers.internetmarke import queue_waiting_stamps  # here: avoids a circular import at start
     queue_waiting_stamps(db, agent)
+    undecided = print_recovery_service.return_lost_jobs(db, agent)
 
     job = (
         db.query(PrintJob)
@@ -144,10 +155,12 @@ def get_next_job(
     )
 
     if not job:
-        agent_idle_cache.remember(agent_id, key_hash, seen)
+        if not undecided:  # otherwise the next poll must look again
+            agent_idle_cache.remember(agent_id, key_hash, seen)
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     job.status = "processing"
+    job.taken_at = datetime.now(timezone.utc)
     db.commit()
 
     return {
