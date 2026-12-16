@@ -256,14 +256,90 @@ async function sendReply() {
     if (CHAT === c) { renderChat(); note("Gesendet.", false); }
 }
 
+// --- Rückgaben: every button asks first; what eBay does not offer right now is not shown ---
+let RETURNS = [];
+const deDate = (v, time) => v ? new Date(v).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", ...(time ? { hour: "2-digit", minute: "2-digit" } : {}) }) : "";
+const returnLink = r => `https://www.ebay.de/rtn/Return/ReturnsDetail?returnId=${encodeURIComponent(r.id)}`;
+function returnCard(r, i) {
+    const hours = r.respond_by ? (new Date(r.respond_by) - Date.now()) / 3600000 : null;
+    const urgent = hours !== null && hours <= 48;
+    const button = (action, text, strong) => `<button onclick="answerReturn(${i}, '${action}', this)" class="text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
+    const buttons = [
+        r.actions.includes("approve") ? button("approve", "Rückgabe annehmen", true) : "",
+        r.actions.includes("received") ? button("received", "Ware ist angekommen", true) : "",
+        r.actions.includes("refund") ? button("refund", "Geld erstatten…", !r.actions.includes("approve") && !r.actions.includes("received")) : "",
+        r.restockable ? `<button onclick="restock(${i}, this)" class="text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Ware zurück ins Lager</button>` : "",
+    ].join("");
+    return `<div id="return-${esc(r.id)}" class="bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
+        <div class="flex flex-wrap justify-between gap-2">
+            <b>${esc(r.title || "Artikel " + (r.item_id || ""))}${r.quantity > 1 ? ` · ${esc(r.quantity)} Stück` : ""}</b>
+            <span class="px-2 py-0.5 rounded text-xs font-semibold ${r.open ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}">${esc(r.status)}</span>
+        </div>
+        <div class="text-slate-600">${esc(r.buyer)} · ${esc(deDate(r.date))} · ${esc(r.account)}${r.order_ref ? ` · ${r.order_id ? `<a class="underline" href="orders.html?order=${encodeURIComponent(r.order_id)}">Bestellung ${esc(r.order_ref)}</a>` : "Bestellung " + esc(r.order_ref)}` : ""}</div>
+        <div><b>Grund:</b> ${esc(r.reason || "nicht angegeben")}${r.comment ? `<div class="mt-1 p-2 rounded bg-slate-50 text-slate-700 whitespace-pre-wrap">${esc(r.comment)}</div>` : ""}</div>
+        ${r.due || r.respond_by ? `<div class="${urgent ? "text-red-700" : "text-slate-700"}"><b>Nächster Schritt:</b> ${esc(r.due || "Antwort nötig")}${r.respond_by ? ` bis ${esc(deDate(r.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}</div>` : ""}
+        ${r.refunded ? `<div class="text-slate-600">Erstattet: ${euro(r.refunded)}</div>` : r.refund_sent ? `<div class="text-slate-600">Erstattung an eBay geschickt.</div>` : r.open && r.estimated ? `<div class="text-slate-600">Voraussichtliche Erstattung: ${euro(r.estimated)}</div>` : ""}
+        ${r.rma ? `<div class="text-slate-600">eBay verlangt hier eine Rücksendenummer. Bitte bei eBay annehmen.</div>` : ""}
+        ${r.restocked ? `<div class="text-emerald-700">Ware ist wieder im Lager.</div>` : ""}
+        <div class="flex flex-wrap items-center gap-2 pt-1">${buttons}<a class="underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">${r.open ? "Ablehnen, Teilerstattung und mehr bei eBay" : "Bei eBay ansehen"}</a></div>
+    </div>`;
+}
+async function answerReturn(i, action, button) {
+    const r = RETURNS[i], body = { action };
+    button.disabled = true;
+    try {
+        if (action === "approve") {
+            if (!confirm(`Rückgabe von ${r.buyer} annehmen? Der Käufer darf die Ware dann zurückschicken. Das lässt sich nicht zurücknehmen.`)) return;
+        } else if (action === "received") {
+            if (!confirm("Ist die Ware bei dir angekommen? eBay erwartet danach die Erstattung.")) return;
+        } else {
+            const p = await api(`/ebay/returns/${r.account_id}/${r.id}/refund-preview`);
+            const money = v => Number(v).toFixed(2).replace(".", ",") + " " + (p.currency === "EUR" ? "€" : p.currency);
+            const early = r.actions.includes("approve") || r.actions.includes("received") ? "\n\nAchtung: Die Ware ist noch nicht als angekommen bestätigt. Wenn du jetzt erstattest, bekommst du sie vielleicht nicht zurück." : "";
+            if (!confirm(`${money(p.total)} an ${r.buyer} zurückzahlen?\n\n${p.items.map(x => `${x.label}: ${money(x.amount)}`).join("\n")}${early}\n\nDas lässt sich nicht zurücknehmen.`)) return;
+            body.amount = p.total;
+        }
+        const done = await api(`/ebay/returns/${r.account_id}/${r.id}`, { method: "POST", body: JSON.stringify(body) });
+        await open("cases");
+        banner(done.message, false);
+    } catch (e) {
+        banner(e instanceof TypeError ? "Keine Verbindung. Bitte bei eBay prüfen, ob es geklappt hat." : e.message, true);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    } finally { button.disabled = false; }
+}
+async function restock(i, button) {
+    const r = RETURNS[i];
+    if (!confirm(`Ist die Ware da und wieder verkäuflich? Dann kommen ${r.quantity} Stück zurück ins Lager und in deine verbundenen Angebote.`)) return;
+    button.disabled = true;
+    try {
+        await api(`/orders/${r.order_id}/refund`, { method: "PATCH", body: JSON.stringify({ item_returned_to_stock: true }) });
+        await open("cases");
+        banner("Ware ist wieder im Lager.", false);
+    } catch (e) { banner(e instanceof TypeError ? "Keine Verbindung. Bitte die Seite neu laden." : e.message, true); button.disabled = false; }
+}
 async function showCases() {
-    const d = await api("/ebay/cases");
-    const label = { return: "Rückgabe", cancellation: "Stornierung", inquiry: "Anfrage", dispute: "Zahlungsstreit" };
-    panel.innerHTML = errorsBox(d.errors) + (d.items.length ? numbered(d.items.map(c => `
+    const [back, d] = await Promise.all([api("/ebay/returns"), api("/ebay/cases").catch(e => ({ items: [], errors: [e.message] }))]);
+    RETURNS = back.items;
+    const label = { cancellation: "Stornierung", inquiry: "Anfrage", dispute: "Zahlungsstreit" };
+    const cards = open => RETURNS.map((r, i) => r.open === open ? returnCard(r, i) : "").join("");
+    const closed = RETURNS.filter(r => !r.open).length;
+    panel.innerHTML = errorsBox([...back.errors, ...d.errors]) + `
+        <h2 class="text-lg font-bold">Offene Rückgaben</h2>
+        ${cards(true) ? numbered(cards(true)) : back.errors.length ? "" : "<p class='text-slate-600'>Keine offenen Rückgaben.</p>"}
+        ${closed ? `<details id="closed-returns"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Rückgaben der letzten 90 Tage (${closed})</summary><div class="mt-2">${numbered(cards(false))}</div></details>` : ""}
+        <h2 class="text-lg font-bold pt-4">Stornierungen, Anfragen und Streitfälle</h2>
+        ${d.items.length ? numbered(d.items.map(c => `
         <div class="bg-white border border-slate-200 rounded-xl p-3 text-sm flex justify-between gap-3">
             <span><b>${label[c.type]}</b> · ${esc(c.buyer)} · ${esc(c.detail)}</span>
             <span class="text-slate-500">${esc(c.status)} · ${esc((c.date || "").slice(0, 10))}</span>
-        </div>`).join("")) : "<p class='text-slate-500'>Keine offenen Fälle.</p>");
+        </div>`).join("")) : d.errors.length ? "" : "<p class='text-slate-600'>Keine Fälle.</p>"}`;
+    const wanted = new URLSearchParams(location.search).get("return");
+    const card = wanted && document.getElementById("return-" + wanted);
+    if (card) { // opened from the bell
+        if (card.closest("details")) card.closest("details").open = true;
+        card.classList.add("ring-2", "ring-orange-400");
+        card.scrollIntoView({ block: "center" });
+    }
 }
 
 async function showTraffic() {
@@ -339,7 +415,8 @@ async function open(tab) {
     try { await TABS[tab](); } catch (e) { panel.innerHTML = ""; banner(e.message, true); }
 }
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => open(b.dataset.tab));
-open("messages");
+const wantedTab = new URLSearchParams(location.search).get("tab");
+open(Object.hasOwn(TABS, wantedTab) ? wantedTab : "messages");
 </script>
     <script src="toast.js"></script>
 </body>

@@ -1,5 +1,5 @@
-"""Read-only eBay extras: shipping policies, listing traffic, returns /
-cancellations / inquiries / payment disputes, and buyer messages.
+"""Read-only eBay extras: shipping policies, listing traffic, cancellations /
+inquiries / payment disputes, and buyer messages.
 
 Everything here only READS from eBay. Each call is wrapped so one failing
 endpoint (missing scope, API not enabled for the keyset, ...) never breaks
@@ -92,7 +92,7 @@ def traffic(account: EbayAccount, db: Session, days: int = 30) -> list[dict]:
     return rows
 
 
-# --- Returns / cancellations / inquiries / disputes -----------------------
+# --- Cancellations / inquiries / disputes ---------------------------------
 
 def _post_order_headers(token: str) -> dict:
     return {"Authorization": f"IAF {token}", "Content-Type": "application/json",
@@ -100,7 +100,8 @@ def _post_order_headers(token: str) -> dict:
 
 
 def cases(account: EbayAccount, db: Session) -> dict:
-    """{'items': [...], 'errors': [...]} - one entry per return/cancellation/inquiry/dispute."""
+    """{'items': [...], 'errors': [...]} - one entry per cancellation/inquiry/dispute.
+    Returns have a service of their own (ebay_return_service.py)."""
     token = ebay_oauth_service.get_valid_access_token(account, db)
     base, basez = API[account.environment], APIZ[account.environment]
     items, errors = [], []
@@ -110,12 +111,6 @@ def cases(account: EbayAccount, db: Session) -> dict:
             items.extend(fn())
         except (ValueError, httpx.HTTPError) as exc:
             errors.append(f"{label}: {exc}")
-
-    def returns():
-        data = _get_json(f"{base}/post-order/v2/return/search", _post_order_headers(token), {"limit": 25})
-        return [{"type": "return", "id": r.get("returnId"), "status": r.get("state"),
-                 "buyer": r.get("buyerLoginName"), "date": (r.get("creationInfo") or {}).get("creationDate", {}).get("value"),
-                 "detail": (r.get("creationInfo") or {}).get("reason")} for r in data.get("members", [])]
 
     def cancellations():
         data = _get_json(f"{base}/post-order/v2/cancellation/search", _post_order_headers(token), {"limit": 25})
@@ -135,7 +130,6 @@ def cases(account: EbayAccount, db: Session) -> dict:
                  "buyer": d.get("buyerUsername"), "date": d.get("openDate"), "detail": d.get("reason")}
                 for d in data.get("paymentDisputeSummaries", [])]
 
-    run("Rückgaben", returns)
     run("Stornierungen", cancellations)
     run("Anfragen", inquiries)
     run("Zahlungsstreit", disputes)

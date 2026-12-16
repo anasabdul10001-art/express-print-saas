@@ -16,12 +16,13 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.models.amazon_account import AmazonAccount
 from app.models.ebay_account import EbayAccount
+from app.models.ebay_return import EbayReturn
 from app.models.order import Order, OrderItem
 from app.models.product import Product
 from app.models.seller_watch import (SellerDay, SellerListing, SellerListingDay, TrackedItem, TrackedItemDay,
                                      WatchedItem, WatchedSeller)
 from app.models.shopify_account import ShopifyAccount
-from app.services import order_money
+from app.services import ebay_return_service, order_money
 
 SALES_WINDOW_DAYS = 30     # basis for "how fast does this sell"
 LOW_STOCK_DAYS = 14        # warn when the stock lasts no longer than this
@@ -30,6 +31,7 @@ SHIP_WINDOW_DAYS = 14      # older ones are more likely unsynced history than fo
 TOKEN_WARNING_DAYS = 30
 MAX_ITEMS = 5              # per alert in the e-mail
 MAX_ITEMS_PAGE = 50        # per alert behind the bell
+RETURN_URGENT_HOURS = 48    # a return that has to be answered this soon is critical
 WATCH_RECENT_DAYS = 2      # watch alerts only for what the last two nightly reads found
 SPIKE_MIN_SOLD = 5         # a watched seller's listing that sold at least this many since the read before
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -105,6 +107,27 @@ def _watch_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
     return alerts
 
 
+def _return_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
+    """Returns at eBay that wait for the seller; after the deadline eBay may decide for the buyer."""
+    rows = (db.query(EbayReturn, Order.external_order_ref)
+            .join(EbayAccount, EbayAccount.id == EbayReturn.ebay_account_id)
+            .outerjoin(Order, Order.id == EbayReturn.order_id)
+            .filter(EbayReturn.tenant_id == tenant_id, EbayAccount.status == "CONNECTED",
+                    EbayReturn.respond_by.isnot(None), EbayReturn.refund_sent_at.is_(None))
+            .order_by(EbayReturn.respond_by).all())
+    if not rows:
+        return []
+    items = []
+    for row, ref in rows:
+        what = ebay_return_service.DUE.get(row.activity_due, "Antwort nötig")
+        until = _aware(row.respond_by).astimezone(BERLIN)
+        items.append((f"{ref or 'Rückgabe ' + row.return_id}: {what} bis {until:%d.%m. %H:%M}",
+                      "ebay-tools.html?" + urlencode({"tab": "cases", "return": row.return_id})))
+    urgent = _aware(rows[0][0].respond_by) - now <= timedelta(hours=RETURN_URGENT_HOURS)
+    return [_alert("return_due", "critical" if urgent else "warning", "Rückgaben warten auf dich", items,
+                   "ebay-tools.html?tab=cases")]
+
+
 def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items: int = MAX_ITEMS) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     sold_at = func.coalesce(Order.ordered_at, Order.created_at)
@@ -130,6 +153,8 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items:
         alerts.append(_listed("unshipped", "critical", "Bestellungen warten auf den Versand",
                               [(f"{ref} (seit {age.days} Tg.)", key) for age, ref, key in waiting],
                               "orders.html", "order"))
+
+    alerts += _return_alerts(db, tenant_id, now)
 
     # Connections that stopped working or are about to.
     broken, expiring = [], []

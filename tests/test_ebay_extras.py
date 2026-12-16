@@ -53,16 +53,16 @@ def test_cases_collects_all_types_and_tolerates_failures(register, client, monke
     headers = _connect(register, client, monkeypatch)
 
     def fake_get(url, **k):
-        if "return/search" in url:
-            return _Resp({"members": [{"returnId": "R1", "state": "OPEN", "buyerLoginName": "b1"}]})
+        if "cancellation/search" in url:
+            return _Resp({"cancellations": [{"cancelId": "C1", "cancelState": "OPEN", "buyerLoginName": "b1"}]})
         if "payment_dispute" in url:
             return _Resp({"paymentDisputeSummaries": [{"paymentDisputeId": "D1", "paymentDisputeStatus": "OPEN"}]})
         return _Resp(status=403, text="no scope")
 
     monkeypatch.setattr(ebay_extras_service.httpx, "get", fake_get)
     out = client.get("/ebay/cases", headers=headers).json()
-    assert sorted(i["type"] for i in out["items"]) == ["dispute", "return"]
-    assert len(out["errors"]) == 2
+    assert sorted(i["type"] for i in out["items"]) == ["cancellation", "dispute"]
+    assert len(out["errors"]) == 1
 
 
 def test_mask_personal_data():
