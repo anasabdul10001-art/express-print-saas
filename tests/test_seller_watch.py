@@ -42,7 +42,7 @@ class FakeEbay:
         self.categories = categories
         self.calls = []
 
-    def get(self, url, headers=None, params=None, timeout=None):
+    def get(self, url, headers=None, params=None, timeout=None, verify=None):
         self.calls.append((url, dict(params or {})))
         if "item_summary/search" in url:
             if params.get("category_ids"):
@@ -264,7 +264,7 @@ class FakeItem:
     def __init__(self, sold, group=None, status=200, price="7.99"):
         self.sold, self.group, self.status, self.price = sold, group, status, price
 
-    def get(self, url, headers=None, params=None, timeout=None):
+    def get(self, url, headers=None, params=None, timeout=None, verify=None):
         if "get_item_by_legacy_id" in url:
             if self.group is not None or self.status != 200:
                 return _Resp({"errors": [{"errorId": 11006}]}, 400 if self.status == 200 else self.status)

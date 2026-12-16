@@ -87,7 +87,7 @@ def _parse_dt(value: str | None) -> datetime | None:
 
 def _get(path: str, params: dict, token: str, marketplace: str) -> httpx.Response:
     base_url = browse.EBAY_BROWSE_BASE[settings.ebay_environment]
-    return httpx.get(
+    return browse.ebay_get(
         f"{base_url}{path}",
         headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": marketplace},
         params=params,

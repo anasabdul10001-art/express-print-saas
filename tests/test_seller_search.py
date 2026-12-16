@@ -17,7 +17,7 @@ class _Resp:
 def test_seller_and_date_filters_are_sent_and_old_items_dropped():
     calls = []
 
-    def fake_get(url, headers=None, params=None, timeout=None):
+    def fake_get(url, headers=None, params=None, timeout=None, verify=None):
         if "item_summary/search" in url:
             calls.append(dict(params))
             return _Resp({"itemSummaries": [
@@ -52,7 +52,7 @@ def test_date_filter_reads_more_windows_for_a_big_seller():
     """Recent listings beyond the first 200 must not be lost (results vanished)."""
     calls = []
 
-    def fake_get(url, headers=None, params=None, timeout=None):
+    def fake_get(url, headers=None, params=None, timeout=None, verify=None):
         if "item_summary/search" not in url:
             return _Resp({})
         calls.append(dict(params))
@@ -78,7 +78,7 @@ def test_date_filter_reads_more_windows_for_a_big_seller():
 
 
 def test_newest_pass_adds_listings_and_never_breaks_the_search():
-    def fake_get(url, headers=None, params=None, timeout=None):
+    def fake_get(url, headers=None, params=None, timeout=None, verify=None):
         if "item_summary/search" not in url:
             return _Resp({})
         if params.get("sort"):
@@ -99,7 +99,7 @@ def test_newest_pass_adds_listings_and_never_breaks_the_search():
         status_code = 400
         text = "bad sort"
 
-    def failing_sort(url, headers=None, params=None, timeout=None):
+    def failing_sort(url, headers=None, params=None, timeout=None, verify=None):
         if params and params.get("sort"):
             return _Bad({})
         return fake_get(url, headers, params, timeout)
@@ -112,7 +112,7 @@ def test_newest_pass_adds_listings_and_never_breaks_the_search():
 def test_seller_only_search_uses_keyword_list_not_wildcard():
     seen = {}
 
-    def fake_get(url, headers=None, params=None, timeout=None):
+    def fake_get(url, headers=None, params=None, timeout=None, verify=None):
         seen.update(params or {})
         return _Resp({"itemSummaries": []})
 
@@ -124,7 +124,7 @@ def test_seller_only_search_uses_keyword_list_not_wildcard():
 def test_offset_is_passed_to_ebay():
     seen = {}
 
-    def fake_get(url, headers=None, params=None, timeout=None):
+    def fake_get(url, headers=None, params=None, timeout=None, verify=None):
         seen.update(params or {})
         return _Resp({"itemSummaries": []})
 
@@ -136,7 +136,7 @@ def test_offset_is_passed_to_ebay():
 def test_enrich_all_fetches_sales_for_every_result():
     calls = []
 
-    def fake_get(url, headers=None, params=None, timeout=None):
+    def fake_get(url, headers=None, params=None, timeout=None, verify=None):
         if "item_summary/search" in url:
             return _Resp({"itemSummaries": [{"itemId": str(i), "title": "t", "seller": {}} for i in range(30)]})
         calls.append(url)
@@ -151,7 +151,7 @@ def test_enrich_all_fetches_sales_for_every_result():
 
 
 def test_other_sellers_are_dropped_when_ebay_ignores_the_filter():
-    def fake_get(url, headers=None, params=None, timeout=None):
+    def fake_get(url, headers=None, params=None, timeout=None, verify=None):
         if "item_summary/search" in url:
             return _Resp({"itemSummaries": [
                 {"itemId": "1", "title": "a", "seller": {"username": "Rebuy"}},

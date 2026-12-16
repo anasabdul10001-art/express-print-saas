@@ -59,6 +59,16 @@ _cached_token: str | None = None
 _cached_token_expires_at: datetime | None = None
 
 
+# One set of TLS settings for every read. Without it httpx loads all root
+# certificates again for each request, and one search makes about 16: some 25
+# searches at the same time filled the server's 512 MB (16.12.2026).
+_tls = httpx.create_ssl_context()
+
+
+def ebay_get(url: str, headers: dict, params: dict, timeout: float) -> httpx.Response:
+    return httpx.get(url, headers=headers, params=params, timeout=timeout, verify=_tls)
+
+
 def _get_app_token() -> str:
     global _cached_token, _cached_token_expires_at
 
@@ -94,7 +104,7 @@ def _fetch_availability(item_id: str, token: str, marketplace: str, base_url: st
     break the rest of the search results.
     """
     try:
-        resp = httpx.get(
+        resp = ebay_get(
             f"{base_url}/buy/browse/v1/item/{item_id}",
             headers={
                 "Authorization": f"Bearer {token}",
@@ -129,7 +139,7 @@ def fetch_variation_image(legacy_item_id: str, legacy_variation_id: str, marketp
     try:
         token = _get_app_token()
         base_url = EBAY_BROWSE_BASE[settings.ebay_environment]
-        resp = httpx.get(
+        resp = ebay_get(
             f"{base_url}/buy/browse/v1/item/get_item_by_legacy_id",
             headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": marketplace},
             params={"legacy_item_id": legacy_item_id, "legacy_variation_id": legacy_variation_id},
@@ -183,7 +193,7 @@ def search_active_listings(
             page_params["offset"] = page_offset
         if sort:
             page_params["sort"] = sort
-        resp = httpx.get(
+        resp = ebay_get(
             f"{base_url}/buy/browse/v1/item_summary/search",
             headers={
                 "Authorization": f"Bearer {token}",
