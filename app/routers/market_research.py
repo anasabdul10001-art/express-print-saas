@@ -1,3 +1,4 @@
+import threading
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -17,6 +18,16 @@ from app.services.ebay_browse_service import search_active_listings
 
 router = APIRouter(prefix="/market-research", tags=["market-research"])
 
+# A search keeps about 10 connections to eBay busy and the server is small, so only
+# a few run at once and the others wait for their turn. The queue is short: every
+# waiting search also occupies one of the 40 threads that serve all other pages.
+SEARCHES_AT_ONCE = 3
+SEARCHES_IN_LINE = 12
+WAIT_SECONDS = 30
+BUSY_DETAIL = "Gerade laufen sehr viele Suchen. Bitte in ein paar Sekunden noch einmal versuchen."
+_running = threading.BoundedSemaphore(SEARCHES_AT_ONCE)
+_admitted = threading.BoundedSemaphore(SEARCHES_AT_ONCE + SEARCHES_IN_LINE)
+
 
 @router.get("/search", response_model=list[MarketResearchItem])
 def search(
@@ -28,6 +39,7 @@ def search(
     offset: int = Query(0, ge=0, le=9950),
     enrich: str | None = Query(None, description="'all' = Verkaufszahlen fuer alle Ergebnisse laden"),
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
     Searches eBay's current active listings for `q`. Requires login (any
@@ -40,6 +52,24 @@ def search(
         raise HTTPException(status_code=422, detail="Suchbegriff oder Verkäufername angeben")
     if created_after is not None and created_after.tzinfo is None:
         created_after = created_after.replace(tzinfo=timezone.utc)
+    # The login check is done. Give the database connection back now, not after eBay
+    # has answered: there are only 10, and every other page needs one.
+    db.close()
+    if not _admitted.acquire(blocking=False):
+        raise HTTPException(status_code=503, detail=BUSY_DETAIL)
+    try:
+        if not _running.acquire(timeout=WAIT_SECONDS):
+            raise HTTPException(status_code=503, detail=BUSY_DETAIL)
+        try:
+            return _search(response, q, seller, created_after, limit, offset, enrich)
+        finally:
+            _running.release()
+    finally:
+        _admitted.release()
+
+
+def _search(response: Response, q: str, seller: str | None, created_after: datetime | None,
+            limit: int, offset: int, enrich: str | None) -> list[dict]:
     try:
         stats: dict = {}
         results = search_active_listings(
