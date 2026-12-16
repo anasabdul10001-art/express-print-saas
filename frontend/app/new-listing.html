@@ -25,14 +25,47 @@
 
     <section class="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm">
         <h2 class="font-semibold text-base">Aus dem Link deines Lieferanten erstellen</h2>
-        <p class="text-slate-500">Link der Produktseite einfügen, bei der du das Produkt gekauft hast (z. B. AliExpress oder Alibaba). NettoDesk übernimmt Titel und Bilder, bereitet die Bilder quadratisch auf weißem Grund auf, lässt die KI Titel, Beschreibung und Artikelmerkmale schreiben und schlägt eine eBay-Kategorie vor. Es wird nichts eingestellt.</p>
+        <p class="text-slate-500">Link der Produktseite einfügen, bei der du das Produkt gekauft hast (z. B. AliExpress oder Alibaba). NettoDesk übernimmt Titel und Bilder, bereitet die Bilder im unten gewählten Stil auf, lässt die KI Titel, Beschreibung und Artikelmerkmale schreiben und schlägt eine eBay-Kategorie vor. Es wird nichts eingestellt. AliExpress-Links gehen meistens. Alibaba zeigt Servern eine Sicherheitsabfrage: dann nimmst du den zweiten Weg darunter.</p>
         <div class="grid gap-3 sm:grid-cols-[1fr_auto_auto] items-end">
-            <label class="block">Link der Produktseite <input id="supplier_url" type="url" placeholder="https://de.aliexpress.com/item/…" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Link der Produktseite <input id="supplier_url" type="text" inputmode="url" placeholder="https://de.aliexpress.com/item/…" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
             <label class="block">Sprache des Angebots <select id="listing_language" class="mt-1 w-full p-2 border border-slate-300 rounded">
                 <option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="it">Italiano</option><option value="es">Español</option><option value="nl">Nederlands</option><option value="pl">Polski</option></select></label>
             <button type="button" id="from_supplier" class="bg-brand text-ink font-semibold px-4 py-2 rounded">Übernehmen</button>
         </div>
         <div id="supplier_result" class="space-y-2"></div>
+        <details id="own_material" class="border border-slate-200 rounded-lg p-3">
+            <summary class="cursor-pointer font-semibold">Der Link geht nicht? Mit deinen Fotos und kopiertem Text erstellen</summary>
+            <ol class="list-decimal pl-5 mt-2 space-y-1 text-slate-600">
+                <li>Unten bei „Bilder“ deine Fotos hochladen.</li>
+                <li>Auf der Seite des Lieferanten Titel und Beschreibung kopieren und hier einfügen.</li>
+                <li>Auf „Texte schreiben“ drücken.</li>
+            </ol>
+            <label class="block mt-2">Text vom Lieferanten <textarea id="supplier_text" rows="4" maxlength="8000" class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
+            <button type="button" id="from_photos" class="mt-2 bg-brand text-ink font-semibold px-4 py-2 rounded">Texte schreiben</button>
+        </details>
+    </section>
+
+    <section id="pictures_box" class="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm">
+        <h2 class="font-semibold text-base">Bilder <span id="pictures_count" class="text-slate-400 font-normal"></span></h2>
+        <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block">Stil der Bilder <select id="picture_style" class="mt-1 w-full p-2 border border-slate-300 rounded">
+                <option value="white">Weißer Hintergrund</option>
+                <option value="gradient">Farbverlauf mit Schatten</option>
+                <option value="card">Weiße Karte auf Farbe</option>
+                <option value="original">Original (nur quadratisch)</option></select></label>
+            <label id="picture_color_box" class="hidden">Hintergrundfarbe <input id="picture_color" type="color" value="#DCE6F2" class="mt-1 block w-full h-10 p-1 border border-slate-300 rounded cursor-pointer"></label>
+        </div>
+        <p class="text-slate-500">Jedes Bild wird 1600 × 1600 groß, das Produkt wird nicht abgeschnitten. Der Farbverlauf wirkt bei Fotos mit weißem Hintergrund; andere Fotos kommen auf eine weiße Karte.</p>
+        <label id="drop_zone" class="block border-2 border-dashed border-slate-300 rounded-lg p-5 text-center cursor-pointer hover:border-brand">
+            <span class="font-semibold">Fotos auswählen</span> oder hierher ziehen
+            <span class="block text-slate-500">JPG, PNG, WEBP oder GIF, je bis 15 MB, höchstens 12 Bilder. Einfügen mit Strg+V geht auch.</span>
+            <input id="picture_files" type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif" class="sr-only">
+        </label>
+        <div id="picture_progress" class="hidden p-3 rounded bg-amber-50 text-amber-900" role="status"></div>
+        <div id="picture_list" class="grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+        <details><summary class="cursor-pointer text-slate-500">Bild-Adressen von Hand eintragen</summary>
+            <textarea id="picture_urls" rows="3" placeholder="https://… (eine pro Zeile, max. 12)" class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></details>
+        <div id="picture_result" class="space-y-2"></div>
     </section>
 
     <form id="form" class="bg-white border border-slate-200 rounded-xl p-4 grid gap-3 sm:grid-cols-2 text-sm" onsubmit="return false">
@@ -49,7 +82,6 @@
         <label class="block">Menge <input id="quantity" type="number" min="1" value="1" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">Standort (Ort) <input id="location" maxlength="45" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">PLZ <input id="postal_code" maxlength="10" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
-        <label class="block sm:col-span-2">Bild-Adressen (https, eine pro Zeile, max. 12) <textarea id="picture_urls" rows="3" required class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
         <label class="block sm:col-span-2">Artikelmerkmale (eine pro Zeile, „Name: Wert“) <textarea id="specifics" rows="3" placeholder="Marke: Markenlos" class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
         <div id="policy-fields" class="contents">
         <label class="block">Versand <select id="shipping_policy_id" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
@@ -69,6 +101,24 @@
             <option value="">Keine Angabe</option><option value="none">Produkt hat keine EAN („Nicht zutreffend“)</option><option value="code">EAN eingeben</option></select>
             <input id="ean" inputmode="numeric" maxlength="20" placeholder="z. B. 4006381333931" class="hidden mt-1 w-full p-2 border border-slate-300 rounded">
             <span class="block mt-1 text-xs text-slate-500">Manche Kategorien verlangen eine EAN. Steht keine auf der Verpackung: „Produkt hat keine EAN“.</span></label>
+        <fieldset class="sm:col-span-2 border border-slate-200 rounded-lg p-3 grid gap-3 sm:grid-cols-2">
+            <legend class="px-1 font-semibold">Deine Kosten und Lagerdaten (sieht kein Käufer)</legend>
+            <label class="block">Die Beträge gelten <select id="cost_basis" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="piece">je Stück</option><option value="total">für die ganze Lieferung</option></select></label>
+            <label id="cost_pieces_box" class="hidden">Gelieferte Stückzahl <input id="cost_pieces" type="number" min="1" step="1" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <div class="hidden sm:block" id="cost_gap"></div>
+            <label class="block">Einkaufspreis (EUR) <input id="purchase_price" type="number" min="0" step="0.01" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Versand vom Lieferanten (EUR) <input id="supplier_shipping_cost" type="number" min="0" step="0.01" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Verpackung je Stück (EUR) <input id="packaging_cost" type="number" min="0" step="0.01" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">eBay-Provision dieser Kategorie (%) <input id="ebay_fee_percent" type="number" min="0" step="0.01" max="99" placeholder="leer = automatisch" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Regalplatz <input id="shelf_location" maxlength="50" placeholder="z. B. A3-14" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Gewicht je Stück (kg) <input id="weight_kg" type="number" min="0" step="0.001" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <div class="sm:col-span-2 grid grid-cols-3 gap-3">
+            <label class="block">Länge (cm) <input id="length_cm" type="number" min="0" step="1" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Breite (cm) <input id="width_cm" type="number" min="0" step="1" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Höhe (cm) <input id="height_cm" type="number" min="0" step="1" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            </div>
+            <p id="cost_summary" class="sm:col-span-2 text-slate-600"></p>
+        </fieldset>
         <fieldset class="sm:col-span-2 border border-slate-200 rounded-lg p-3">
             <legend class="px-1 font-semibold">Wann soll das Angebot starten?</legend>
             <div class="flex flex-wrap gap-2">
@@ -104,15 +154,26 @@ function show(text, kind) {
     $("result").insertAdjacentHTML("beforeend", `<div class="p-3 rounded ${colour}">${esc(text)}</div>`);
     if (kind !== "warning") showToast(text, kind === "error");
 }
+// The names of the fields as the page shows them, for messages about a refused value.
+const FIELD_NAMES = { title: "Titel", description: "Beschreibung", category_id: "Kategorie-Nummer", price: "Preis", quantity: "Menge",
+    location: "Standort (Ort)", postal_code: "PLZ", picture_urls: "Bilder", sku: "Artikelnummer (SKU)", ean: "EAN", shipping_cost: "Versandkosten",
+    purchase_price: "Einkaufspreis", supplier_shipping_cost: "Versand vom Lieferanten", packaging_cost: "Verpackung", ebay_fee_percent: "eBay-Provision",
+    shelf_location: "Regalplatz", weight_kg: "Gewicht", length_cm: "Länge", width_cm: "Breite", height_cm: "Höhe" };
+function refusedValue(d) {
+    const name = FIELD_NAMES[[...d.loc].reverse().find(part => FIELD_NAMES[part])];
+    const text = String(d.msg || "").replace(/^Value error, /, "");
+    return name ? `${name}: ${d.type === "value_error" ? text : "Wert prüfen"}` : text;
+}
 async function call(path, options) {
     const r = await fetch(API_URL + path, { headers: H, ...options });
     if (r.status === 401) { window.location.href = "../login.html"; throw new Error("login"); }
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Bitte die Eingaben prüfen: " + (data.detail || []).map(d => `${d.loc.at(-1)}: ${d.msg}`).join("; "));
+    if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : Array.isArray(data.detail) ? "Bitte die Eingaben prüfen: " + data.detail.map(refusedValue).join("; ") : `Der Server hat nicht richtig geantwortet (HTTP ${r.status}). Bitte noch einmal versuchen.`);
     return data;
 }
 // The seller's usual choices are remembered in this browser and filled in next time.
-const REMEMBERED = ["market", "country", "location", "postal_code", "shipping_service", "shipping_cost", "dispatch_days", "return_days", "return_paid_by", "schedule_time"];
+const REMEMBERED = ["market", "country", "location", "postal_code", "shipping_service", "shipping_cost", "dispatch_days", "return_days", "return_paid_by", "schedule_time",
+    "picture_style", "picture_color", "cost_basis", "packaging_cost"];
 const STORE = "new_listing_defaults";
 let directTerms = false;
 function savedDefaults() {
@@ -203,10 +264,12 @@ async function prefill() {
         if (p.selling_price !== null) $("price").value = p.selling_price;
         if (p.stock_quantity > 0) $("quantity").value = p.stock_quantity;
         $("sku").value = p.sku.slice(0, 50);
-        if ((p.image_url || "").startsWith("https://")) $("picture_urls").value = p.image_url;
+        if ((p.image_url || "").startsWith("https://")) { $("picture_urls").value = p.image_url; showPictures(); }
+        $("cost_basis").value = "piece"; // the product's costs are stored per piece
+        PRODUCT_FIELDS.forEach(k => { if (p[k] !== null && p[k] !== undefined) $(k).value = p[k]; });
+        showCosts();
     } catch (e) { show(e.message, "error"); }
 }
-prefill();
 async function init() {
     try {
         const accounts = (await call("/ebay/accounts")).filter(a => a.status === "CONNECTED");
@@ -234,11 +297,149 @@ function draft() {
     rememberDefaults();
     body.quantity = Number($("quantity").value);
     body.condition_id = Number($("condition_id").value);
-    body.picture_urls = $("picture_urls").value.split("\n").map(s => s.trim()).filter(Boolean);
+    body.picture_urls = pictureUrls();
+    body.product = productFacts();
     body.specifics = Object.fromEntries($("specifics").value.split("\n").filter(l => l.includes(":")).map(l => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]));
     body.schedule_at = planned() ? planned().toISOString() : null;
     return body;
 }
+// ---- Costs and stock data: stored with the product in NettoDesk, per piece
+const PRODUCT_FIELDS = ["purchase_price", "supplier_shipping_cost", "packaging_cost", "ebay_fee_percent", "shelf_location", "weight_kg", "length_cm", "width_cm", "height_cm"];
+const isTotal = () => $("cost_basis").value === "total";
+const amount = id => $(id).value.trim() === "" ? null : Number($(id).value);
+// Amounts for a whole delivery are divided by its number of pieces; packaging is always per piece.
+function perPiece(id) {
+    const value = amount(id);
+    if (value === null || !isTotal()) return value;
+    const pieces = amount("cost_pieces");
+    return pieces > 0 ? Math.round(value / pieces * 100) / 100 : null;
+}
+function productFacts() {
+    const facts = { purchase_price: perPiece("purchase_price"), supplier_shipping_cost: perPiece("supplier_shipping_cost") };
+    ["packaging_cost", "ebay_fee_percent", "weight_kg", "length_cm", "width_cm", "height_cm"].forEach(k => facts[k] = amount(k));
+    facts.shelf_location = $("shelf_location").value.trim() || null;
+    return facts;
+}
+const euro = n => n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+function showCosts() {
+    $("cost_pieces_box").classList.toggle("hidden", !isTotal());
+    $("cost_pieces_box").classList.toggle("block", isTotal());
+    $("cost_gap").classList.toggle("sm:block", !isTotal());
+    const f = productFacts();
+    if (isTotal() && !(amount("cost_pieces") > 0) && (amount("purchase_price") !== null || amount("supplier_shipping_cost") !== null)) {
+        $("cost_summary").textContent = "Bitte die gelieferte Stückzahl eintragen, damit die Kosten je Stück berechnet werden.";
+        return;
+    }
+    if (f.purchase_price === null) { $("cost_summary").textContent = "Mit dem Einkaufspreis rechnet NettoDesk später deinen Gewinn aus."; return; }
+    const cost = f.purchase_price + (f.supplier_shipping_cost || 0) + (f.packaging_cost || 0);
+    const price = amount("price");
+    $("cost_summary").textContent = `Kosten je Stück: ${euro(cost)} (Einkauf ${euro(f.purchase_price)}, Versand vom Lieferanten ${euro(f.supplier_shipping_cost || 0)}, Verpackung ${euro(f.packaging_cost || 0)}).`
+        + (price && currency() === "EUR" ? ` Vom Preis bleiben ${euro(price - cost)} vor eBay-Gebühren und Porto.` : "");
+}
+$("form").addEventListener("input", showCosts);
+showCosts();
+
+// ---- Pictures: uploaded from the device or taken from the supplier, finished in the chosen look.
+// The list of addresses is the truth; for each one the stored original is remembered to change the look later.
+let pictureSources = {};
+const MAX_PICTURES = 12;
+const pictureUrls = () => $("picture_urls").value.split("\n").map(s => s.trim()).filter(Boolean);
+function pictureNote(text, kind) {
+    const colour = { error: "bg-red-100 text-red-800", warning: "bg-amber-50 text-amber-900" }[kind];
+    $("picture_result").insertAdjacentHTML("beforeend", `<div class="p-3 rounded ${colour}">${esc(text)}</div>`);
+}
+function pictureProgress(text) {
+    $("picture_progress").textContent = text;
+    $("picture_progress").classList.toggle("hidden", !text);
+}
+function setPictures(urls) {
+    $("picture_urls").value = urls.join("\n");
+    $("picture_urls").dispatchEvent(new Event("input", { bubbles: true }));
+}
+function showPictures() {
+    const urls = pictureUrls();
+    $("pictures_count").textContent = urls.length ? `(${urls.length} von ${MAX_PICTURES})` : "";
+    $("picture_list").innerHTML = urls.map((u, i) => `<div class="border border-slate-200 rounded-lg p-2 space-y-1">
+        <div class="relative"><img src="${esc(u)}" alt="Bild ${i + 1}" class="w-full aspect-square object-contain bg-white rounded">
+        ${i ? "" : `<span class="absolute left-1 top-1 bg-brand text-ink text-xs font-semibold px-2 py-0.5 rounded">Hauptbild</span>`}</div>
+        <div class="flex justify-between">
+            <button type="button" data-move="${i}" data-by="-1" aria-label="Bild ${i + 1} nach vorne" class="px-3 py-1 border border-slate-300 rounded disabled:opacity-30" ${i ? "" : "disabled"}>←</button>
+            <button type="button" data-remove="${i}" aria-label="Bild ${i + 1} entfernen" title="Entfernen" class="px-3 py-1 border border-slate-300 rounded text-red-700">✕</button>
+            <button type="button" data-move="${i}" data-by="1" aria-label="Bild ${i + 1} nach hinten" class="px-3 py-1 border border-slate-300 rounded disabled:opacity-30" ${i < urls.length - 1 ? "" : "disabled"}>→</button>
+        </div></div>`).join("");
+}
+function showStyle() { $("picture_color_box").classList.toggle("hidden", !["gradient", "card"].includes($("picture_style").value)); }
+$("picture_urls").addEventListener("input", showPictures);
+$("picture_list").onclick = e => {
+    const move = e.target.closest("[data-move]"), remove = e.target.closest("[data-remove]"), urls = pictureUrls();
+    if (move) { const i = Number(move.dataset.move), j = i + Number(move.dataset.by); [urls[i], urls[j]] = [urls[j], urls[i]]; setPictures(urls); }
+    if (remove) { urls.splice(Number(remove.dataset.remove), 1); setPictures(urls); }
+};
+let uploading = false;
+function busy(on) { uploading = on; ["publish", "verify", "save_draft", "picture_style", "picture_color", "from_supplier", "from_photos"].forEach(id => $(id).disabled = on); }
+// Uploads, style changes and drafting run one after the other, so photos added meanwhile are not lost.
+let pictureQueue = Promise.resolve();
+const inTurn = job => pictureQueue = pictureQueue.then(job).catch(e => pictureNote(e.message, "error"));
+function addFiles(files) {
+    files = [...files];
+    if (!uploading) $("picture_result").innerHTML = ""; // keep the messages of photos still being worked on
+    return inTurn(() => uploadFiles(files));
+}
+async function uploadFiles(files) {
+    if (!files.length) return;
+    if (!$("account_id").value) { pictureNote("Kein verbundenes eBay-Konto gefunden.", "error"); return; }
+    const free = MAX_PICTURES - pictureUrls().length;
+    if (files.length > free) pictureNote(`Höchstens ${MAX_PICTURES} Bilder: ${files.length - Math.max(free, 0)} wurden nicht hochgeladen.`, "warning");
+    files = files.slice(0, Math.max(free, 0));
+    busy(true);
+    try {
+        for (const [i, file] of files.entries()) {
+            pictureProgress(`Bild ${i + 1} von ${files.length} wird bearbeitet…`);
+            if (file.size > 15 * 1024 * 1024) { pictureNote(`${file.name}: größer als 15 MB.`, "error"); continue; }
+            const body = new FormData();
+            body.append("account_id", $("account_id").value);
+            body.append("style", $("picture_style").value);
+            body.append("color", $("picture_color").value);
+            body.append("file", file);
+            try {
+                const d = await call("/ebay/new-listing/pictures", { method: "POST", body, headers: { "Authorization": H.Authorization } });
+                pictureSources[d.url] = d.source;
+                setPictures([...pictureUrls(), d.url]);
+                if (d.warning) pictureNote(`${file.name}: ${d.warning}`, "warning");
+            } catch (e) { pictureNote(`${file.name}: ${e.message}`, "error"); }
+        }
+    } finally { busy(false); pictureProgress(""); }
+}
+$("picture_files").onchange = () => { addFiles($("picture_files").files); $("picture_files").value = ""; };
+["dragover", "dragleave", "drop"].forEach(type => $("drop_zone").addEventListener(type, e => {
+    e.preventDefault();
+    $("drop_zone").classList.toggle("border-brand", type === "dragover");
+    if (type === "drop") addFiles(e.dataTransfer.files);
+}));
+document.addEventListener("paste", e => {
+    const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith("image/"));
+    if (files.length) { e.preventDefault(); addFiles(files); }
+});
+async function restyle() {
+    const urls = pictureUrls();
+    if (!urls.length) return;
+    $("picture_result").innerHTML = "";
+    busy(true);
+    try {
+        for (const [i, url] of urls.entries()) {
+            pictureProgress(`Bild ${i + 1} von ${urls.length} bekommt den neuen Stil…`);
+            try {
+                const d = await call("/ebay/new-listing/pictures/restyle", { method: "POST", body: JSON.stringify({
+                    account_id: $("account_id").value, url: pictureSources[url] || url, style: $("picture_style").value, color: $("picture_color").value }) });
+                pictureSources[d.url] = d.source;
+                setPictures(pictureUrls().map(u => u === url ? d.url : u));
+                if (d.warning) pictureNote(`Bild ${i + 1}: ${d.warning}`, "warning");
+            } catch (e) { pictureNote(`Bild ${i + 1}: ${e.message}`, "error"); }
+        }
+    } finally { busy(false); pictureProgress(""); }
+}
+$("picture_style").onchange = $("picture_color").onchange = () => { showStyle(); inTurn(restyle); };
+showStyle();
 // "Sofort" or "Planen": a planned start is the chosen date and time in the seller's own time zone.
 const MAX_PLAN_DAYS = 21;
 const isPlanned = () => document.querySelector('input[name="when"]:checked').value === "plan";
@@ -270,6 +471,13 @@ function showResult(data) {
     (data.messages || []).forEach(m => show(m.text, m.severity === "warning" ? "warning" : "error"));
     (data.fees || []).forEach(f => show(`Gebühr laut eBay: ${f.name} ${f.amount} ${f.currency || "EUR"}`, "warning"));
 }
+function missingFields() {
+    const missing = ["title", "description", "category_id", "price", "quantity", "location", "postal_code"].filter(k => !$(k).value.trim()).map(k => FIELD_NAMES[k]);
+    if (!pictureUrls().length) missing.unshift("Bilder");
+    const costs = amount("purchase_price") !== null || amount("supplier_shipping_cost") !== null;
+    if (costs && isTotal() && !(amount("cost_pieces") > 0)) missing.push("Gelieferte Stückzahl");
+    return missing.length ? `Es fehlt noch: ${missing.join(", ")}.` : "";
+}
 async function run(button, path, extra) {
     $("result").innerHTML = "";
     button.disabled = true;
@@ -281,12 +489,12 @@ async function run(button, path, extra) {
     finally { button.disabled = false; }
 }
 $("verify").onclick = async () => {
-    if (planError()) { $("result").innerHTML = ""; show(planError(), "error"); return; }
+    if (missingFields() || planError()) { $("result").innerHTML = ""; show(missingFields() || planError(), "error"); return; }
     const data = await run($("verify"), "/ebay/new-listing/verify");
     if (data && data.ok) show("eBay hat keine Fehler gemeldet. Es wurde nichts eingestellt.", "ok");
 };
 $("publish").onclick = async () => {
-    if (planError()) { $("result").innerHTML = ""; show(planError(), "error"); return; }
+    if (missingFields() || planError()) { $("result").innerHTML = ""; show(missingFields() || planError(), "error"); return; }
     const plannedAt = isPlanned() ? whenText() : "";
     const when = plannedAt ? `geplant für ${plannedAt}` : "SOFORT";
     if (!confirm(`„${$("title").value}“ für ${$("price").value} ${currency()} (Menge ${$("quantity").value}) ${when} auf ${marketOption().textContent} einstellen? Es können eBay-Gebühren entstehen.`)) return;
@@ -298,7 +506,8 @@ $("publish").onclick = async () => {
         if (savedDraftId) { forgetDraft(); show("Der Entwurf wurde entfernt, weil das Angebot jetzt bei eBay ist.", "ok"); loadDrafts(); }
     }
 };
-$("form").addEventListener("input", () => { if ($("publish").disabled) { draftId = crypto.randomUUID(); $("publish").disabled = false; } });
+document.addEventListener("input", e => { if (!uploading && e.target.closest("#form, #pictures_box") && $("publish").disabled) { draftId = crypto.randomUUID(); $("publish").disabled = false; } });
+prefill();
 // Opened as ...?draft=<id> (after saving, or from a bookmark): load it once the account and policies are there.
 init().then(() => { const id = new URLSearchParams(location.search).get("draft"); if (id) openDraft(id); });
 
@@ -306,7 +515,7 @@ init().then(() => { const id = new URLSearchParams(location.search).get("draft")
 const DRAFT_FIELDS = ["market", "country", "ean_mode", "ean", "title", "description", "category_id", "condition_id", "price", "quantity", "location", "postal_code",
     "picture_urls", "specifics", "shipping_policy_id", "return_policy_id", "payment_policy_id", "shipping_service",
     "shipping_cost", "dispatch_days", "return_days", "return_paid_by", "sku", "schedule_date", "schedule_time",
-    "supplier_url", "listing_language"];
+    "supplier_url", "listing_language", "supplier_text", "picture_style", "picture_color", "cost_basis", "cost_pieces", ...PRODUCT_FIELDS];
 let savedDraftId = null;
 let unsaved = false;
 function forgetDraft() {
@@ -318,6 +527,7 @@ function forgetDraft() {
 function draftData() {
     const data = Object.fromEntries(DRAFT_FIELDS.map(k => [k, $(k).value]));
     data.when = isPlanned() ? "plan" : "now";
+    data.picture_sources = Object.fromEntries(pictureUrls().filter(u => pictureSources[u]).map(u => [u, pictureSources[u]]));
     data.categories = [...$("category_choice").options].map(o => ({ value: o.value, text: o.textContent }));
     return data;
 }
@@ -335,6 +545,10 @@ async function fillFromDraft(data) {
         if (el.tagName === "SELECT" && ![...el.options].some(o => o.value === data[k])) return;
         el.value = data[k];
     });
+    pictureSources = data.picture_sources || {};
+    showPictures();
+    showStyle();
+    showCosts();
     showEan();
     document.querySelector(`input[name="when"][value="${data.when === "plan" ? "plan" : "now"}"]`).checked = true;
     showWhen();
@@ -406,7 +620,7 @@ $("save_draft").onclick = async () => {
     } catch (e) { show(e.message, "error"); }
     finally { button.disabled = false; }
 };
-document.addEventListener("input", e => { if (e.target.closest("#form, #supplier_url, #listing_language")) unsaved = true; });
+document.addEventListener("input", e => { if (e.target.closest("#form, #pictures_box, #supplier_url, #listing_language, #supplier_text")) unsaved = true; });
 window.addEventListener("beforeunload", e => { if (unsaved) { e.preventDefault(); e.returnValue = ""; } });
 loadDrafts();
 // ---- Drafting from the supplier's product page
@@ -418,33 +632,51 @@ function supplierNote(text, kind) {
 const setField = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event("input", { bubbles: true })); };
 $("category_choice").onchange = () => setField("category_id", $("category_choice").value);
 $("from_supplier").onclick = async () => {
-    const url = $("supplier_url").value.trim();
+    // The share button of an app copies a whole message: take the link out of it.
+    const url = ($("supplier_url").value.match(/https?:\/\/[^\s<>"']+/) || [""])[0];
     $("supplier_result").innerHTML = "";
-    if (!/^https?:\/\/\S+$/.test(url)) { supplierNote("Bitte den vollständigen Link der Produktseite einfügen.", "error"); return; }
+    if (!url) { supplierNote("Bitte den vollständigen Link der Produktseite einfügen.", "error"); return; }
     if (!$("account_id").value) { supplierNote("Kein verbundenes eBay-Konto gefunden.", "error"); return; }
     const filled = ["title", "description", "picture_urls", "specifics"].some(id => $(id).value.trim());
     if (filled && !confirm("Titel, Beschreibung, Bilder und Artikelmerkmale werden ersetzt. Fortfahren?")) return;
-    const button = $("from_supplier");
-    button.disabled = true;
+    await draftTexts($("from_supplier"), "/ebay/new-listing/from-supplier", { url, style: $("picture_style").value, color: $("picture_color").value });
+};
+$("from_photos").onclick = async () => {
+    $("supplier_result").innerHTML = "";
+    const sources = pictureUrls().map(u => pictureSources[u]).filter(Boolean), text = $("supplier_text").value.trim();
+    if (!sources.length && !text) { supplierNote("Bitte zuerst unten Fotos hochladen oder den Text des Lieferanten einfügen.", "error"); return; }
+    if (!$("account_id").value) { supplierNote("Kein verbundenes eBay-Konto gefunden.", "error"); return; }
+    if (["title", "description", "specifics"].some(id => $(id).value.trim()) && !confirm("Titel, Beschreibung und Artikelmerkmale werden ersetzt. Fortfahren?")) return;
+    await draftTexts($("from_photos"), "/ebay/new-listing/from-photos", { sources, text });
+};
+const draftTexts = (button, path, input) => inTurn(() => askForTexts(button, path, input));
+async function askForTexts(button, path, input) {
+    const label = button.textContent;
+    busy(true);
     button.textContent = "Wird erstellt… (bis zu 1 Minute)";
     try {
-        const d = await call("/ebay/new-listing/from-supplier", { method: "POST",
-            body: JSON.stringify({ account_id: $("account_id").value, url, language: $("listing_language").value, market: $("market").value }) });
+        const d = await call(path, { method: "POST",
+            body: JSON.stringify({ account_id: $("account_id").value, language: $("listing_language").value, market: $("market").value, ...input }) });
         setField("title", d.title.slice(0, 80));
         setField("description", d.description);
-        setField("picture_urls", d.picture_urls.slice(0, 12).join("\n"));
+        if (d.pictures) {
+            d.pictures.forEach(p => pictureSources[p.url] = p.source);
+            setPictures(d.pictures.map(p => p.url).slice(0, MAX_PICTURES));
+        }
         setField("specifics", Object.entries(d.specifics).map(([k, v]) => `${k}: ${v}`).join("\n"));
         if (d.categories.length) {
             $("category_choice").innerHTML = d.categories.map(c => `<option value="${esc(c.id)}">${esc(c.id)} – ${esc(c.name)}</option>`).join("");
             $("category_choice").classList.remove("hidden");
             setField("category_id", d.categories[0].id);
         }
-        const by = d.provider === "ohne KI" ? "Titel vom Lieferanten" : `Text von der KI (${d.provider})`;
-        supplierNote(`Fertig: ${d.picture_urls.length} Bilder, ${by}. Bitte alles lesen und „Prüfen“ drücken – Stellen mit [BITTE PRÜFEN] oder [BITTE ERGÄNZEN] ausfüllen. Preis und Menge trägst du selbst ein.`, "ok");
+        const by = d.provider === "ohne KI" ? "Text ohne KI" : `Text von der KI (${d.provider})`;
+        supplierNote(`Fertig: ${pictureUrls().length} Bilder, ${by}. Bitte alles lesen und „Prüfen“ drücken – Stellen mit [BITTE PRÜFEN] oder [BITTE ERGÄNZEN] ausfüllen. Preis, Menge und deine Kosten trägst du selbst ein.`, "ok");
         (d.warnings || []).forEach(w => supplierNote(w, "warning"));
-    } catch (e) { supplierNote(e.message, "error"); }
-    finally { button.disabled = false; button.textContent = "Übernehmen"; }
-};
+    } catch (e) {
+        supplierNote(e.message, "error");
+        $("own_material").open = true; // the way that always works
+    } finally { busy(false); button.textContent = label; }
+}
 </script>
     <script src="toast.js"></script>
 </body>

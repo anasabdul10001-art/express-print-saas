@@ -14,26 +14,21 @@ times out. The page text is only data for the AI: the prompt says so.
 
 import base64
 import html
-import io
 import ipaddress
 import json
 import re
 import socket
-import uuid
 from urllib.parse import urljoin, urlparse
 
 import httpx
-from PIL import Image
 
 from app.config import settings
-from app.services import ebay_browse_service, ebay_listing_editor, ebay_markets, invoice_ai_service
+from app.services import ebay_browse_service, ebay_markets, invoice_ai_service, listing_pictures
 
 MAX_PAGE_BYTES = 4 * 1024 * 1024
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_PICTURES = 12
 AI_PICTURES = 3  # pictures the AI looks at (spec text is often printed on them)
-PICTURE_SIDE = 1600
-BUCKET = "product-images"
 BROWSER_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
                   "Chrome/131.0 Safari/537.36",
@@ -68,6 +63,10 @@ WORDS = {
            "brand_name": "Marka", "mpn_name": "Numer części producenta"},
 }
 GENERIC_TEXT = re.compile(r"smarter shopping|better living|aliexpress\.com|alibaba\.com", re.I)
+
+
+# The way that works when a shop shows servers a robot check, which we never try to get around.
+OTHER_WAY = "Lade stattdessen die Fotos unten hoch und füge den Text der Seite ein."
 
 
 class SupplierPageError(ValueError):
@@ -194,18 +193,33 @@ def extract(page: str, url: str) -> dict:
     text = "\n".join(t for t in dict.fromkeys(texts) if t and not GENERIC_TEXT.search(t))[:4000]
 
     if not title or not clean_pictures:
-        raise SupplierPageError("Auf dieser Seite wurden kein Produkttitel oder keine Bilder gefunden. "
-                                "Manche Shops zeigen Servern eine Sicherheitsabfrage statt der Produktseite.")
+        raise SupplierPageError(f"Auf dieser Seite wurden kein Produkttitel oder keine Bilder gefunden. {OTHER_WAY}")
     return {"title": title[:300], "pictures": clean_pictures[:MAX_PICTURES], "text": text}
+
+
+ROBOT_CHECK = re.compile(r"sd/punish/|nocaptcha|_____tmd_____|cf-challenge|/captcha/", re.I)
+
+
+def _is_robot_check(page: str) -> bool:
+    return bool(ROBOT_CHECK.search(page)) and "imagePathList" not in page and "ld+json" not in page
+
+
+def link_in(text: str) -> str:
+    """The link itself, also from the whole message an app's share button copies."""
+    m = re.search(r"https?://[^\s<>\"']+", text)
+    return m.group(0) if m else text.strip()
 
 
 def read_page(url: str) -> dict:
     try:
-        resp = safe_get(url, MAX_PAGE_BYTES)
+        resp = safe_get(link_in(url), MAX_PAGE_BYTES)
     except httpx.HTTPError as exc:
-        raise SupplierPageError(f"Die Seite konnte nicht geladen werden: {exc.__class__.__name__}")
+        raise SupplierPageError(f"Die Seite konnte nicht geladen werden ({exc.__class__.__name__}). {OTHER_WAY}")
+    if resp.status_code in (403, 429) or _is_robot_check(resp.text):
+        shop = (resp.request.url.host or "Dieser Shop").removeprefix("www.")
+        raise SupplierPageError(f"{shop} zeigt NettoDesk statt des Produkts eine Sicherheitsabfrage gegen Roboter. {OTHER_WAY}")
     if resp.status_code != 200:
-        raise SupplierPageError(f"Die Seite hat mit HTTP {resp.status_code} geantwortet.")
+        raise SupplierPageError(f"Die Seite hat mit HTTP {resp.status_code} geantwortet. {OTHER_WAY}")
     return extract(resp.text, str(resp.request.url))
 
 
@@ -213,57 +227,33 @@ def read_page(url: str) -> dict:
 
 def square_picture(data: bytes) -> bytes:
     """The whole product on a white 1600 x 1600 square (nothing cut off), as JPEG."""
-    try:
-        img = Image.open(io.BytesIO(data))
-        img.load()
-    except Exception as exc:
-        raise ValueError("kein lesbares Bild") from exc
-    if img.mode in ("RGBA", "LA", "P"):
-        img = img.convert("RGBA")
-        white = Image.new("RGBA", img.size, (255, 255, 255, 255))
-        img = Image.alpha_composite(white, img)
-    img = img.convert("RGB")
-    inner = int(PICTURE_SIDE * 0.94)
-    scale = inner / max(img.size)
-    img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
-    canvas = Image.new("RGB", (PICTURE_SIDE, PICTURE_SIDE), (255, 255, 255))
-    canvas.paste(img, ((PICTURE_SIDE - img.width) // 2, (PICTURE_SIDE - img.height) // 2))
-    out = io.BytesIO()
-    canvas.save(out, "JPEG", quality=90, optimize=True)
-    return out.getvalue()
+    return listing_pictures.render(data, "white")
 
 
-def _store(tenant_id, data: bytes) -> str:
-    path = f"{tenant_id}/listing-{uuid.uuid4()}.jpg"
-    resp = httpx.post(f"{settings.supabase_url}/storage/v1/object/{BUCKET}/{path}", content=data, timeout=30.0,
-                      headers={"Authorization": f"Bearer {settings.supabase_service_key}",
-                               "apikey": settings.supabase_service_key, "Content-Type": "image/jpeg"})
-    if resp.status_code not in (200, 201):
-        raise ValueError(f"Speichern fehlgeschlagen (HTTP {resp.status_code})")
-    return f"{settings.supabase_url}/storage/v1/object/public/{BUCKET}/{path}"
-
-
-def prepare_pictures(tenant_id, pictures: list[str], environment: str, token: str) -> tuple[list[str], list[bytes], list[str]]:
-    """Returns (eBay-ready addresses, the first squared pictures for the AI, warnings)."""
+def prepare_pictures(tenant_id, pictures: list[str], environment: str, token: str, style: str = "white",
+                     color: str = listing_pictures.DEFAULT_COLOR) -> tuple[list[dict], list[bytes], list[str]]:
+    """Returns (finished pictures with "url" and "source", the first ones for the AI, warnings)."""
     ready, for_ai, warnings = [], [], []
     for number, url in enumerate(pictures, 1):
         try:
-            resp = safe_get(url, MAX_IMAGE_BYTES)
-            if resp.status_code != 200:
-                raise ValueError(f"HTTP {resp.status_code}")
-            squared = square_picture(resp.content)
-            stored = _store(tenant_id, squared)
+            data = picture_bytes(url)
+            picture = listing_pictures.finish(tenant_id, data, style, color, environment, token)
+            if len(for_ai) < AI_PICTURES:
+                for_ai.append(square_picture(data))
         except (ValueError, httpx.HTTPError) as exc:
             warnings.append(f"Bild {number} wurde übersprungen ({exc}).")
             continue
-        if len(for_ai) < AI_PICTURES:
-            for_ai.append(squared)
-        try:
-            ready.append(ebay_listing_editor.host_on_ebay(environment, token, stored))
-        except (ValueError, httpx.HTTPError):
-            ready.append(stored)
-            warnings.append(f"Bild {number}: eBay hat es nicht selbst gespeichert, es wird von NettoDesk geladen.")
+        ready.append({"url": picture["url"], "source": picture["source"]})
+        if picture["warning"]:
+            warnings.append(f"Bild {number}: {picture['warning']}")
     return ready, for_ai, warnings
+
+
+def picture_bytes(url: str) -> bytes:
+    resp = safe_get(url, MAX_IMAGE_BYTES)
+    if resp.status_code != 200:
+        raise ValueError(f"HTTP {resp.status_code}")
+    return resp.content
 
 
 # ---------------------------------------------------------------- writing the listing
