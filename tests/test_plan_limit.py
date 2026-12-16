@@ -175,3 +175,39 @@ def test_only_a_free_plan_can_be_chosen_without_paying(client, register):
     assert running.status_code == 409  # a running card subscription is cancelled in Stripe first
     # and a free plan can never be paid for
     assert client.post("/billing/checkout-session", headers=headers, json={"plan_id": free_id}).status_code in (400, 503)
+
+
+def _paid_plan(name="Plus", trial_days=None):
+    _sql("INSERT INTO plans (id, name, price_monthly, currency, order_limit, features, is_active, is_recommended, "
+         "display_order, trial_days) VALUES (gen_random_uuid(), :name, 19, 'EUR', 1000, '{}', true, true, 2, :days)",
+         name=name, days=trial_days)
+
+
+def _plan_after_signup(client, register, **signup):
+    headers, _ = register(**signup)
+    me = client.get("/tenants/me", headers=headers).json()
+    return me["plan_name"], me["trial_ends_at"] is not None
+
+
+def test_a_new_account_starts_on_the_free_plan_not_on_the_recommended_one(client, register):
+    _paid_plan()
+    _free_plan_id()
+    assert _plan_after_signup(client, register) == ("Free", False)
+    assert _plan_after_signup(client, register, plan_name="unknown") == ("Free", False)
+
+
+def test_a_paid_plan_without_trial_days_is_not_given_away_at_signup(client, register):
+    _paid_plan()
+    _free_plan_id()
+    assert _plan_after_signup(client, register, plan_name="Plus") == ("Free", False)
+
+
+def test_a_paid_plan_with_trial_days_still_starts_its_trial(client, register):
+    _paid_plan(trial_days=14)
+    _free_plan_id()
+    assert _plan_after_signup(client, register, plan_name="Plus") == ("Plus", True)
+
+
+def test_without_a_free_plan_the_recommended_plan_is_used(client, register):
+    _paid_plan()
+    assert _plan_after_signup(client, register) == ("Plus", False)
