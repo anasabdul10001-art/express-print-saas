@@ -132,7 +132,7 @@ def test_supplier_link_suggests_categories_for_the_market(client, register, ebay
     headers, account_id = _seller(client, register)
     seen = []
     monkeypatch.setattr(s, "read_page", lambda url: {"title": "OTG", "pictures": ["https://p/1.jpg"], "text": ""})
-    monkeypatch.setattr(s, "prepare_pictures", lambda *a: (["https://i.ebayimg.com/1.jpg"], [b"x"], []))
+    monkeypatch.setattr(s, "prepare_pictures", lambda *a: ([{"url": "https://i.ebayimg.com/1.jpg", "source": "s"}], [b"x"], []))
     monkeypatch.setattr(s, "write_listing", lambda source, lang, pics: {
         "title": "OTG Adapter", "description": "Long enough text", "specifics": {}, "category_query": "OTG",
         "provider": "Groq"})

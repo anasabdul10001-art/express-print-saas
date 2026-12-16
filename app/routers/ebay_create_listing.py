@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
@@ -19,11 +19,14 @@ from app.models.product import Product
 from app.services import stock_listing_service
 from app.models.user import User
 from app.services import ebay_create_listing_service as service
-from app.services import ebay_markets, ebay_oauth_service, supplier_listing_service
+from app.services import ebay_markets, ebay_oauth_service, listing_pictures, supplier_listing_service
 
 router = APIRouter(prefix="/ebay/new-listing", tags=["ebay-new-listing"])
 
 Market = Literal[tuple(ebay_markets.MARKETS)]
+Language = Literal["de", "en", "fr", "it", "es", "nl", "pl"]
+PictureStyle = Literal[listing_pictures.STYLES]
+COLOR = r"^#[0-9A-Fa-f]{6}$"
 
 
 def _valid_gtin(code: str) -> bool:
@@ -33,6 +36,19 @@ def _valid_gtin(code: str) -> bool:
     digits = [int(c) for c in code]
     total = sum(d * (3 if i % 2 == 0 else 1) for i, d in enumerate(reversed(digits[:-1])))
     return (10 - total % 10) % 10 == digits[-1]
+
+
+class ProductFacts(BaseModel):
+    """What only the seller sees: stored with the product in NettoDesk, never sent to eBay. Per piece, in EUR."""
+    purchase_price: Decimal | None = Field(None, ge=0, le=100000, decimal_places=2)
+    supplier_shipping_cost: Decimal | None = Field(None, ge=0, le=100000, decimal_places=2)
+    packaging_cost: Decimal | None = Field(None, ge=0, le=100000, decimal_places=2)
+    ebay_fee_percent: Decimal | None = Field(None, ge=0, lt=100, decimal_places=2)
+    shelf_location: str | None = Field(None, max_length=50)
+    weight_kg: Decimal | None = Field(None, gt=0, lt=1000, decimal_places=3)
+    length_cm: int | None = Field(None, gt=0, le=1000)
+    width_cm: int | None = Field(None, gt=0, le=1000)
+    height_cm: int | None = Field(None, gt=0, le=1000)
 
 
 class DraftIn(BaseModel):
@@ -71,6 +87,7 @@ class DraftIn(BaseModel):
     confirm: bool = False
     # The saved draft ("Entwurf") this listing came from: deleted once eBay took the listing.
     listing_draft_id: uuid.UUID | None = None
+    product: ProductFacts = Field(default_factory=ProductFacts)
 
     @model_validator(mode="after")
     def one_kind_of_terms(self):
@@ -122,7 +139,7 @@ def _draft(payload: DraftIn) -> dict:
         raise HTTPException(status_code=400, detail="Der geplante Zeitpunkt muss in der Zukunft liegen.")
     if payload.schedule_at and not service.is_within_schedule_limit(payload.schedule_at):
         raise HTTPException(status_code=400, detail="eBay erlaubt das Planen höchstens 3 Wochen im Voraus.")
-    draft = payload.model_dump(exclude={"account_id", "confirm", "listing_draft_id"})
+    draft = payload.model_dump(exclude={"account_id", "confirm", "listing_draft_id", "product"})
     draft["postal_code"] = payload.postal_code.upper()
     draft["draft_id"] = str(payload.draft_id)
     draft["specifics"] = {k.strip(): v.strip() for k, v in payload.specifics.items() if k.strip() and v.strip()}
@@ -157,8 +174,10 @@ def shipping_services(account_id: uuid.UUID, market: Market = "DE", current_user
 class SupplierIn(BaseModel):
     account_id: uuid.UUID
     url: str = Field(..., min_length=10, max_length=2000)
-    language: Literal["de", "en", "fr", "it", "es", "nl", "pl"] = "de"
+    language: Language = "de"
     market: Market = "DE"
+    style: PictureStyle = "white"
+    color: str = Field(listing_pictures.DEFAULT_COLOR, pattern=COLOR)
 
 
 @router.post("/from-supplier")
@@ -171,27 +190,104 @@ def from_supplier(payload: SupplierIn, current_user: User = Depends(get_current_
         source = supplier_listing_service.read_page(payload.url.strip())
     except supplier_listing_service.SupplierPageError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    try:
-        token = ebay_oauth_service.get_valid_access_token(account, db)
-    except (ValueError, httpx.HTTPError) as exc:
-        raise HTTPException(status_code=502, detail=f"eBay-Anmeldung fehlgeschlagen: {exc}")
+    token = _token(account, db)
     pictures, for_ai, warnings = supplier_listing_service.prepare_pictures(
-        current_user.tenant_id, source["pictures"], account.environment, token)
+        current_user.tenant_id, source["pictures"], account.environment, token, payload.style, payload.color)
     if not pictures:
         raise HTTPException(status_code=422, detail="Keines der Bilder konnte übernommen werden. " + " ".join(warnings))
+    return {**_written(source, payload.language, payload.market, for_ai, warnings), "pictures": pictures,
+            "picture_urls": [p["url"] for p in pictures], "supplier_title": source["title"]}
+
+
+def _written(source: dict, language: str, market: str, for_ai: list[bytes], warnings: list[str]) -> dict:
+    """Title, description, item specifics and categories for the form; without AI a frame to complete."""
     try:
-        written = supplier_listing_service.write_listing(source, payload.language, for_ai)
+        written = supplier_listing_service.write_listing(source, language, for_ai)
     except ValueError as exc:
-        written = supplier_listing_service.basic_listing(source, payload.language)
+        written = supplier_listing_service.basic_listing(source, language)
         warnings.insert(0, f"{exc} Titel und Bilder wurden übernommen, die Beschreibung bitte selbst ergänzen.")
     title_words = " ".join(written["title"].split()[:4])
     categories, problem = supplier_listing_service.suggest_categories(
         [written.pop("category_query"), written["specifics"].get("Produktart", ""), title_words,
-         " ".join(source["title"].split()[:4])], payload.market)
+         " ".join(source["title"].split()[:4])], market)
     if not categories:
         warnings.append(f"Keine Kategorie vorgeschlagen ({problem}): bitte die Kategorie-Nummer selbst eintragen.")
-    return {**written, "picture_urls": pictures, "categories": categories,
-            "supplier_title": source["title"], "warnings": warnings}
+    return {**written, "categories": categories, "warnings": warnings}
+
+
+def _token(account: EbayAccount, db: Session) -> str:
+    try:
+        return ebay_oauth_service.get_valid_access_token(account, db)
+    except (ValueError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail=f"eBay-Anmeldung fehlgeschlagen: {exc}")
+
+
+def _finished(tenant_id, data: bytes, style: str, color: str, account: EbayAccount, db: Session, source=None) -> dict:
+    token = _token(account, db)
+    try:
+        return listing_pictures.finish(tenant_id, data, style, color, account.environment, token, source)
+    except (ValueError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=422, detail=f"Das Bild konnte nicht übernommen werden ({exc}). "
+                            "Möglich sind JPG, PNG, WEBP und GIF.")
+
+
+@router.post("/pictures")
+def add_picture(account_id: uuid.UUID = Form(...), style: PictureStyle = Form("white"),
+                color: str = Form(listing_pictures.DEFAULT_COLOR, pattern=COLOR), file: UploadFile = File(...),
+                current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """One photo from the seller's device, finished in the chosen look and hosted by eBay. Lists nothing."""
+    account = _account(db, current_user.tenant_id, account_id)
+    data = file.file.read(listing_pictures.MAX_UPLOAD_BYTES + 1)
+    if len(data) > listing_pictures.MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Das Bild ist zu groß (höchstens 15 MB).")
+    return _finished(current_user.tenant_id, data, style, color, account, db)
+
+
+class RestyleIn(BaseModel):
+    account_id: uuid.UUID
+    # The stored original if there is one, else the address of the picture itself.
+    url: str = Field(..., min_length=10, max_length=500, pattern=r"^https://")
+    style: PictureStyle
+    color: str = Field(listing_pictures.DEFAULT_COLOR, pattern=COLOR)
+
+
+@router.post("/pictures/restyle")
+def restyle_picture(payload: RestyleIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The same picture in another look, always made from the original."""
+    account = _account(db, current_user.tenant_id, payload.account_id)
+    try:
+        data = supplier_listing_service.picture_bytes(payload.url)
+    except (ValueError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=422, detail=f"Das Bild konnte nicht geladen werden ({exc}).")
+    source = payload.url if listing_pictures.is_source(current_user.tenant_id, payload.url) else None
+    return _finished(current_user.tenant_id, data, payload.style, payload.color, account, db, source)
+
+
+class OwnMaterialIn(BaseModel):
+    account_id: uuid.UUID
+    text: str = Field("", max_length=8000)
+    sources: list[str] = Field(default_factory=list, max_length=12)
+    language: Language = "de"
+    market: Market = "DE"
+
+
+@router.post("/from-photos")
+def from_photos(payload: OwnMaterialIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Drafts the texts from the seller's uploaded photos and pasted text, for shops that cannot be read."""
+    _account(db, current_user.tenant_id, payload.account_id)
+    text = payload.text.strip()
+    if any(not listing_pictures.is_source(current_user.tenant_id, url) for url in payload.sources):
+        raise HTTPException(status_code=422, detail="Diese Bilder gehören nicht zu deinem Konto.")
+    if not text and not payload.sources:
+        raise HTTPException(status_code=422, detail="Bitte zuerst Fotos hochladen oder den Text des Produkts einfügen.")
+    warnings, for_ai = [], []
+    for url in payload.sources[:supplier_listing_service.AI_PICTURES]:
+        try:
+            for_ai.append(supplier_listing_service.square_picture(supplier_listing_service.picture_bytes(url)))
+        except (ValueError, httpx.HTTPError) as exc:
+            warnings.append(f"Ein Bild konnte die KI nicht ansehen ({exc}).")
+    title = next((line.strip() for line in text.splitlines() if line.strip()), "")[:300]
+    return _written({"title": title, "text": text[:4000]}, payload.language, payload.market, for_ai, warnings)
 
 
 @router.post("/verify")
@@ -227,11 +323,15 @@ def publish(payload: DraftIn, current_user: User = Depends(get_current_user), db
         stock_listing_service.seen_in_shop(db, current_user.tenant_id,
                                            [(sku, draft["picture_urls"][0], payload.price)])
         db.commit()
-        if not db.query(Product).filter(Product.tenant_id == current_user.tenant_id, Product.sku == sku).first():
-            db.add(Product(tenant_id=current_user.tenant_id, sku=sku, title=draft["title"],
-                           selling_price=payload.price, stock_quantity=payload.quantity,
-                           image_url=draft["picture_urls"][0]))
-            db.commit()
+        product = db.query(Product).filter(Product.tenant_id == current_user.tenant_id, Product.sku == sku).first()
+        if not product:
+            product = Product(tenant_id=current_user.tenant_id, sku=sku, title=draft["title"],
+                              selling_price=payload.price, stock_quantity=payload.quantity,
+                              image_url=draft["picture_urls"][0])
+            db.add(product)
+        for name, value in payload.product.model_dump(exclude_none=True).items():
+            setattr(product, name, value)  # only what the seller filled in; the rest stays as it was
+        db.commit()
     return result
 
 

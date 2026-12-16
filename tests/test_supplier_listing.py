@@ -86,7 +86,7 @@ def test_unusable_ai_answer_tries_the_next_provider(monkeypatch):
 def test_endpoint_fills_the_form_and_lists_nothing(client, register, ebay, monkeypatch):  # noqa: F811
     headers, account_id = _seller(client, register)
     monkeypatch.setattr(s, "read_page", lambda url: {"title": "OTG", "pictures": ["https://p/1.jpg"], "text": ""})
-    monkeypatch.setattr(s, "prepare_pictures", lambda *a: (["https://i.ebayimg.com/1.jpg"], [b"x"], []))
+    monkeypatch.setattr(s, "prepare_pictures", lambda *a: ([{"url": "https://i.ebayimg.com/1.jpg", "source": "s"}], [b"x"], []))
     monkeypatch.setattr(s, "write_listing", lambda source, lang, pics: {
         "title": "OTG Adapter", "description": "Beschreibung lang genug", "specifics": {"Marke": "Markenlos"},
         "category_query": "OTG Adapter", "provider": "Groq"})
@@ -113,7 +113,7 @@ def test_without_ai_the_form_still_gets_title_and_pictures(client, register, eba
     headers, account_id = _seller(client, register)
     monkeypatch.setattr(s, "read_page", lambda url: {"title": "Lightning auf SD Kartenleser", "pictures": ["https://p/1.jpg"],
                                                      "text": "Farbe: weiß"})
-    monkeypatch.setattr(s, "prepare_pictures", lambda *a: (["https://i.ebayimg.com/1.jpg"], [], []))
+    monkeypatch.setattr(s, "prepare_pictures", lambda *a: ([{"url": "https://i.ebayimg.com/1.jpg", "source": "s"}], [], []))
     monkeypatch.setattr(s.invoice_ai_service, "providers", lambda: [])
     monkeypatch.setattr(s, "suggest_categories", lambda q, lang: ([], "nichts gefunden"))
     r = client.post("/ebay/new-listing/from-supplier", headers=headers,
