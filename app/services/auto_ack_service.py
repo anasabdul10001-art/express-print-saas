@@ -11,6 +11,7 @@ Never answered:
 - messages from eBay itself, and anything eBay does not offer a reply for (no ExternalMessageID,
   ResponseEnabled = false),
 - messages the seller has already replied to,
+- messages from the seller of the item: there this account is the buyer,
 - a second message of the same buyer within AGAIN_AFTER_HOURS: one confirmation is enough.
 
 Every handled message gets a row in ebay_auto_acks, written before the reply is sent (see the model),
@@ -18,9 +19,12 @@ so nothing is ever answered twice and the seller can see what went out.
 """
 
 import logging
+import re
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from xml.sax.saxutils import escape
 
+import httpx
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -96,7 +100,22 @@ def _details(account: EbayAccount, token: str, ids: list[str]) -> dict[str, dict
     return found
 
 
-def _skip_reason(account: EbayAccount, msg: dict, detail: dict | None, db: Session, now: datetime) -> str | None:
+def _sender_sells_the_item(account: EbayAccount, token: str, msg: dict, item_id: str | None) -> bool:
+    """False also when eBay does not say (e.g. a listing that is long gone): a buyer must not miss the confirmation."""
+    in_subject = re.search(r"#(\d{9,})\s*$", msg["subject"] or "")
+    item_id = item_id or (in_subject[1] if in_subject else None)
+    if not item_id:
+        return False
+    try:
+        root = ebay_extras_service._trading(account, token, "GetItem", f"<ItemID>{escape(item_id)}</ItemID>")
+    except (ValueError, httpx.HTTPError, ET.ParseError) as exc:
+        log.info("auto ack: seller of item %s unknown: %s", item_id, exc)
+        return False
+    return (_t(root, "e:Item/e:Seller/e:UserID") or "").lower() == msg["sender"].lower()
+
+
+def _skip_reason(account: EbayAccount, token: str, msg: dict, detail: dict | None, db: Session,
+                 now: datetime) -> str | None:
     if detail is None:
         return "Nachricht bei eBay nicht gefunden"
     if not detail["external_id"] or not detail["response_enabled"]:
@@ -110,6 +129,8 @@ def _skip_reason(account: EbayAccount, msg: dict, detail: dict | None, db: Sessi
               .first())
     if recent:
         return f"Käufer hat in den letzten {AGAIN_AFTER_HOURS} Stunden schon eine Bestätigung bekommen"
+    if _sender_sells_the_item(account, token, msg, detail["item_id"]):
+        return "dein eigener Einkauf: die Nachricht kommt vom Verkäufer"
     return None
 
 
@@ -156,7 +177,7 @@ def acknowledge(account: EbayAccount, tenant: Tenant, db: Session, now: datetime
     # oldest first, so a buyer's first message is the one that gets the confirmation
     for msg in sorted(new, key=lambda m: m["received"]):
         detail = details.get(msg["id"])
-        reason = _skip_reason(account, msg, detail, db, now)
+        reason = _skip_reason(account, token, msg, detail, db, now)
         item_id = detail["item_id"] if detail else None
         if reason:
             if _claim(db, account, msg, item_id, "skipped", reason):

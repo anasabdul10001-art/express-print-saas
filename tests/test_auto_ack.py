@@ -36,8 +36,8 @@ def _setup(register, client, monkeypatch, since):
 class FakeEbay:
     """Answers GetMyMessages from a list of messages and records AddMemberMessageRTQ calls."""
 
-    def __init__(self, messages, fail_rtq=False):
-        self.messages, self.fail_rtq, self.sent = messages, fail_rtq, []
+    def __init__(self, messages, fail_rtq=False, seller="myshop"):
+        self.messages, self.fail_rtq, self.seller, self.sent = messages, fail_rtq, seller, []
 
     def __call__(self, account, token, call, body):
         if call == "AddMemberMessageRTQ":
@@ -45,6 +45,10 @@ class FakeEbay:
                 raise ValueError("eBay error: not allowed")
             self.sent.append(body)
             return ET.fromstring(f"<R {XMLNS}><Ack>Success</Ack></R>")
+        if call == "GetItem":
+            if self.seller is None:
+                raise ValueError("eBay error: item not found")
+            return ET.fromstring(f"<R {XMLNS}><Item><Seller><UserID>{self.seller}</UserID></Seller></Item></R>")
         assert call == "GetMyMessages"
         if "ReturnHeaders" in body:
             parts = [f"<Message><MessageID>{m['id']}</MessageID><Sender>{m['sender']}</Sender>"
@@ -122,6 +126,22 @@ def test_only_new_buyer_questions_get_one_confirmation(register, client, monkeyp
     assert [m["auto_ack"] for m in items] == ["sent", None]
     log = client.get("/ebay/auto-ack/log", headers=headers).json()
     assert len(log["items"]) == 5 and log["default_text"] == auto_ack_service.DEFAULT_TEXT
+
+
+def test_no_confirmation_to_a_seller_this_account_bought_from(register, client, monkeypatch):
+    _, tid, _ = _setup(register, client, monkeypatch, NOW - timedelta(hours=1))
+    fake = FakeEbay([{"id": "1", "sender": "shop2", "received": NOW - timedelta(minutes=9), "ext": "e1"},
+                     {"id": "2", "sender": "buyer", "received": NOW - timedelta(minutes=5), "ext": "e2"}], seller="Shop2")
+    monkeypatch.setattr(ebay_extras_service, "_trading", fake)
+    assert _run(tid) == {"sent": 1, "failed": 0, "skipped": 1}
+    assert "<RecipientID>buyer</RecipientID>" in fake.sent[0] and "eigener Einkauf" in _rows(tid)["1"][1]
+
+
+def test_a_buyer_is_confirmed_when_ebay_does_not_name_the_seller(register, client, monkeypatch):
+    _, tid, _ = _setup(register, client, monkeypatch, NOW - timedelta(hours=1))
+    fake = FakeEbay([{"id": "1", "sender": "buyer", "received": NOW - timedelta(minutes=5), "ext": "e1"}], seller=None)
+    monkeypatch.setattr(ebay_extras_service, "_trading", fake)
+    assert _run(tid) == {"sent": 1, "failed": 0, "skipped": 0}
 
 
 def test_a_refused_reply_is_logged_and_not_retried(register, client, monkeypatch):
