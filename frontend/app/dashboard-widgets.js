@@ -121,7 +121,7 @@
             products.set(key, entry);
         }));
         const top = [...products.values()].sort((a, b) => b.sold - a.sold).slice(0, TOP_COUNT);
-        byId("top-products").innerHTML = top.length ? `<ul data-numbered="list" class="space-y-1">${top.map(p => `
+        byId("top-products").innerHTML = top.length ? `<ul data-numbered="list" style="--number-start:0rem" class="space-y-1">${top.map(p => `
             <li class="flex items-center gap-3 py-2">
                 ${picture(p.image)}
                 <div class="min-w-0 flex-1">
@@ -147,7 +147,7 @@
     function renderLatest() {
         const source = { ebay: "eBay", shopify: "Shopify", amazon: "Amazon" };
         const latest = orders.slice(0, LATEST_COUNT); // the list comes newest first
-        byId("latest-orders").innerHTML = latest.length ? `<ul data-numbered="list" class="space-y-1">${latest.map(o => {
+        byId("latest-orders").innerHTML = latest.length ? `<ul data-numbered="list" style="--number-start:0rem" class="space-y-1">${latest.map(o => {
             const first = o.items[0];
             const title = first ? first.product_title : o.external_order_ref || "—";
             const more = o.items.length > 1 ? ` +${o.items.length - 1}` : "";
