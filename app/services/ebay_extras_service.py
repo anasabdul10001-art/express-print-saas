@@ -218,7 +218,8 @@ def messages(account: EbayAccount, db: Session, limit: int = 20) -> list[dict]:
     token = ebay_oauth_service.get_valid_access_token(account, db)
     headers_root = _trading(account, token, "GetMyMessages",
                             "<DetailLevel>ReturnHeaders</DetailLevel><FolderID>0</FolderID>")
-    heads = headers_root.findall("e:Messages/e:Message", NS)[:limit]
+    heads = sorted(headers_root.findall("e:Messages/e:Message", NS),
+                   key=lambda h: _t(h, "e:ReceiveDate") or "", reverse=True)[:limit]
     ids = [_t(h, "e:MessageID") for h in heads if _t(h, "e:MessageID")]
     if not ids:
         return []
@@ -233,4 +234,10 @@ def messages(account: EbayAccount, db: Session, limit: int = 20) -> list[dict]:
             out.append({"id": _t(m, "e:MessageID"), "sender": _t(m, "e:Sender"), "subject": _t(m, "e:Subject"),
                         "text": typed_text(_t(m, "e:Text")), "date": _t(m, "e:ReceiveDate"),
                         "item_id": _t(m, "e:ItemID"), "read": _t(m, "e:Read") == "true"})
-    return out
+    return newest_first(out)
+
+
+def newest_first(items: list[dict]) -> list[dict]:
+    """eBay returns every batch of messages in its own order. Its dates are all UTC
+    in one ISO format, so they sort as text."""
+    return sorted(items, key=lambda m: m.get("date") or "", reverse=True)

@@ -1,0 +1,137 @@
+"""eBay messages as conversations, one per eBay account and member (Trading API).
+
+Reads the inbox and the sent folder (GetMyMessages) and answers a member's message with
+AddMemberMessageRTQ - only when the seller presses send. Notices from eBay itself are listed
+separately: they carry no question.
+"""
+
+import re
+from datetime import datetime, timedelta, timezone
+from xml.sax.saxutils import escape
+
+import httpx
+from sqlalchemy.orm import Session
+
+from app.models.auto_ack import EbayAutoAck
+from app.models.ebay_account import EbayAccount
+from app.services import auto_ack_service, ebay_extras_service, ebay_oauth_service
+
+NS = ebay_extras_service.NS
+_t = ebay_extras_service._t
+
+INBOX, SENT = 0, 1
+LOOK_BACK_DAYS = 60
+HEADERS = 200
+MAX_MESSAGES = 30   # per folder, with text (10 per eBay call)
+MAX_NOTICES = 15
+MAX_REPLY = 2000
+_ABOUT = re.compile(r"gesendet zu (?P<title>.+?)\s*#(?P<item>\d+)\s*$")
+
+
+def _headers(account: EbayAccount, token: str, folder: int, now: datetime) -> list[dict]:
+    root = ebay_extras_service._trading(
+        account, token, "GetMyMessages",
+        f"<DetailLevel>ReturnHeaders</DetailLevel><FolderID>{folder}</FolderID>"
+        f"<StartTime>{auto_ack_service._ebay_time(now - timedelta(days=LOOK_BACK_DAYS))}</StartTime>"
+        f"<EndTime>{auto_ack_service._ebay_time(now)}</EndTime>"
+        f"<Pagination><EntriesPerPage>{HEADERS}</EntriesPerPage><PageNumber>1</PageNumber></Pagination>")
+    return ebay_extras_service.newest_first([
+        {"id": _t(h, "e:MessageID"), "sender": _t(h, "e:Sender") or "", "subject": _t(h, "e:Subject") or "",
+         "date": _t(h, "e:ReceiveDate")}
+        for h in root.findall("e:Messages/e:Message", NS) if _t(h, "e:MessageID")])
+
+
+def _full(account: EbayAccount, token: str, ids: list[str]) -> list[dict]:
+    out = []
+    for start in range(0, len(ids), ebay_extras_service.MESSAGE_BATCH):
+        id_xml = "".join(f"<MessageID>{escape(i)}</MessageID>"
+                         for i in ids[start:start + ebay_extras_service.MESSAGE_BATCH])
+        root = ebay_extras_service._trading(
+            account, token, "GetMyMessages",
+            f"<DetailLevel>ReturnMessages</DetailLevel><MessageIDs>{id_xml}</MessageIDs>")
+        for m in root.findall("e:Messages/e:Message", NS):
+            out.append({
+                "id": _t(m, "e:MessageID"), "sender": _t(m, "e:Sender") or "",
+                "recipient": _t(m, "e:RecipientUserID") or _t(m, "e:SendToName") or "",
+                "subject": _t(m, "e:Subject") or "", "date": _t(m, "e:ReceiveDate"),
+                "text": ebay_extras_service.typed_text(_t(m, "e:Text")), "item_id": _t(m, "e:ItemID"),
+                "replied": _t(m, "e:Replied") == "true", "external_id": _t(m, "e:ExternalMessageID"),
+                "can_reply": bool(_t(m, "e:ExternalMessageID"))
+                and _t(m, "e:ResponseDetails/e:ResponseEnabled") != "false"})
+    return out
+
+
+def _squash(text: str | None) -> str:
+    return " ".join((text or "").split())
+
+
+def _conversation(account: EbayAccount, partner: str, messages: list[dict], acked: dict[str, str],
+                  ack_text: str) -> dict:
+    messages.sort(key=lambda m: m["date"] or "")
+    own = (account.ebay_user_id or "").lower()
+    incoming = [m for m in messages if not m["mine"]]
+    last = incoming[-1] if incoming else None
+    title = item_id = None
+    for m in reversed(messages):
+        about = _ABOUT.search(m["subject"])
+        if about:
+            title, item_id = about["title"], about["item"]
+            break
+    for m in messages:
+        m["auto"] = m["mine"] and _squash(m["text"]) == ack_text
+    # eBay marks a message as replied as soon as the automatic confirmation is out, so that
+    # one does not count: the buyer is still waiting for the real answer.
+    answered = last is None or any(
+        m["mine"] and not m["auto"] and (m["date"] or "") >= (last["date"] or "") for m in messages) or (
+        last["replied"] and acked.get(last["id"]) != "sent")
+    reply_to = next((m["id"] for m in reversed(incoming) if m["can_reply"]), None)
+    return {
+        "account_id": str(account.id), "account": account.ebay_user_id or "eBay", "partner": partner,
+        "title": title, "item_id": item_id or next((m["item_id"] for m in reversed(messages) if m["item_id"]), None),
+        # the member is the seller here: the thread began with a question of this account
+        "own_purchase": bool(own) and any(m["subject"].lower().removeprefix("betreff: ").startswith(f"{own} hat eine")
+                                          for m in incoming),
+        "date": messages[-1]["date"], "open": not answered, "reply_to": reply_to,
+        "messages": [{"id": m["id"], "mine": m["mine"], "auto": m["auto"], "text": m["text"], "date": m["date"],
+                      "ack_failed": acked.get(m["id"]) == "failed"} for m in messages],
+    }
+
+
+def inbox(account: EbayAccount, db: Session, ack_text: str, now: datetime | None = None) -> dict:
+    """{"chats": [...], "notices": [...], "errors": [...]}, newest first."""
+    now = now or datetime.now(timezone.utc)
+    token = ebay_oauth_service.get_valid_access_token(account, db)
+    heads = _headers(account, token, INBOX, now)
+    notices = [h for h in heads if h["sender"].lower() == "ebay"][:MAX_NOTICES]
+    member_ids = [h["id"] for h in heads if h["sender"].lower() != "ebay"][:MAX_MESSAGES]
+    received = [dict(m, mine=False, partner=m["sender"]) for m in _full(account, token, member_ids)]
+    errors, sent = [], []
+    try:
+        ids = [h["id"] for h in _headers(account, token, SENT, now)][:MAX_MESSAGES]
+        sent = [dict(m, mine=True, partner=m["recipient"]) for m in _full(account, token, ids)]
+    except (ValueError, httpx.HTTPError) as exc:  # the buyers' messages are still worth showing
+        errors.append(f"Gesendete Nachrichten: {exc}")
+    acked = {mid: status for mid, status in db.query(EbayAutoAck.message_id, EbayAutoAck.status).filter(
+        EbayAutoAck.ebay_account_id == account.id, EbayAutoAck.message_id.in_(member_ids))} if member_ids else {}
+    groups: dict[str, list[dict]] = {}
+    names: dict[str, str] = {}
+    for m in received + sent:
+        if m["partner"]:
+            groups.setdefault(m["partner"].lower(), []).append(m)
+            names.setdefault(m["partner"].lower(), m["partner"])
+    chats = [_conversation(account, names[key], messages, acked, _squash(ack_text))
+             for key, messages in groups.items()]
+    return {"chats": ebay_extras_service.newest_first(chats), "errors": errors,
+            "notices": [{"subject": n["subject"], "date": n["date"], "account": account.ebay_user_id or "eBay"}
+                        for n in notices]}
+
+
+def reply(account: EbayAccount, db: Session, message_id: str, text: str) -> None:
+    """Answers this message of a member. Recipient and item come from eBay, not from the browser."""
+    token = ebay_oauth_service.get_valid_access_token(account, db)
+    found = next((m for m in _full(account, token, [message_id]) if m["id"] == message_id), None)
+    if found is None:
+        raise ValueError("Die Nachricht wurde bei eBay nicht gefunden.")
+    if not found["can_reply"] or found["sender"].lower() in ("", "ebay", (account.ebay_user_id or "").lower()):
+        raise ValueError("eBay bietet für diese Nachricht keine Antwort an.")
+    auto_ack_service.send_answer(account, token, found["external_id"], found["item_id"], found["sender"], text)

@@ -160,6 +160,31 @@ def test_messages_are_fetched_in_batches_of_ten_without_html(register, client, m
     assert len(items) == 20 and all(m["text"] is None for m in items)
 
 
+def test_messages_come_newest_first_across_batches_and_accounts(register, client, monkeypatch):
+    headers = _connect(register, client, monkeypatch)
+    tid = client.get("/auth/me", headers=headers).json()["tenant_id"]
+    with SessionLocal() as db:
+        db.add(EbayAccount(id=uuid.uuid4(), tenant_id=tid, environment="PRODUCTION", status="CONNECTED", ebay_user_id="zweiter"))
+        db.commit()
+
+    def message(i):
+        return f"<Message><MessageID>{i}</MessageID><ReceiveDate>2026-12-{i:02d}T08:00:00.000Z</ReceiveDate></Message>"
+
+    def fake_trading(account, token, call, body):
+        if "ReturnHeaders" in body:  # oldest first: the limit of 20 must still keep the newest
+            ids = range(2, 28, 2) if account.ebay_user_id == "zweiter" else range(1, 29)
+        else:  # eBay's own order inside a batch
+            ids = sorted(int(i) for i in re.findall(r"<MessageID>(\d+)</MessageID>", body))
+        return ET.fromstring('<R xmlns="urn:ebay:apis:eBLBaseComponents"><Messages>'
+                             + "".join(map(message, ids)) + "</Messages></R>")
+
+    monkeypatch.setattr(ebay_extras_service, "_trading", fake_trading)
+    items = client.get("/ebay/messages", headers=headers).json()["items"]
+    dates = [m["date"] for m in items]
+    assert dates == sorted(dates, reverse=True)
+    assert [m["id"] for m in items if m["account"] == "shop"] == [str(i) for i in range(28, 8, -1)]
+
+
 def test_typed_text_takes_only_what_the_member_wrote():
     mail = ('<!DOCTYPE html><html><body><table><tr><td>Hallo Verkäufername</td></tr></table>'
             '<div id="UserInputtedText">Wo ist mein Paket?<br/><div>Passt es für M&#252;ller&nbsp;Handy?</div></div>'

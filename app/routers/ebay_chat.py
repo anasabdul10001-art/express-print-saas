@@ -1,0 +1,93 @@
+"""eBay messages as conversations, with translation and a drafted reply (buyer_chat_service.py)."""
+
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.core.deps import get_current_user, get_db
+from app.models.ebay_account import EbayAccount
+from app.models.tenant import Tenant
+from app.models.user import User
+from app.services import ai_reply_service, auto_ack_service, buyer_chat_service, ebay_extras_service
+
+router = APIRouter(prefix="/ebay/chats", tags=["ebay"])
+
+
+@router.get("")
+def conversations(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    accounts = db.query(EbayAccount).filter(EbayAccount.tenant_id == current_user.tenant_id,
+                                            EbayAccount.status == "CONNECTED").all()
+    if not accounts:
+        raise HTTPException(status_code=400, detail="Kein verbundenes eBay-Konto gefunden.")
+    tenant = db.get(Tenant, current_user.tenant_id)
+    chats, notices, errors, read = [], [], [], 0
+    for account in accounts:
+        try:
+            result = buyer_chat_service.inbox(account, db, auto_ack_service.text_for(tenant))
+        except (ValueError, httpx.HTTPError) as exc:
+            errors.append(f"{account.ebay_user_id or 'eBay'}: {exc}")
+            continue
+        read += 1
+        chats += result["chats"]
+        notices += result["notices"]
+        errors += result["errors"]
+    if not read:
+        raise HTTPException(status_code=502, detail="; ".join(errors))
+    return {"chats": ebay_extras_service.newest_first(chats), "notices": ebay_extras_service.newest_first(notices),
+            "errors": errors, "ai_configured": ai_reply_service.configured(), "ai_auto": tenant.ai_chat_enabled}
+
+
+class ReplyIn(BaseModel):
+    account_id: UUID
+    message_id: str = Field(min_length=1, max_length=50)
+    text: str = Field(min_length=1, max_length=buyer_chat_service.MAX_REPLY)
+
+
+@router.post("/reply")
+def reply(body: ReplyIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Sends the seller's answer to the member. Only called by the send button."""
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Bitte einen Text eingeben.")
+    if "[BITTE" in text.upper():
+        raise HTTPException(status_code=422, detail="Bitte zuerst die Stellen [BITTE ERGÄNZEN …] ausfüllen.")
+    account = db.query(EbayAccount).filter(EbayAccount.id == body.account_id,
+                                           EbayAccount.tenant_id == current_user.tenant_id,
+                                           EbayAccount.status == "CONNECTED").first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Kein verbundenes eBay-Konto gefunden.")
+    try:
+        buyer_chat_service.reply(account, db, body.message_id, text)
+    except httpx.HTTPError as exc:  # it may have arrived all the same
+        raise HTTPException(status_code=504, detail="eBay hat nicht geantwortet. Bitte bei eBay prüfen, ob die "
+                                                    "Nachricht angekommen ist, bevor du sie noch einmal sendest.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=f"Nicht gesendet. eBay meldet: {exc}")
+    return {"sent": True}
+
+
+class ChatLine(BaseModel):
+    mine: bool
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class AssistIn(BaseModel):
+    messages: list[ChatLine] = Field(min_length=1, max_length=ai_reply_service.CHAT_LINES)  # oldest first
+    target: str = "ar"
+    partner: str | None = None  # only used to mask the name, never sent
+    own_purchase: bool = False
+    draft: bool = True
+
+
+@router.post("/assist")
+def assist(body: AssistIn, current_user: User = Depends(get_current_user)):
+    """Translates the conversation for the seller and drafts the German answer with its translation.
+    Sends nothing to eBay; only the masked message texts go to the AI service."""
+    try:
+        return ai_reply_service.assist([m.model_dump() for m in body.messages], body.target,
+                                       [body.partner] if body.partner else None, body.own_purchase, body.draft)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))

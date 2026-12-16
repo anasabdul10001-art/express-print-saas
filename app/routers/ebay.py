@@ -546,7 +546,7 @@ def get_cases(current_user: User = Depends(get_current_user), db: Session = Depe
 @router.get("/messages")
 def get_messages(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     results, errors = _collect(current_user, db, ebay_extras_service.messages)
-    items = [dict(m, account=n) for n, msgs in results for m in msgs]
+    items = ebay_extras_service.newest_first([dict(m, account=n) for n, msgs in results for m in msgs])
     # which of them got the automatic acknowledgement (auto_ack_service.py)
     ids = [m["id"] for m in items if m.get("id")]
     acked = {mid: status for mid, status in db.query(EbayAutoAck.message_id, EbayAutoAck.status).filter(

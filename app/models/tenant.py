@@ -87,6 +87,8 @@ class Tenant(Base):
     auto_ack_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
     auto_ack_text = Column(String(1000), nullable=True)
     auto_ack_since = Column(DateTime(timezone=True), nullable=True)
+    # eBay messages: translate an opened conversation and draft the answer without a click (ai_reply_service.assist).
+    ai_chat_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
     # The morning e-mail with the open alerts (alert_email_service.py); sent_on = the last day it went out.
     alert_email_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     alert_email_sent_on = Column(Date, nullable=True)
