@@ -406,6 +406,12 @@ def _handle_invoice_paid(db: Session, stripe_invoice: dict) -> None:
         raise HTTPException(status_code=500, detail="Rechnung noch nicht zugestellt - bitte erneut senden.")
 
 
+def _plain(stripe_object) -> dict:
+    """The event's object as nested plain dicts. In current stripe versions the library's objects
+    are no dicts any more: .get() on them raises, and the payment would be lost."""
+    return stripe_object if isinstance(stripe_object, dict) else stripe_object.to_dict()
+
+
 @router.post("/webhooks/stripe")
 async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
     if not settings.stripe_secret_key or not settings.stripe_webhook_secret:
@@ -420,7 +426,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Invalid webhook signature")
 
     event_type = event["type"]
-    data = event["data"]["object"]
+    data = _plain(event["data"]["object"])
 
     if event_type == "checkout.session.completed":
         _handle_checkout_completed(db, data)

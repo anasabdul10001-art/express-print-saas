@@ -19,5 +19,5 @@ Pillow>=10.0.0
 alembic>=1.13.1
 sentry-sdk[fastapi]>=2.0.0
 slowapi>=0.1.9
-stripe>=7.0.0
+stripe>=17.1,<18
 tzdata>=2024.1
