@@ -273,7 +273,7 @@
         <p id="no-match" class="hidden bg-white border border-slate-200 p-6 rounded-xl text-center text-slate-500" data-i18n="orders.noMatch">Keine Bestellungen für diese Auswahl.</p>
 
         <!-- Orders list -->
-        <div id="orders-list" data-numbered="list" class="space-y-4"></div>
+        <div id="orders-list" data-numbered="list" data-number-inline class="space-y-4"></div>
     </main>
     </div>
     </div>
@@ -1117,7 +1117,7 @@ async function markAll() {
                     <div class="bg-white border border-slate-200 border-l-4 ${isPrinted(order) ? "border-l-emerald-500" : isClosed(order) ? "border-l-slate-300" : "border-l-amber-400"} rounded-xl shadow-sm overflow-hidden">
                         <div class="p-4 flex items-center justify-between bg-slate-50 border-b border-slate-200">
                             <div>
-                                <span class="font-semibold">${order.external_order_ref || t("orders.noReference")}</span>
+                                <span data-item-number></span><span class="font-semibold">${order.external_order_ref || t("orders.noReference")}</span>
                                 ${order.ebay_account_name ? `<span class="ml-2 px-2 py-1 rounded text-xs bg-sky-100 text-sky-800">${order.ebay_account_name}</span>` : ""}
                                 ${order.shopify_account_name ? `<span class="ml-2 px-2 py-1 rounded text-xs bg-green-100 text-green-800">Shopify · ${order.shopify_account_name}</span>` : ""}
                                 ${order.amazon_account_name ? `<span class="ml-2 px-2 py-1 rounded text-xs bg-orange-100 text-orange-800">Amazon · ${order.amazon_account_name}</span>` : ""}
