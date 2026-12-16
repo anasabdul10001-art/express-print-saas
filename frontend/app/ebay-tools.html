@@ -358,7 +358,9 @@ async function showCases() {
     if (card) { // opened from the bell
         if (card.closest("details")) card.closest("details").open = true;
         card.classList.add("ring-2", "ring-orange-400");
-        card.scrollIntoView({ block: "center" });
+        const show = () => card.scrollIntoView({ block: "center" });
+        show();
+        setTimeout(show, 400); // Tailwind styles the new cards a moment later, which moves them
     }
 }
 
