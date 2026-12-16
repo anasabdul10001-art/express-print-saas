@@ -119,6 +119,16 @@ def test_mask_cuts_signature_and_numbers():
     assert "Wo bleibt Bestellung" in masked
 
 
+def test_mask_keeps_dates_but_no_phone_numbers():
+    mask = ai_reply_service.mask_personal_data
+    for text in ("Heute ist schon der 19.11.2026", "Am 19. 11. 2026 um 14:30 Uhr", "vom 15.11. - 20.11. im Urlaub",
+                 "Heute ist schon der 19.11.2026\n\nAntwort bitte"):
+        assert mask(text) == text
+    assert mask("am 19.11.2026 0151 2345678") == "am 19.11.2026 [TELEFON]"
+    for number in ("0151 23456789", "06.12.20.11.05", "030/12.11.2034", "01.12.-3456789", "+49 170 12.11.2034", "19.05.1985"):
+        assert mask(f"Tel {number}") == "Tel [TELEFON]", number
+
+
 def test_mask_keeps_a_question_that_follows_a_greeting_word():
     text = "Viele Grüße aus dem Urlaub, passt das Kabel an mein Handy?"
     assert ai_reply_service.mask_personal_data(text) == text
