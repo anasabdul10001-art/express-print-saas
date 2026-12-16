@@ -13,7 +13,7 @@ from app import schema_updates
 from app.database import SessionLocal
 from app.services import site_page_fixes
 from app import models  # noqa: F401 - import registers all models with Base, needed for schema_updates below
-from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_auto_ack, ebay_chat, ebay_create_listing, ebay_feedback, ebay_offers, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
+from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_auto_ack, ebay_chat, ebay_create_listing, ebay_feedback, ebay_offers, ebay_returns, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
 
 # Before the app is created: a no-op until settings.sentry_dsn is set (see
 # app/core/sentry.py) - safe to always call.
@@ -74,6 +74,7 @@ app.include_router(ebay_feedback.router)
 app.include_router(ebay_auto_ack.router)
 app.include_router(ebay_chat.router)
 app.include_router(ebay_create_listing.router)
+app.include_router(ebay_returns.router)
 app.include_router(shopify.router)
 app.include_router(amazon.router)
 app.include_router(uploads.router)

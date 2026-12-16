@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models.auto_ack import EbayAutoAck, blank_buyer
 from app.models.ebay_account import EbayAccount
+from app.models.ebay_return import EbayReturn
 from app.models.internetmarke import InternetmarkePurchase, remove_buyer_data
 from app.models.order import Order
 from app.models.print_job import PrintJob
@@ -142,6 +143,7 @@ def _wipe_order(order: Order, db: Session) -> None:
         {PrintJob.label_pdf_data: None, PrintJob.error_message: None}, synchronize_session=False
     )
     remove_buyer_data(db, InternetmarkePurchase.order_id == order.id)
+    db.query(EbayReturn).filter(EbayReturn.order_id == order.id).delete(synchronize_session=False)
 
 
 def _forget_watched_seller(identifiers: list[str], db: Session) -> None:
@@ -185,6 +187,7 @@ def delete_user_data(username: str | None, user_id: str | None, db: Session) -> 
         for order in imported_orders:
             _wipe_order(order, db)
         blank_buyer(db, EbayAutoAck.ebay_account_id == account.id)
+        db.query(EbayReturn).filter(EbayReturn.ebay_account_id == account.id).delete(synchronize_session=False)
 
         account.ebay_user_id = None
         account.ebay_immutable_id = None
