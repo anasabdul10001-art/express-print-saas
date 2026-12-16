@@ -165,6 +165,7 @@ def test_a_price_change_of_a_watched_product_is_an_alert(client, register):
 
     alert = _alerts(client, headers)["competitor_price"]
     assert alert["items"] == ["USB-C Kabel 2m: 12,99 € → 10,99 € (-15 %)"]
+    assert alert["links"] == ["market-research.html?item=555"]
     assert "competitor_price" not in _alerts(client, other)  # not watched there
 
     with SessionLocal() as db:  # an old change is no longer news
@@ -187,6 +188,7 @@ def test_a_watched_seller_selling_a_lot_is_an_alert(client, register):
 
     alert = _alerts(client, headers)["seller_spike"]
     assert alert["items"] == ["shop1: Ladegerät 65W – 7 verkauft an einem Tag"]
+    assert alert["links"] == ["market-research.html?seller=shop1&listing=Ladeger%C3%A4t+65W"]
 
 
 # ---------------------------------------------------------------- morning e-mail

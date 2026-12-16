@@ -6,6 +6,7 @@ from app.database import SessionLocal
 from app.models.ebay_account import EbayAccount
 from app.models.order import Order
 from app.models.product import Product
+from app.services import alerts_service
 from app.services.ebay_order_service import _apply_fulfillment
 
 
@@ -55,6 +56,32 @@ def test_unshipped_only_between_one_day_and_two_weeks(client, register):
     assert alert["count"] == 1 and alert["items"] == ["late (seit 2 Tg.)"]
 
 
+def test_every_entry_links_to_exactly_its_order_or_product(client, register):
+    headers, _ = register()
+    pid = _product(client, headers, "A", 1000)
+    older = _order(client, headers, pid, ref="older", hours_old=80)
+    newer = _order(client, headers, pid, ref="newer", hours_old=30)
+    unpriced = [_product(client, headers, f"N{i}", 5, cost=None) for i in range(7)]
+    alerts = _alerts(client, headers)
+    assert alerts["unshipped"]["links"] == [f"orders.html?order={older}", f"orders.html?order={newer}"]
+    assert alerts["unshipped"]["link"] == f"orders.html?order={older},{newer}"
+    # The bell gets all of them, not only the first five, and the alert's own link shows them together.
+    missing = alerts["missing_cost"]
+    assert sorted(missing["links"]) == sorted(f"products.html?product={p}" for p in unpriced)
+    assert len(missing["items"]) == missing["count"] == 7
+    assert set(missing["link"].removeprefix("products.html?product=").split(",")) == set(unpriced)
+
+
+def test_the_email_list_stays_short(client, register):
+    headers, _ = register()
+    for i in range(7):
+        _product(client, headers, f"N{i}", 5, cost=None)
+    tenant_id = client.get("/tenants/me", headers=headers).json()["id"]
+    with SessionLocal() as db:
+        alert = alerts_service.build_alerts(db, tenant_id)[0]
+    assert alert["count"] == 7 and len(alert["items"]) == len(alert["links"]) == 5
+
+
 def test_out_of_stock_and_low_stock_follow_sales(client, register):
     headers, _ = register()
     empty = _product(client, headers, "EMPTY", 2)
@@ -92,6 +119,7 @@ def test_broken_and_expiring_connections_and_tenant_isolation(client, register):
         db.commit()
     alerts = _alerts(client, headers)
     assert alerts["connection_error"]["items"] == ["eBay: kaputt"]
+    assert alerts["connection_error"]["links"] == ["dashboard.html#ebay-connection"]
     assert alerts["connection_expiring"]["items"] == ["eBay: bald (noch 5 Tg.)"]
     assert _alerts(client, other) == {}
 

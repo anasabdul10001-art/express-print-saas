@@ -14,6 +14,38 @@ window.ebayQuantityNote = function (results) {
     return text ? { text, isError: results.some(r => r.status === "failed" || r.status === "ambiguous") } : null;
 };
 
+// Opened from the bell (alert-bell.js): ...?order=<id>,<id> or ?product=<id> shows only those.
+// Returns {has(id), clear()} or null. clear() drops the selection, its bar and the address part.
+window.alertTarget = function (name, list, onClear) {
+    const ids = (new URLSearchParams(location.search).get(name) || "").split(",").filter(Boolean);
+    if (!ids.length) return null;
+    const english = document.documentElement.lang === "en";
+    const bar = document.createElement("div");
+    bar.id = "alert-target";
+    bar.className = "flex flex-wrap items-center justify-between gap-2 bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 text-sm";
+    bar.innerHTML = `<span>${english ? "Opened from an alert: only the affected entries are shown."
+        : "Aus einem Hinweis geöffnet: Es werden nur die betroffenen Einträge angezeigt."}</span>
+        <button type="button" class="font-semibold text-brand-deep hover:underline">${english ? "Show all" : "Alle anzeigen"}</button>`;
+    bar.querySelector("button").addEventListener("click", onClear);
+    list.before(bar);
+    return {
+        has: id => ids.includes(id),
+        clear() {
+            bar.remove();
+            const url = new URL(location.href);
+            url.searchParams.delete(name);
+            history.replaceState(null, "", url);
+        },
+    };
+};
+
+// The bell with the alerts (pages that have the language switch).
+(function () {
+    const script = document.createElement("script");
+    script.src = "alert-bell.js";
+    document.head.appendChild(script);
+})();
+
 // Included on every page under app/. Lets the page content use the whole
 // browser width and makes the desktop sidebar collapsible to an icon rail.
 // The choice is remembered in this browser.

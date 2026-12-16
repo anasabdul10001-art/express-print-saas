@@ -700,7 +700,11 @@
         function isClosed(order) { return order.status === "canceled" || order.fully_refunded; }
         function isCanceled(order) { return order.status === "canceled"; }
 
-        function setFilter(f) { currentFilter = f; renderOrders(allOrders); }
+        // Opened from an alert (layout.js): only these orders, until another selection is made.
+        let alertOrders = alertTarget("order", document.getElementById("orders-list"), () => setFilter("all"));
+        function leaveAlert() { if (alertOrders) alertOrders.clear(); alertOrders = null; }
+
+        function setFilter(f) { leaveAlert(); currentFilter = f; renderOrders(allOrders); }
 
         // Sales search. Days are Berlin calendar days, like the dashboard numbers.
         const DELETED_PRODUCT = "deleted";
@@ -788,6 +792,7 @@
         // A new search shows all of its orders, not only the ones still waiting to be printed.
         function salesFilterChanged() {
             document.getElementById("sales-custom").classList.toggle("hidden", document.getElementById("sales-period").value !== "custom");
+            leaveAlert();
             currentFilter = "all";
             renderOrders(allOrders);
         }
@@ -808,7 +813,7 @@
             document.querySelectorAll("#filter-bar button").forEach(b => {
                 const f = b.dataset.filter;
                 b.textContent = `${names[f]} (${counts[f]})`;
-                b.className = "px-3 py-1.5 rounded-full border transition " + (f === currentFilter
+                b.className = "px-3 py-1.5 rounded-full border transition " + (f === currentFilter && !alertOrders
                     ? "bg-slate-800 text-white border-slate-800"
                     : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50");
             });
@@ -1075,9 +1080,10 @@ async function markAll() {
             orders = searchOrders();
             renderSalesResult(orders);
             renderFilterBar(orders);
-            if (currentFilter === "unshipped") orders = orders.filter(isUnshipped);
-            if (currentFilter === "shipped") orders = orders.filter(isShipped);
-            if (currentFilter === "canceled") orders = orders.filter(isCanceled);
+            if (alertOrders) orders = allOrders.filter(o => alertOrders.has(o.id));
+            else if (currentFilter === "unshipped") orders = orders.filter(isUnshipped);
+            else if (currentFilter === "shipped") orders = orders.filter(isShipped);
+            else if (currentFilter === "canceled") orders = orders.filter(isCanceled);
             const list = document.getElementById("orders-list");
             const emptyState = document.getElementById("empty-state");
 

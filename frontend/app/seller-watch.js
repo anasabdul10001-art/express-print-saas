@@ -73,10 +73,27 @@
         Object.keys(open).forEach(id => renderPanel(id));
     }
 
+    // Opened from an alert: ?seller=<name>&listing=<title> shows that listing of that seller.
+    let alertParams = new URLSearchParams(location.search);
+    async function showAlertSeller() {
+        const params = alertParams;
+        alertParams = null;
+        const name = params && params.get("seller");
+        const w = name && watches.find(x => x.seller.toLowerCase() === name.toLowerCase());
+        if (!w) return;
+        await toggle(w.id, params.get("listing") || "");
+        const listings = document.getElementById(`watch-listings-${w.id}`);
+        if (listings) listings.scrollIntoView({ block: "start" });
+    }
+
     async function load() {
         try {
             watches = await api("");
             renderList();
+            if (alertParams) {
+                if (location.hash === "#watch-section") document.getElementById("watch-section").scrollIntoView({ block: "start" });
+                showAlertSeller();
+            }
             // Refresh while a first read is still running.
             if (watches.some(w => w.status === "waiting")) setTimeout(load, 30000);
         } catch (err) { /* not critical on page load */ }
@@ -113,9 +130,9 @@
         }
     }
 
-    async function toggle(id) {
+    async function toggle(id, filter = "") {
         if (open[id]) { delete open[id]; renderList(); return; }
-        open[id] = { period: 1, sort: "sold_period", dir: -1, filter: "", shown: PAGE_ROWS, data: null, days: null, history: {} };
+        open[id] = { period: 1, sort: "sold_period", dir: -1, filter, shown: PAGE_ROWS, data: null, days: null, history: {} };
         renderList();
         await Promise.all([loadDays(id), loadListings(id)]);
     }
@@ -263,7 +280,7 @@
                 <h4 class="text-sm font-bold text-slate-700 mb-2">${tx("watch.daysTitle", "Verkäufe pro Tag")}</h4>
                 ${daysTable(open[id].days)}
             </div>
-            <div>
+            <div id="watch-listings-${id}" class="scroll-mt-20">
                 <h4 class="text-sm font-bold text-slate-700 mb-2">${tx("watch.listingsTitle", "Alle Produkte des Händlers")}</h4>
                 ${listingsTable(id)}
             </div>`;

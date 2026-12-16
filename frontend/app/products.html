@@ -1049,7 +1049,11 @@
         let currentTab = "available";
         let soldSort = "none"; // none | desc | asc
 
-        function setTab(tab) { currentTab = tab; applyView(); }
+        // Opened from an alert (layout.js): only these products, until another selection is made.
+        let alertProducts = alertTarget("product", document.getElementById("table-wrap"), () => setTab("available"));
+        function leaveAlert() { if (alertProducts) alertProducts.clear(); alertProducts = null; }
+
+        function setTab(tab) { leaveAlert(); currentTab = tab; applyView(); }
 
         function toggleSoldSort() {
             soldSort = soldSort === "none" ? "desc" : soldSort === "desc" ? "asc" : "none";
@@ -1102,6 +1106,7 @@
                 if (response.status === 401) { logout(); return; }
                 if (!response.ok) { showBanner(result.detail || "Speichern fehlgeschlagen.", true); return; }
                 document.getElementById("stock-form").classList.add("hidden");
+                leaveAlert();
                 currentTab = "stock";
                 showBanner("Ware im Lager gespeichert.", false);
                 await loadProducts();
@@ -1153,6 +1158,7 @@
                 if (response.status === 401) { logout(); return; }
                 if (!response.ok) { showBanner(result.detail || "Verknüpfen fehlgeschlagen.", true); return; }
                 document.getElementById("link-panel").classList.add("hidden");
+                leaveAlert();
                 currentTab = "available";
                 const note = ebayQuantityNote(result.ebay_quantity_results);
                 showBanner("Verknüpft." + (note ? " " + note.text : ""), note ? note.isError : false);
@@ -1172,6 +1178,7 @@
             if (currentTab === "ended" && !ended.length) currentTab = "available";
             let list = currentTab === "stock" ? waiting : currentTab === "inactive" ? inactive : currentTab === "ended" ? ended
                 : offered.filter(p => currentTab === "soldout" ? (p.stock_quantity ?? 0) === 0 : (p.stock_quantity ?? 0) > 0);
+            if (alertProducts) list = all.filter(p => alertProducts.has(p.id));
             showStockValue(waiting);
             if (soldSort !== "none") {
                 list = [...list].sort((a, b) => soldSort === "desc"
@@ -1180,7 +1187,7 @@
             }
             const soldoutCount = offered.filter(p => (p.stock_quantity ?? 0) === 0).length;
             const on = "bg-brand-soft border-brand";
-            document.getElementById("tab-available").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "available" ? on : "border-slate-300");
+            document.getElementById("tab-available").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "available" && !alertProducts ? on : "border-slate-300");
             document.getElementById("tab-soldout").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "soldout" ? on : "border-slate-300");
             document.getElementById("tab-stock").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "stock" ? on : "border-slate-300");
             document.getElementById("tab-inactive").className = "px-3 py-1.5 rounded-full border hover:bg-slate-50 " + (currentTab === "inactive" ? on : "border-slate-300") + (inactive.length ? "" : " hidden");
@@ -1390,6 +1397,7 @@
 
         let debounceTimer;
         function debouncedLoad() {
+            leaveAlert();
             clearTimeout(debounceTimer);
             debounceTimer = setTimeout(loadProducts, 300);
         }
