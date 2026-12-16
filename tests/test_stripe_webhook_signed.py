@@ -123,3 +123,64 @@ def test_a_wrong_signature_or_another_shops_checkout_changes_nothing(client, cus
     assert _send(client, "checkout.session.completed", _checkout(tenant_id, plan_id, app="dalilacom")).status_code == 200
     with SessionLocal() as db:
         assert _tenant(db, tenant_id).stripe_subscription_id is None
+
+
+def _add_plan(tenant_id, name, on_account=False, price_id=None):
+    with SessionLocal() as db:
+        plan = Plan(name=name, price_monthly=9, currency="EUR", stripe_price_id_monthly=price_id)
+        db.add(plan)
+        db.flush()
+        if on_account:
+            _tenant(db, tenant_id).plan_id = plan.id
+        db.commit()
+
+
+def _description(tenant_id):
+    with SessionLocal() as db:
+        return db.query(Invoice).filter(Invoice.tenant_id == uuid.UUID(tenant_id)).one().description
+
+
+@pytest.mark.parametrize("place", ["parent", "top level", "line"])
+def test_a_payment_reported_before_the_checkout_names_the_ordered_plan(client, customer, mails, place):
+    tenant_id, plan_id = customer
+    _add_plan(tenant_id, "Oldplan", on_account=True)
+    start = int(time.time())
+    invoice = _paid_invoice(start, start + 30 * DAY)
+    details = {"metadata": {"app": "nettodesk", "tenant_id": tenant_id, "plan_id": plan_id}}
+    if place == "parent":
+        invoice["parent"] = {"type": "subscription_details", "subscription_details": details}
+    elif place == "top level":
+        invoice["subscription_details"] = details
+    else:
+        invoice["lines"]["data"][0].update(details)
+
+    assert _send(client, "invoice.paid", invoice).status_code == 200
+    assert "Tarif Plus " in _description(tenant_id)
+
+    assert _send(client, "checkout.session.completed", _checkout(tenant_id, plan_id)).status_code == 200
+    with SessionLocal() as db:
+        tenant = _tenant(db, tenant_id)
+        assert (str(tenant.plan_id), tenant.subscription_status) == (plan_id, "active")
+    assert mails == ["welcome", "invoice"]
+
+
+@pytest.mark.parametrize("metadata", [None, {}, {"plan_id": "no-uuid"}, {"plan_id": str(uuid.uuid4())}])
+def test_without_a_known_ordered_plan_the_invoice_names_the_accounts_plan(client, customer, mails, metadata):
+    tenant_id, _ = customer
+    _add_plan(tenant_id, "Oldplan", on_account=True)
+    start = int(time.time())
+    invoice = {**_paid_invoice(start, start + 30 * DAY), "subscription_details": None,
+               "parent": {"type": "subscription_details", "subscription_details": {"metadata": metadata}}}
+    assert _send(client, "invoice.paid", invoice).status_code == 200
+    assert "Tarif Oldplan " in _description(tenant_id)
+
+
+def test_the_stripe_price_charged_comes_before_the_ordered_plan(client, customer, mails):
+    tenant_id, plan_id = customer
+    _add_plan(tenant_id, "Charged", price_id="price_inline")
+    start = int(time.time())
+    invoice = _paid_invoice(start, start + 30 * DAY)
+    invoice["parent"] = {"type": "subscription_details",
+                         "subscription_details": {"metadata": {"plan_id": plan_id}}}
+    assert _send(client, "invoice.paid", invoice).status_code == 200
+    assert "Tarif Charged " in _description(tenant_id)
