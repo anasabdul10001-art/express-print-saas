@@ -7,9 +7,12 @@ Notes worth knowing:
       (Order.shopify_account_id says where an order came from), so profit,
       accounting and refunds work unchanged. external_order_ref is
       "shopify:<numeric id>", which can never collide with an eBay order id.
-    - Customer name/address are "protected customer data": until the app is
-      approved for it Shopify answers with an access error. The sync then
-      retries without them and still imports the sale (no address = no label).
+    - Name and address are "protected customer data", approved field by field.
+      Shopify leaves refused fields empty and adds an access error. The sync then
+      reads the orders without them, adds whatever address parts were allowed and
+      still imports the sale. Open orders get a missing address on a later sync.
+    - The name comes from the shipping address. Order.customer would need the
+      extra scope read_customers, and nothing here uses the customer record.
     - Stock: Shopify already subtracted a sale from its own inventory, so
       importing products takes the CURRENT inventory as the starting stock and
       only orders placed after the store was connected decrement it afterwards
@@ -19,9 +22,11 @@ Notes worth knowing:
       value is stored in the shared Order.ebay_fees column (= marketplace fees).
 """
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
@@ -37,9 +42,16 @@ from app.services import shopify_oauth_service
 
 REF_PREFIX = "shopify:"
 
+log = logging.getLogger("shopify")
+
 
 class ShopifyAccessDenied(ValueError):
-    """Shopify refused a field (e.g. protected customer data not approved)."""
+    """Shopify refused a field (e.g. protected customer data not approved).
+    data holds what Shopify still answered."""
+
+    def __init__(self, message: str, data: dict | None = None):
+        super().__init__(message)
+        self.data = data or {}
 
 
 def gid_number(gid: str | None) -> str | None:
@@ -66,7 +78,7 @@ def graphql(account: ShopifyAccount, query: str, variables: dict | None = None) 
     if errors:
         text = str(errors)
         if "ACCESS_DENIED" in text or "not approved" in text.lower() or "protected customer" in text.lower():
-            raise ShopifyAccessDenied(text[:300])
+            raise ShopifyAccessDenied(text[:300], body.get("data"))
         raise ValueError(f"shopify_graphql_error: {text[:300]}")
     return body.get("data") or {}
 
@@ -174,7 +186,6 @@ _ORDER_FIELDS = """
   }
 """
 _PII_FIELDS = """
-  customer { displayName }
   shippingAddress { name address1 address2 city province zip countryCodeV2 phone }
 """
 
@@ -184,13 +195,20 @@ def _orders_query(with_pii: bool) -> str:
         _ORDER_FIELDS, _PII_FIELDS if with_pii else "")
 
 
+def _nodes(data: dict) -> list[dict]:
+    return (data.get("orders") or {}).get("nodes") or []
+
+
 def _fetch_orders(account: ShopifyAccount, notes: list[str]) -> list[dict]:
     try:
-        data = graphql(account, _orders_query(True))
-    except ShopifyAccessDenied:
-        notes.append("Kundendaten (Name/Adresse) sind für diese App noch nicht freigegeben - Bestellungen ohne Adresse importiert.")
-        data = graphql(account, _orders_query(False))
-    return (data.get("orders") or {}).get("nodes") or []
+        return _nodes(graphql(account, _orders_query(True)))
+    except ShopifyAccessDenied as exc:
+        log.warning("Shopify refused customer fields of orders: %s", exc)
+        addresses = {o.get("id"): o.get("shippingAddress") for o in _nodes(exc.data) if o}
+    notes.append("Shopify hat Kundendaten (Name/Adresse) nicht vollständig freigegeben - "
+                 "bei Bestellungen können Name oder Adresse fehlen.")
+    orders = _nodes(graphql(account, _orders_query(False)))
+    return [{**o, "shippingAddress": addresses.get(o.get("id"))} for o in orders]
 
 
 def _ship_to(order: dict) -> dict:
@@ -203,6 +221,18 @@ def _ship_to(order: dict) -> dict:
         "recipient_state": a.get("province"), "recipient_zip": a.get("zip"),
         "recipient_country_code": a.get("countryCodeV2"), "recipient_phone": a.get("phone"),
     }
+
+
+def _add_missing_address(order: Order, shopify_order: dict) -> None:
+    """Fills the address of an open order that was imported while Shopify still refused it."""
+    if order.status not in ("new", "ready_to_print") or order.recipient_street1:
+        return
+    address = _ship_to(shopify_order)
+    if not address.get("recipient_street1"):
+        return
+    for field, value in address.items():
+        setattr(order, field, value)
+    order.buyer_username = order.buyer_username or address["recipient_name"]
 
 
 def _fees(order: dict) -> Decimal | None:
@@ -250,6 +280,7 @@ def sync_orders(account: ShopifyAccount, tenant_id: UUID, db: Session) -> dict:
             if so.get("cancelledAt") and existing.status in ("new", "ready_to_print"):
                 existing.status = "canceled"
                 order_stock.give_back(db, existing, "shopify_sync")
+            _add_missing_address(existing, so)
             continue
 
         lines, ok = [], True
@@ -277,12 +308,13 @@ def sync_orders(account: ShopifyAccount, tenant_id: UUID, db: Session) -> dict:
         ordered_at = _parse_date(so.get("createdAt"))
         cancelled = bool(so.get("cancelledAt"))
         fulfilled = so.get("displayFulfillmentStatus") == "FULFILLED"
+        address = _ship_to(so)
         order = Order(
             tenant_id=tenant_id, external_order_ref=ref,
             status="canceled" if cancelled else ("shipped" if fulfilled else "new"),
-            buyer_username=((so.get("customer") or {}).get("displayName") or None),
+            buyer_username=address.get("recipient_name"),
             ordered_at=ordered_at, refund_amount=_refund(so), ebay_fees=_fees(so),
-            shopify_account_id=account.id, **_ship_to(so),
+            shopify_account_id=account.id, **address,
         )
         db.add(order)
         db.flush()
@@ -311,6 +343,10 @@ def sync_orders(account: ShopifyAccount, tenant_id: UUID, db: Session) -> dict:
 # ---------------------------------------------------------------- shipping
 
 CARRIER_NAMES = {"DHL": "DHL", "DPD": "DPD", "HERMES": "Hermes", "GLS": "GLS", "UPS": "UPS", "DEUTSCHE_POST": "Deutsche Post"}
+
+# Shopify turned "DHL" into "DHL Express" for a German store (17.12.2026), whose tracking page
+# does not know normal parcels. A url sent along takes precedence over Shopify's own link.
+DHL_TRACKING_URL = "https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode="
 
 FULFILLMENT_ORDERS_QUERY = """
 query($id: ID!) { order(id: $id) { fulfillmentOrders(first: 10) { nodes { id status } } } }
@@ -342,9 +378,12 @@ def mark_order_shipped(account: ShopifyAccount, order: Order, tracking_number: s
     if not open_orders:
         raise ValueError("Shopify hat keine offene Lieferung für diese Bestellung (schon versendet?).")
 
+    tracking = {"number": tracking_number, "company": CARRIER_NAMES.get(carrier, carrier)}
+    if carrier == "DHL":
+        tracking["url"] = DHL_TRACKING_URL + quote(tracking_number, safe="")
     result = graphql(account, FULFILLMENT_CREATE, {"f": {
         "lineItemsByFulfillmentOrder": open_orders,
-        "trackingInfo": {"number": tracking_number, "company": CARRIER_NAMES.get(carrier, carrier)},
+        "trackingInfo": tracking,
         "notifyCustomer": True,
     }})
     errors = (result.get("fulfillmentCreate") or {}).get("userErrors") or []

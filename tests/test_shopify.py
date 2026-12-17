@@ -316,7 +316,6 @@ def _order(number, lines, created=None, refunded="0.00", fees=None, cancelled=No
         "totalRefundedSet": {"shopMoney": {"amount": refunded}},
         "transactions": [{"fees": [{"amount": {"amount": f}} for f in (fees or [])]}],
         "lineItems": {"nodes": lines},
-        "customer": {"displayName": "Erika Muster"},
         "shippingAddress": {"name": "Erika Muster", "address1": "Hauptstr. 1", "address2": None, "city": "Döbeln",
                             "province": None, "zip": "04720", "countryCodeV2": "DE", "phone": None} if address else None,
     }
@@ -415,6 +414,53 @@ def test_order_sync_falls_back_without_customer_data_when_not_approved(register,
         assert db.query(Order).filter_by(tenant_id=tenant_id).one().recipient_street1 is None
 
 
+def test_orders_query_asks_for_nothing_that_needs_the_customer_scope():
+    assert "customer" not in shopify_service._orders_query(True)
+
+
+def test_order_sync_keeps_the_address_parts_shopify_allowed(register, client, monkeypatch):
+    _, tenant_id = _tenant(register, client)
+    account = _account(tenant_id)
+    allowed = _order(5, [_line("Q")])
+    allowed["shippingAddress"]["phone"] = None
+
+    def post(url, json=None, **k):
+        if "shippingAddress" in json["query"]:
+            return _Resp({"data": {"orders": {"nodes": [allowed]}},
+                          "errors": [{"message": "This app is not approved to use the phone field."}]})
+        return _Resp({"data": {"orders": {"nodes": [_order(5, [_line("Q")], address=False)]}}})
+
+    monkeypatch.setattr(shopify_service.httpx, "post", post)
+    with SessionLocal() as db:
+        result = shopify_service.sync_orders(db.get(ShopifyAccount, account.id), tenant_id, db)
+        assert result["created"] == 1 and len(result["notes"]) == 1
+        order = db.query(Order).filter_by(tenant_id=tenant_id).one()
+        assert (order.recipient_name, order.recipient_street1) == ("Erika Muster", "Hauptstr. 1")
+
+
+def test_missing_address_is_added_later_but_only_to_open_orders(register, client, monkeypatch):
+    _, tenant_id = _tenant(register, client)
+    account, _ = _sync(tenant_id, monkeypatch, [
+        _order(1, [_line("A")], address=False), _order(2, [_line("A")], address=False, fulfilled="FULFILLED")])
+    monkeypatch.setattr(shopify_service, "graphql", lambda a, q, v=None: {"orders": {"nodes": [
+        _order(1, [_line("A")]), _order(2, [_line("A")], fulfilled="FULFILLED")]}})
+    with SessionLocal() as db:
+        assert shopify_service.sync_orders(db.get(ShopifyAccount, account.id), tenant_id, db)["created"] == 0
+        rows = {o.external_order_ref: o for o in db.query(Order).filter_by(tenant_id=tenant_id)}
+        assert (rows["shopify:1"].recipient_street1, rows["shopify:1"].buyer_username) == ("Hauptstr. 1", "Erika Muster")
+        assert rows["shopify:2"].recipient_street1 is None
+
+
+def test_later_sync_never_overwrites_an_existing_address(register, client, monkeypatch):
+    _, tenant_id = _tenant(register, client)
+    account, _ = _sync(tenant_id, monkeypatch, [_order(1, [_line("A")])])
+    with SessionLocal() as db:
+        db.query(Order).filter_by(tenant_id=tenant_id).one().recipient_street1 = "Korrigiert 2"
+        db.commit()
+        shopify_service.sync_orders(db.get(ShopifyAccount, account.id), tenant_id, db)
+        assert db.query(Order).filter_by(tenant_id=tenant_id).one().recipient_street1 == "Korrigiert 2"
+
+
 def test_sync_orders_endpoint_and_orders_list_shows_shopify_source(register, client, monkeypatch):
     headers, tenant_id = _tenant(register, client)
     _account(tenant_id)
@@ -470,7 +516,10 @@ def test_ship_creates_fulfillment_with_tracking(register, client, monkeypatch):
     assert sent[0] == {"id": "gid://shopify/Order/42"}
     fulfilment = sent[1]["f"]
     assert fulfilment["lineItemsByFulfillmentOrder"] == [{"fulfillmentOrderId": "gid://shopify/FulfillmentOrder/1"}]
-    assert fulfilment["trackingInfo"] == {"number": "0034123456", "company": "DHL"} and fulfilment["notifyCustomer"] is True
+    assert fulfilment["trackingInfo"] == {
+        "number": "0034123456", "company": "DHL",
+        "url": "https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=0034123456"}
+    assert fulfilment["notifyCustomer"] is True
 
 
 def test_ship_reports_shopify_errors_and_rejects_foreign_orders(register, client, monkeypatch):
