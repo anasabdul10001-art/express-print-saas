@@ -40,7 +40,7 @@ from app.models.order import Order, OrderItem
 from app.models.product import Product
 from app.services import stock_listing_service
 from app.models.stock_movement import StockMovement
-from app.services import amazon_oauth_service
+from app.services import amazon_oauth_service, order_stock
 
 REF_PREFIX = "amazon:"
 FIRST_SYNC_DAYS = 30
@@ -206,6 +206,8 @@ def sync_orders(account: AmazonAccount, tenant_id: UUID, db: Session) -> dict:
             # Cancelled/shipped at Amazon after we imported it: follow Amazon.
             if existing.status in ("new", "ready_to_print") and status in ("canceled", "shipped"):
                 existing.status = status
+                if status == "canceled":
+                    order_stock.give_back(db, existing, "amazon_sync")
             continue
 
         lines, ok = [], True

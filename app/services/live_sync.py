@@ -5,7 +5,8 @@ the available quantities. eBay is only read. Runs for one tenant never overlap
 (two of them could import the same order twice).
 
 Quantities are taken over from eBay unless the tenant also sells the goods through
-Shopify or Amazon: then eBay alone does not know the right stock.
+Shopify or Amazon, or runs the shared stock (channel_stock_service.py): then eBay alone
+does not know the right stock.
 """
 
 import logging
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.models.amazon_account import AmazonAccount
 from app.models.ebay_account import EbayAccount
 from app.models.shopify_account import ShopifyAccount
-from app.services import ebay_ended_service, ebay_listing_service, ebay_order_service, ebay_stock_service
+from app.services import channel_stock_service, ebay_ended_service, ebay_listing_service, ebay_order_service, ebay_stock_service
 
 log = logging.getLogger("live_sync")
 
@@ -97,6 +98,10 @@ def _run_accounts(db: Session, tenant_id, accounts: list, result: dict) -> None:
     except Exception as exc:  # noqa: BLE001 - never stop the quantity step for this
         db.rollback()
         log.warning("ended listings check failed for %s: %s", tenant_id, exc)
+    if channel_stock_service.is_master(db, tenant_id):
+        if result["new_orders"]:
+            channel_stock_service.kick(tenant_id)  # the other channels must learn of the sale
+        return
     if sells_elsewhere(db, tenant_id):
         return
     differences = ebay_stock_service.compare(db, tenant_id, listings)["items"]

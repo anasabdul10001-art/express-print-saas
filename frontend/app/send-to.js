@@ -28,7 +28,7 @@
         const result = el("div", "text-sm space-y-1 break-words");
         button("eBay: Angebot vorbereiten", () => { location.href = "new-listing.html?product=" + encodeURIComponent(productId); });
         const shopify = button("Shopify: als Entwurf anlegen", () => createDraft(productId, shopify, result));
-        button("Amazon: noch nicht verfügbar", null, true);
+        button("Amazon: Angebot vorbereiten", () => { location.href = "amazon-listing.html?product=" + encodeURIComponent(productId); });
         box.appendChild(el("p", "text-xs text-slate-500", "Hier wird nichts veröffentlicht. Bitte vor dem Anbieten die Pflichtangaben prüfen (z. B. WEEE, Produktsicherheit)."));
         box.appendChild(result);
         button("Schließen", close);

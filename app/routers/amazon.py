@@ -10,7 +10,7 @@ from app.models.amazon_account import AmazonAccount
 from app.models.order import Order
 from app.models.user import User
 from app.schemas.amazon import AmazonAccountOut, AmazonAuthorizeUrlOut
-from app.services import amazon_oauth_service, amazon_service, ebay_order_service
+from app.services import amazon_oauth_service, amazon_service, channel_stock_service, ebay_order_service, live_sync
 
 router = APIRouter(prefix="/amazon", tags=["amazon"])
 
@@ -112,8 +112,11 @@ def _run_for_all(current_user: User, db: Session, fn, label: str):
 @router.post("/sync-orders")
 def sync_orders(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Pulls new/updated orders of every connected account. Safe to repeat."""
-    results, errors = _run_for_all(
-        current_user, db, lambda a: amazon_service.sync_orders(a, current_user.tenant_id, db), "Synchronisierung")
+    with live_sync.lock_for(current_user.tenant_id):  # two imports at once would book an order twice
+        results, errors = _run_for_all(
+            current_user, db, lambda a: amazon_service.sync_orders(a, current_user.tenant_id, db), "Synchronisierung")
+    if any(r["created"] for r in results) and channel_stock_service.is_master(db, current_user.tenant_id):
+        channel_stock_service.kick(current_user.tenant_id)
     total = {"created": 0, "products_created": 0, "skipped": 0, "skipped_reasons": [], "fee_notes": []}
     for r in results:
         for key in ("created", "products_created", "skipped"):

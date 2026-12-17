@@ -11,7 +11,8 @@
     <script src="layout.js"></script>
     <script src="auto-sync.js"></script>
     <script src="listing-editor.js" defer></script>
-    <script src="send-to.js" defer></script>
+    <script src="send-to.js?v=2" defer></script>
+    <script src="stock-sync.js"></script>
     <script src="internetmarke.js?v=14" defer></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
@@ -211,15 +212,48 @@
             </section>
         </div>
 
+        <!-- One stock for all sales channels (stock-sync.js) -->
+        <details id="stock-sync" class="hidden bg-white border border-slate-200 rounded-xl p-4 text-sm">
+            <summary class="cursor-pointer font-semibold">Gemeinsamer Bestand <span id="ss-badge"></span></summary>
+            <div class="mt-3 space-y-3">
+                <p class="text-slate-600">Die Menge in NettoDesk gilt für alle Kanäle: <b id="ss-channels"></b>. Jeder Verkauf verringert sie überall, meist innerhalb weniger Minuten.</p>
+                <div id="ss-off" class="space-y-3">
+                    <p class="text-slate-600">Prüfe vorher, ob die Mengen in NettoDesk stimmen. Bei 0 Stück ist das Angebot ausverkauft und kann von eBay beendet werden. Zugeordnet wird über die SKU.</p>
+                    <div class="flex flex-wrap gap-3">
+                        <button type="button" onclick="stockSyncPreview()" class="bg-slate-900 text-white font-semibold py-2 px-4 rounded disabled:opacity-50">Vergleichen</button>
+                        <button type="button" id="ss-enable" onclick="stockSyncEnable()" class="hidden bg-brand text-ink font-bold py-2 px-4 rounded disabled:opacity-50">Einschalten</button>
+                    </div>
+                </div>
+                <div id="ss-on" class="hidden space-y-3">
+                    <p id="ss-state" class="whitespace-pre-line"></p>
+                    <div class="flex flex-wrap gap-3">
+                        <button type="button" onclick="stockSyncRun(false)" class="bg-slate-900 text-white font-semibold py-2 px-4 rounded disabled:opacity-50">Jetzt abgleichen</button>
+                        <button type="button" id="ss-release" onclick="stockSyncRun(true)" class="hidden border border-slate-300 font-semibold py-2 px-4 rounded disabled:opacity-50">Reservierte freigeben</button>
+                        <button type="button" onclick="stockSyncDisable()" class="border border-slate-300 font-semibold py-2 px-4 rounded disabled:opacity-50">Ausschalten</button>
+                    </div>
+                </div>
+                <pre id="ss-result" class="whitespace-pre-wrap text-xs text-slate-600 max-h-72 overflow-y-auto"></pre>
+            </div>
+        </details>
         <details id="shopify-push" class="hidden bg-white border border-slate-200 rounded-xl p-4 text-sm">
             <summary class="cursor-pointer font-semibold">Preise und Mengen an Shopify senden</summary>
             <div class="mt-3 flex flex-wrap items-center gap-3">
                 <label><input id="sp-price" type="checkbox" checked onchange="document.getElementById('sp-apply').classList.add('hidden')"> Preise</label>
                 <label><input id="sp-qty" type="checkbox" onchange="document.getElementById('sp-apply').classList.add('hidden')"> Mengen</label>
-                <button type="button" onclick="pushShopify(true)" class="bg-slate-900 text-white font-semibold py-2 px-4 rounded">Vergleichen</button>
-                <button type="button" id="sp-apply" onclick="pushShopify(false)" class="hidden bg-brand text-ink font-bold py-2 px-4 rounded">Jetzt an Shopify senden</button>
+                <button type="button" onclick="pushShop('shopify', true)" class="bg-slate-900 text-white font-semibold py-2 px-4 rounded">Vergleichen</button>
+                <button type="button" id="sp-apply" onclick="pushShop('shopify', false)" class="hidden bg-brand text-ink font-bold py-2 px-4 rounded">Jetzt an Shopify senden</button>
             </div>
             <pre id="shopify-push-result" class="mt-3 whitespace-pre-wrap text-xs text-slate-600"></pre>
+        </details>
+        <details id="amazon-push" class="hidden bg-white border border-slate-200 rounded-xl p-4 text-sm">
+            <summary class="cursor-pointer font-semibold">Preise und Mengen an Amazon senden</summary>
+            <div class="mt-3 flex flex-wrap items-center gap-3">
+                <label><input id="ap-price" type="checkbox" checked onchange="document.getElementById('ap-apply').classList.add('hidden')"> Preise</label>
+                <label><input id="ap-qty" type="checkbox" onchange="document.getElementById('ap-apply').classList.add('hidden')"> Mengen</label>
+                <button type="button" onclick="pushShop('amazon', true)" class="bg-slate-900 text-white font-semibold py-2 px-4 rounded">Vergleichen</button>
+                <button type="button" id="ap-apply" onclick="pushShop('amazon', false)" class="hidden bg-brand text-ink font-bold py-2 px-4 rounded">Jetzt an Amazon senden</button>
+            </div>
+            <pre id="amazon-push-result" class="mt-3 whitespace-pre-wrap text-xs text-slate-600"></pre>
         </details>
         <!-- Goods in stock that are not offered yet -->
         <form id="stock-form" class="hidden bg-white border border-slate-200 rounded-xl p-4 text-sm space-y-3" onsubmit="saveStock(event)">
@@ -1243,7 +1277,7 @@
                     <td class="px-3 py-1 font-mono text-xs">${p.sku}</td>
                     <td class="px-3 py-1"><div class="w-44 2xl:w-72 truncate" title="${String(p.title).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">${p.title}</div></td>
                     <td class="px-3 py-1 text-slate-500">${p.shelf_location || "—"}</td>
-                    <td class="px-3 py-1 whitespace-nowrap ${p.stock_quantity === 0 ? "text-red-600 font-semibold" : ""}" id="cell-stock-${p.id}">${p.stock_quantity ?? 0} <button onclick='inlineEdit(${JSON.stringify(p.id)}, "stock_quantity")' class="text-blue-600 hover:text-blue-700 text-xs ml-1" title="Menge ändern (auch bei eBay)">✎</button></td>
+                    <td class="px-3 py-1 whitespace-nowrap ${p.stock_quantity === 0 ? "text-red-600 font-semibold" : ""}" id="cell-stock-${p.id}">${p.stock_quantity ?? 0} <button onclick='inlineEdit(${JSON.stringify(p.id)}, "stock_quantity")' class="text-blue-600 hover:text-blue-700 text-xs ml-1" title="Menge ändern (auch bei eBay)">✎</button><div data-stock-chips="${p.id}">${stockChips(p.id)}</div></td>
                     <td class="px-3 py-1 font-semibold">${p.sold_quantity ?? 0}</td>
                     <td class="px-3 py-1">${euro(p.purchase_price)}</td>
                     <td class="px-3 py-1">${euro(p.unit_cost)}</td>
@@ -1321,30 +1355,31 @@
             }
         }
 
-        let shopifyPlanned = 0;
-        async function loadShopifyPush() {
+        const SHOPS = { shopify: { name: "Shopify", id: "sp", planned: 0 }, amazon: { name: "Amazon", id: "ap", planned: 0 } };
+        async function loadShopPush(shop) {
             try {
-                const r = await fetch(`${API_URL}/shopify/accounts`, { headers: authHeaders() });
-                if (r.ok && (await r.json()).some(a => a.status === "CONNECTED")) document.getElementById("shopify-push").classList.remove("hidden");
+                const r = await fetch(`${API_URL}/${shop}/accounts`, { headers: authHeaders() });
+                if (r.ok && (await r.json()).some(a => a.status === "CONNECTED")) document.getElementById(shop + "-push").classList.remove("hidden");
             } catch (e) {}
         }
-        async function pushShopify(dryRun) {
-            const box = document.getElementById("shopify-push-result");
-            const body = { dry_run: dryRun, include_price: document.getElementById("sp-price").checked, include_quantity: document.getElementById("sp-qty").checked };
-            if (!dryRun && !confirm(`${shopifyPlanned} Änderung(en) jetzt in deinen Shopify-Shop schreiben?`)) return;
+        async function pushShop(shop, dryRun) {
+            const { name, id } = SHOPS[shop];
+            const box = document.getElementById(shop + "-push-result");
+            const body = { dry_run: dryRun, include_price: document.getElementById(id + "-price").checked, include_quantity: document.getElementById(id + "-qty").checked };
+            if (!dryRun && !confirm(`${SHOPS[shop].planned} Änderung(en) jetzt an ${name} senden?`)) return;
             box.textContent = "Lade…";
             try {
-                const r = await fetch(`${API_URL}/shopify/push-listings`, { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+                const r = await fetch(`${API_URL}/${shop}/push-listings`, { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
                 const d = await r.json().catch(() => ({}));
                 if (!r.ok) { box.textContent = typeof d.detail === "string" ? d.detail : "Fehlgeschlagen."; return; }
                 const lines = d.items.map(i => `${i.sku}: ${i.new_price !== null ? `Preis ${i.shop_price} → ${i.new_price} ` : ""}${i.new_quantity !== null ? `Menge ${i.shop_quantity} → ${i.new_quantity} ` : ""}${i.errors.join("; ")}`);
                 const head = d.applied ? `${d.updated} geändert, ${d.failed} fehlgeschlagen.` : `${d.to_change} Abweichung(en).`;
                 box.textContent = [head, ...d.errors, ...lines].join("\n");
-                shopifyPlanned = d.to_change;
-                document.getElementById("sp-apply").classList.toggle("hidden", d.applied || !d.to_change);
-            } catch (e) { box.textContent = "Keine Verbindung. Bitte im Shop prüfen, bevor du erneut sendest."; }
+                SHOPS[shop].planned = d.to_change;
+                document.getElementById(id + "-apply").classList.toggle("hidden", d.applied || !d.to_change);
+            } catch (e) { box.textContent = "Keine Verbindung. Bitte bei " + name + " prüfen, bevor du erneut sendest."; }
         }
-        loadShopifyPush();
+        Object.keys(SHOPS).forEach(loadShopPush);
 
         async function pushPrices(dryRun, explicitIds) {
             const scope = explicitIds ? "selected" : document.getElementById("bp-scope").value;
@@ -1388,6 +1423,7 @@
                 const data = await response.json();
                 window.__products = data;
                 applyView();
+                loadStockSync();
             } catch (err) {
                 showBanner(t("products.serverErrorReload"), true);
             }

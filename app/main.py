@@ -14,7 +14,7 @@ from app import schema_updates
 from app.database import SessionLocal
 from app.services import site_page_fixes
 from app import models  # noqa: F401 - import registers all models with Base, needed for schema_updates below
-from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, auth, billing, dhl, ebay, ebay_auto_ack, ebay_chat, ebay_create_listing, ebay_feedback, ebay_offers, ebay_returns, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, tenants, uploads, ustva
+from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, amazon_listing, auth, billing, dhl, ebay, ebay_auto_ack, ebay_chat, ebay_create_listing, ebay_feedback, ebay_offers, ebay_returns, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, stock_sync, tenants, uploads, ustva
 
 # Before the app is created: a no-op until settings.sentry_dsn is set (see
 # app/core/sentry.py) - safe to always call.
@@ -79,6 +79,8 @@ app.include_router(ebay_create_listing.router)
 app.include_router(ebay_returns.router)
 app.include_router(shopify.router)
 app.include_router(amazon.router)
+app.include_router(amazon_listing.router)
+app.include_router(stock_sync.router)
 app.include_router(uploads.router)
 app.include_router(expenses.router)
 app.include_router(seller_watch.router)
@@ -119,9 +121,10 @@ class _RevalidatingStaticFiles(StaticFiles):
 
 app.mount("/", _RevalidatingStaticFiles(directory="frontend", html=True), name="frontend")
 
-from app.services import auto_sync, background_jobs, retention_service, seller_watch_service  # noqa: E402
+from app.services import auto_sync, background_jobs, channel_stock_service, retention_service, seller_watch_service  # noqa: E402
 
 auto_sync.start()
 background_jobs.start()
+channel_stock_service.start()
 retention_service.start()
 seller_watch_service.start()

@@ -93,6 +93,11 @@ class Tenant(Base):
     alert_email_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     alert_email_sent_on = Column(Date, nullable=True)
 
+    # One stock for all sales channels, NettoDesk's number counts (services/channel_stock_service.py)
+    stock_sync_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    stock_sync_at = Column(DateTime(timezone=True), nullable=True)
+    stock_sync_error = Column(String(500), nullable=True)
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now())
 

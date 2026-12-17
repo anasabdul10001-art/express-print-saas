@@ -12,7 +12,7 @@ from app.models.shopify_account import ShopifyAccount
 from app.models.product import Product
 from app.models.user import User
 from app.schemas.shopify import ShopifyAccountOut, ShopifyAuthorizeUrlOut
-from app.services import ebay_order_service, shopify_oauth_service, shopify_service
+from app.services import channel_stock_service, ebay_order_service, live_sync, shopify_oauth_service, shopify_service
 
 router = APIRouter(prefix="/shopify", tags=["shopify"])
 
@@ -99,8 +99,11 @@ def _run_for_all(current_user: User, db: Session, fn, label: str):
 def sync_orders(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Pulls the latest orders of every connected store. Safe to repeat:
     already-imported orders are skipped (refunds/fees are refreshed)."""
-    results, errors = _run_for_all(
-        current_user, db, lambda a: shopify_service.sync_orders(a, current_user.tenant_id, db), "Synchronisierung")
+    with live_sync.lock_for(current_user.tenant_id):  # two imports at once would book an order twice
+        results, errors = _run_for_all(
+            current_user, db, lambda a: shopify_service.sync_orders(a, current_user.tenant_id, db), "Synchronisierung")
+    if any(r["created"] for r in results) and channel_stock_service.is_master(db, current_user.tenant_id):
+        channel_stock_service.kick(current_user.tenant_id)
     total = {"created": 0, "products_created": 0, "skipped": 0, "skipped_reasons": [], "fees_updated": 0, "fee_notes": []}
     for r in results:
         for key in ("created", "products_created", "skipped"):

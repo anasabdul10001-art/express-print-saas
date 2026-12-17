@@ -146,6 +146,9 @@ COLUMNS = {
         "ai_chat_enabled BOOLEAN NOT NULL DEFAULT false",
         "alert_email_enabled BOOLEAN NOT NULL DEFAULT true",
         "alert_email_sent_on DATE",
+        "stock_sync_enabled BOOLEAN NOT NULL DEFAULT false",
+        "stock_sync_at TIMESTAMPTZ",
+        "stock_sync_error VARCHAR(500)",
     ],
     "site_settings": [
         "logo_height INTEGER",
