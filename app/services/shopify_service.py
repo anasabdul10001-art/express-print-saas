@@ -245,6 +245,9 @@ def sync_orders(account: ShopifyAccount, tenant_id: UUID, db: Session) -> dict:
             fee = _fees(so)
             if fee is not None and existing.ebay_fees != fee:
                 existing.ebay_fees = fee
+            if so.get("cancelledAt") and existing.status in ("new", "ready_to_print"):
+                existing.status = "canceled"
+                order_stock.give_back(db, existing, "shopify_sync")
             continue
 
         lines, ok = [], True
@@ -377,6 +380,23 @@ mutation($input: InventorySetQuantitiesInput!, $key: String!) {
 def _user_errors(result: dict, name: str) -> str | None:
     errors = (result.get(name) or {}).get("userErrors") or []
     return "; ".join(e.get("message", "?") for e in errors) or None
+
+
+def read_stock(account: ShopifyAccount, max_pages: int = 50) -> list[dict]:
+    """Every variant with its available quantity, in the form apply_push() wants back."""
+    rows, cursor = [], None
+    for _ in range(max_pages):
+        page = graphql(account, PUSH_VARIANTS_QUERY, {"cursor": cursor}).get("productVariants") or {}
+        for variant in page.get("nodes") or []:
+            item_id = (variant.get("inventoryItem") or {}).get("id")
+            if item_id and isinstance(variant.get("inventoryQuantity"), int):
+                rows.append({"ref": gid_number(item_id), "sku": variant.get("sku") or gid_number(variant.get("id")),
+                             "quantity": variant["inventoryQuantity"], "inventory_item_id": item_id})
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            return rows
+        cursor = info.get("endCursor")
+    raise ValueError("Der Shop hat zu viele Varianten für den Abgleich.")
 
 
 def plan_push(account: ShopifyAccount, products: dict, include_price: bool, include_quantity: bool,

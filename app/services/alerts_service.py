@@ -15,6 +15,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.amazon_account import AmazonAccount
+from app.models.channel_stock import ChannelStock
 from app.models.ebay_account import EbayAccount
 from app.models.ebay_inquiry import EbayInquiry
 from app.models.ebay_return import EbayReturn
@@ -225,6 +226,14 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items:
     if low:
         alerts.append(_listed("low_stock", "warning", "Bestand wird bald knapp",
                               [(text, key) for _, text, key in sorted(low)], "products.html", "product"))
+
+    refused = db.query(Product.title, Product.id, ChannelStock.message).join(
+        ChannelStock, ChannelStock.product_id == Product.id).filter(
+        ChannelStock.tenant_id == tenant_id, ChannelStock.status == "failed").all()
+    if refused:
+        alerts.append(_listed("stock_sync_failed", "critical", "Menge auf einem Kanal nicht angenommen",
+                              [(f"{_short(title)}: {message or ''}", str(key)) for title, key, message in refused],
+                              "products.html", "product"))
 
     # Orders that lost money (only where every cost is known).
     losses = []

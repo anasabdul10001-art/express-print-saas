@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.models.ebay_account import EbayAccount
 from app.models.product import Product
 from app.models.stock_movement import StockMovement
-from app.services import ebay_listing_service, ebay_stock_service, live_sync
+from app.services import channel_stock_service, ebay_listing_service, ebay_stock_service, live_sync
 
 log = logging.getLogger("ebay_quantity_push")
 
@@ -46,6 +46,9 @@ def send(db: Session, tenant_id, changes: list[tuple]) -> list[dict]:
             wanted[product_id] = (kind, number)
     wanted = {pid: v for pid, v in wanted.items() if v != ("add", 0)}
     if not wanted:
+        return []
+    if channel_stock_service.is_master(db, tenant_id):
+        channel_stock_service.kick(tenant_id)  # puts the new stock on every channel, eBay included
         return []
     try:
         accounts = db.query(EbayAccount).filter(

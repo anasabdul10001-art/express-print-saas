@@ -78,6 +78,7 @@ def parse_active_list(xml_text: str) -> tuple[list[dict], int]:
                 "price": price,
                 "available": _int(_text(item, "e:QuantityAvailable"), max(quantity - sold, 0)),
                 "image_url": _text(item, "e:PictureDetails/e:GalleryURL"),
+                "variations": len(item.findall("e:Variations/e:Variation", NS)),
                 "variation_skus": [_text(v, "e:SKU") for v in item.findall("e:Variations/e:Variation", NS)
                                    if _text(v, "e:SKU")],
             }

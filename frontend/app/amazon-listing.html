@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Neues Amazon-Angebot — NettoDesk</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
+    <script src="trial-guard.js"></script>
+    <script src="layout.js"></script>
+    <style>.field { margin-top: .25rem; width: 100%; padding: .5rem; border: 1px solid #cbd5e1; border-radius: .25rem; background: #fff }</style>
+</head>
+<body class="bg-slate-50 text-slate-900">
+<main class="max-w-3xl mx-auto p-4 sm:p-6 space-y-4 text-sm">
+    <div class="flex items-center justify-between gap-3">
+        <h1 class="text-2xl font-bold">Neues Amazon-Angebot</h1>
+        <a href="products.html" class="text-slate-500 hover:text-brand-deep whitespace-nowrap">← Produkte</a>
+    </div>
+    <div id="notice" class="hidden p-3 rounded bg-amber-50 text-amber-900"></div>
+
+    <div id="work" class="hidden space-y-4">
+    <section class="bg-white border border-slate-200 rounded-xl p-4 flex gap-4 items-center">
+        <img id="p_image" alt="" class="hidden w-16 h-16 object-contain rounded border border-slate-200">
+        <div class="min-w-0"><p id="p_title" class="font-semibold break-words"></p><p id="p_sku" class="text-slate-500"></p></div>
+    </section>
+    <label id="account_box" class="hidden block bg-white border border-slate-200 rounded-xl p-4">Amazon-Konto <select id="account_id" class="field"></select></label>
+
+    <section class="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <h2 class="font-semibold text-base">1. Gibt es das Produkt schon bei Amazon?</h2>
+        <p class="text-slate-500">Nur auswählen, wenn es genau dasselbe Produkt ist: gleiche Marke, Farbe, Größe und Stückzahl.</p>
+        <form id="search" class="flex flex-col sm:flex-row gap-2">
+            <input id="q" maxlength="200" aria-label="EAN, ASIN oder Suchwörter" placeholder="EAN, ASIN oder Suchwörter" class="field sm:flex-1" style="margin-top:0">
+            <button class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">Bei Amazon suchen</button>
+        </form>
+        <div id="hits" class="divide-y divide-slate-100"></div>
+        <button type="button" id="choose_new" class="bg-white border border-slate-300 font-semibold px-4 py-2 rounded">Nicht dabei: neues Produkt anlegen</button>
+    </section>
+
+    <form id="form" class="hidden bg-white border border-slate-200 rounded-xl p-4 space-y-4" onsubmit="return false">
+        <h2 class="font-semibold text-base">2. Angaben zum Angebot</h2>
+        <p id="chosen" class="p-3 rounded bg-slate-100 break-words"></p>
+        <div id="new_fields" class="space-y-3">
+            <label class="block">Titel (max. 200 Zeichen) <input id="title" maxlength="200" class="field"></label>
+            <label class="block">Marke, wie sie auf Produkt oder Verpackung steht <input id="brand" maxlength="100" class="field"></label>
+            <label class="block">Beschreibung <textarea id="description" rows="5" maxlength="2000" class="field"></textarea></label>
+            <label class="block">Stichpunkte (einer pro Zeile) <textarea id="bullets" rows="4" class="field"></textarea></label>
+            <label class="block">EAN <input id="ean" inputmode="numeric" maxlength="20" placeholder="leer, wenn das Produkt keine hat" class="field">
+                <span class="block mt-1 text-xs text-slate-500">Ohne EAN braucht dein Konto für diese Marke und Produktart vorher eine GTIN-Befreiung von Amazon.</span></label>
+            <div class="flex flex-col sm:flex-row gap-2 sm:items-end">
+                <label class="block sm:flex-1">Produktart bei Amazon <select id="product_type" class="field"><option value="">– zuerst vorschlagen lassen –</option></select></label>
+                <button type="button" id="suggest" class="bg-white border border-slate-300 font-semibold px-4 py-2 rounded">Produktart vorschlagen</button>
+            </div>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+            <label class="block">Preis inkl. MwSt. (EUR) <input id="price" inputmode="decimal" maxlength="10" class="field"></label>
+            <label class="block">Menge <input id="quantity" inputmode="numeric" maxlength="6" class="field"></label>
+        </div>
+        <p class="text-slate-500">Zustand: Neu. Versand durch dich. Damit Verkäufe auf anderen Kanälen die Menge auch hier verringern, schalte unter Produkte den gemeinsamen Bestand ein.</p>
+        <fieldset id="questions_box" class="hidden border border-slate-200 rounded-lg p-3 space-y-3">
+            <legend class="px-1 font-semibold">Angaben, die Amazon für diese Produktart verlangt</legend>
+            <div id="questions" class="space-y-3"></div>
+        </fieldset>
+        <p class="p-3 rounded bg-amber-50 text-amber-900">Elektrogeräte brauchen in Deutschland eine WEEE-Nummer, jede Verkaufsverpackung eine LUCID-Nummer. Amazon kann Angebote ohne diese Nummern sperren.</p>
+        <div class="flex flex-wrap gap-2">
+            <button type="button" id="verify" class="bg-white border border-slate-300 font-semibold px-4 py-2 rounded disabled:opacity-50">Prüfen (stellt nichts ein)</button>
+            <button type="button" id="publish" disabled class="bg-brand text-ink font-semibold px-4 py-2 rounded disabled:opacity-50">Jetzt bei Amazon einstellen…</button>
+        </div>
+        <p class="text-xs text-slate-500">Einstellen geht erst, wenn Amazon die Angaben ohne Fehler geprüft hat.</p>
+    </form>
+    <div id="result" class="space-y-2" role="status"></div>
+    </div>
+</main>
+
+<script>
+const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
+const token = localStorage.getItem("access_token");
+if (!token) window.location.href = "../login.html";
+const H = { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" };
+const $ = id => document.getElementById(id);
+const productId = new URLSearchParams(location.search).get("product") || "";
+let kind = null, asin = "", extra = [], fields = [], product = null, busy = false, listed = false;
+
+function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+}
+async function call(path, body) {
+    const r = await fetch(API_URL + path, { headers: H, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) });
+    if (r.status === 401) { window.location.href = "../login.html"; throw new Error("login"); }
+    const data = await r.json().catch(() => ({}));
+    if (r.ok) return data;
+    if (Array.isArray(data.detail)) throw new Error(data.detail.map(d => {
+        const name = { price: "Preis", quantity: "Menge", title: "Titel", brand: "Marke", description: "Beschreibung", bullets: "Stichpunkte" }[d.loc[1]];
+        return d.type === "value_error" ? d.msg.replace(/^Value error, /, "") : `${name || "Eingaben"}: Wert prüfen`;
+    }).join("; "));
+    throw new Error(typeof data.detail === "string" ? data.detail : "Der Server hat nicht richtig geantwortet.");
+}
+const query = values => new URLSearchParams({ ...values, ...($("account_id").value ? { account_id: $("account_id").value } : {}) });
+const say = (text, colour, link) => {
+    const box = el("div", "p-3 rounded break-words " + { red: "bg-red-100 text-red-800", green: "bg-emerald-100 text-emerald-800", amber: "bg-amber-50 text-amber-900" }[colour], text);
+    if (link) { const a = el("a", "block underline font-semibold", "Bei Amazon öffnen"); a.href = link; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a); }
+    $("result").appendChild(box);
+    box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+};
+// Any change after a check makes that check worthless.
+const unchecked = () => { $("publish").disabled = true; };
+$("form").addEventListener("input", unchecked);
+
+async function work(button, fn) {
+    if (busy) return;
+    busy = true; button.disabled = true;
+    const text = button.textContent; button.textContent = "Bitte warten …";
+    $("result").replaceChildren();
+    try { await fn(); } catch (e) { if (e.message !== "login") say(e.message, "red"); }
+    finally { busy = false; button.textContent = text; if (button !== $("publish")) button.disabled = listed && button === $("verify"); }
+}
+
+// ---- 1. find it
+$("search").addEventListener("submit", e => {
+    e.preventDefault();
+    work(e.submitter || $("search").querySelector("button"), async () => {
+        const { items } = await call("/amazon/listing/catalog?" + query({ q: $("q").value }));
+        $("hits").replaceChildren(...(items.length ? items.map(hit) : [el("p", "py-3 text-slate-500", "Nichts gefunden.")]));
+    });
+});
+function hit(item) {
+    const row = el("div", "py-3 flex gap-3 items-center");
+    const img = el("img", "w-14 h-14 object-contain shrink-0");
+    img.alt = "";
+    if (/^https:\/\//.test(item.image_url || "")) img.src = item.image_url; else img.classList.add("invisible");
+    const text = el("div", "min-w-0 flex-1");
+    text.append(el("p", "font-semibold break-words", item.title || item.asin),
+        el("p", "text-slate-500 break-words", [item.brand && "Marke: " + item.brand, item.color, item.size,
+            item.package_quantity > 1 && item.package_quantity + " Stück", "ASIN " + item.asin].filter(Boolean).join(" · ")));
+    const pick = el("button", "shrink-0 bg-white border border-slate-300 font-semibold px-3 py-2 rounded", "Genau dieses");
+    pick.type = "button";
+    pick.onclick = () => work(pick, async () => {
+        const { reasons } = await call("/amazon/listing/restrictions?" + query({ asin: item.asin }));
+        if (reasons.length) { reasons.forEach(r => say("Amazon erlaubt dir dieses Angebot nicht: " + (r.message || ""), "red", r.link)); return; }
+        start("offer", item);
+    });
+    row.append(img, text, pick);
+    return row;
+}
+$("choose_new").onclick = () => { $("result").replaceChildren(); start("new"); };
+
+function start(what, item) {
+    kind = what; asin = item ? item.asin : ""; extra = []; showQuestions([]); unchecked();
+    $("chosen").textContent = item ? `Du bietest dieses Amazon-Produkt an: ${item.title || ""} (ASIN ${asin})` : "Du legst ein neues Produkt bei Amazon an.";
+    $("new_fields").classList.toggle("hidden", kind === "offer");
+    $("form").classList.remove("hidden");
+    $("form").scrollIntoView({ behavior: "smooth" });
+    if (kind === "new" && $("product_type").value) loadQuestions().catch(e => say(e.message, "red"));
+}
+
+// ---- 2. Amazon's own questions
+$("suggest").onclick = () => work($("suggest"), async () => {
+    const { product_types } = await call("/amazon/listing/product-types?" + query({ title: $("title").value }));
+    $("product_type").replaceChildren(new Option(product_types.length ? "– bitte auswählen –" : "– kein Vorschlag, Titel ändern –", ""),
+        ...product_types.map(t => new Option(`${t.label} (${t.name})`, t.name)));
+    if (product_types.length === 1) { $("product_type").value = product_types[0].name; await loadQuestions(); }
+});
+$("product_type").onchange = () => { extra = []; work($("suggest"), loadQuestions); };
+
+async function loadQuestions() {
+    if (kind === "new" && !$("product_type").value) { showQuestions([]); return; }
+    const data = await call("/amazon/listing/questions", { kind, product_type: $("product_type").value || "PRODUCT", extra, account_id: $("account_id").value || null });
+    showQuestions(data.fields);
+}
+function showQuestions(next) {
+    const before = answers();
+    fields = next;
+    $("questions").replaceChildren(...fields.map(f => {
+        const box = el("div", "border-b border-slate-100 pb-3 last:border-0 last:pb-0");
+        box.append(el("p", "font-semibold", f.title + (f.required || extra.includes(f.name) ? " *" : "")));
+        if (f.description) box.append(el("p", "text-xs text-slate-500 break-words", f.description));
+        const grid = el("div", f.leaves.length > 1 ? "grid gap-2 sm:grid-cols-2" : "");
+        for (const leaf of f.leaves) {
+            const label = el("label", "block", f.leaves.length > 1 ? leaf.title : "");
+            let input;
+            const options = leaf.options || (leaf.type === "boolean" ? [{ value: "true", label: "Ja" }, { value: "false", label: "Nein" }] : null);
+            if (options) {
+                input = el("select", "field");
+                input.append(new Option("– bitte auswählen –", ""), ...options.map(o => new Option(o.label, String(o.value))));
+            } else {
+                input = el("input", "field");
+                if (leaf.type === "number" || leaf.type === "integer") input.inputMode = "decimal";
+                if (leaf.max_length) input.maxLength = leaf.max_length;
+            }
+            input.dataset.attribute = f.name; input.dataset.path = leaf.path;
+            input.setAttribute("aria-label", `${f.title}: ${leaf.title}`);
+            input.value = (before[f.name] || {})[leaf.path] ?? "";
+            label.append(input); grid.append(label);
+        }
+        box.append(grid);
+        return box;
+    }));
+    $("questions_box").classList.toggle("hidden", !fields.length);
+}
+function answers() {
+    const values = {};
+    $("questions").querySelectorAll("[data-attribute]").forEach(i => { if (i.value.trim()) (values[i.dataset.attribute] ||= {})[i.dataset.path] = i.value.trim(); });
+    return values;
+}
+
+// ---- check and list
+const draft = () => ({
+    product_id: productId, account_id: $("account_id").value || null, kind, asin,
+    product_type: kind === "new" ? $("product_type").value : "", price: $("price").value.trim().replace(",", "."), quantity: $("quantity").value.trim(),
+    ...(kind === "new" ? { title: $("title").value, brand: $("brand").value, description: $("description").value,
+        bullets: $("bullets").value.split("\n"), ean: $("ean").value } : {}),
+    values: answers(),
+});
+const OWN = { item_name: "Titel", brand: "Marke", product_description: "Beschreibung", bullet_point: "Stichpunkte",
+    externally_assigned_product_identifier: "EAN", supplier_declared_has_product_identifier_exemption: "EAN / GTIN-Befreiung",
+    purchasable_offer: "Preis", fulfillment_availability: "Menge", main_product_image_locator: "Hauptbild" };
+async function showIssues(data) {
+    const errors = data.issues.filter(i => i.severity === "ERROR"), others = data.issues.filter(i => i.severity !== "ERROR");
+    const wanted = errors.flatMap(i => i.attributes).filter(a => !OWN[a] && !extra.includes(a) && !fields.some(f => f.name === a));
+    errors.forEach(i => say((i.attributes.map(a => OWN[a]).find(Boolean) ? OWN[i.attributes.find(a => OWN[a])] + ": " : "") + (i.message || "Fehler"), "red", i.link));
+    others.forEach(i => say("Hinweis: " + (i.message || ""), "amber"));
+    if (wanted.length) {
+        extra = [...new Set([...extra, ...wanted])].slice(0, 100);
+        await loadQuestions();
+        say("Amazon will dazu noch Angaben. Wo es ein Feld dafür gibt, steht es jetzt oben im Formular.", "amber");
+    }
+}
+$("verify").onclick = () => work($("verify"), async () => {
+    unchecked();
+    const data = await call("/amazon/listing/verify", draft());
+    if (data.ok) { say("Amazon hat die Angaben geprüft: kein Fehler. Es wurde noch nichts eingestellt.", "green"); }
+    await showIssues(data);
+    $("publish").disabled = !data.ok;
+});
+$("publish").onclick = () => {
+    if (!confirm(`Jetzt wirklich bei Amazon.de einstellen?\n\n${product.title}\nPreis: ${$("price").value} EUR, Menge: ${$("quantity").value}\n\nKunden können es dann kaufen.`)) return;
+    work($("publish"), async () => {
+        const data = await call("/amazon/listing/publish", { ...draft(), confirm: true });
+        if (data.listed) {
+            listed = true;
+            say("Amazon hat das Angebot angenommen und verarbeitet es jetzt. Bis es zu kaufen ist, kann es dauern.", "green");
+            stateButton();
+        }
+        await showIssues(data);
+    });
+};
+function stateButton() {
+    $("verify").disabled = true;
+    const b = el("button", "bg-white border border-slate-300 font-semibold px-4 py-2 rounded", "Stand bei Amazon abfragen");
+    b.type = "button";
+    b.onclick = () => work(b, async () => {
+        const s = await call("/amazon/listing/state?" + query({ product_id: productId }));
+        say(s.buyable ? "Das Angebot ist bei Amazon zu kaufen." : "Das Angebot ist bei Amazon noch nicht zu kaufen.", s.buyable ? "green" : "amber", s.url);
+        await showIssues({ issues: s.issues });
+    });
+    $("form").after(b);
+}
+
+(async function init() {
+    const stop = text => { $("notice").textContent = text; $("notice").classList.remove("hidden"); };
+    if (!productId) return stop("Bitte ein Produkt auf der Produktseite über „Anbieten“ auswählen.");
+    try {
+        const accounts = (await call("/amazon/accounts")).filter(a => a.status === "CONNECTED");
+        if (!accounts.length) return stop("Es ist noch kein Amazon-Konto verbunden. Das geht auf der Übersicht unter „Amazon“.");
+        $("account_id").replaceChildren(...accounts.map(a => new Option(a.seller_id, a.id)));
+        $("account_box").classList.toggle("hidden", accounts.length < 2);
+        product = await call("/products/" + encodeURIComponent(productId));
+    } catch (e) { return e.message !== "login" && stop(e.message); }
+    $("p_title").textContent = product.title;
+    $("p_sku").textContent = `SKU ${product.sku} · Lager: ${product.stock_quantity}`;
+    if (/^https:\/\//.test(product.image_url || "")) { $("p_image").src = product.image_url; $("p_image").classList.remove("hidden"); }
+    $("q").value = product.title.slice(0, 200); $("title").value = product.title.slice(0, 200);
+    $("price").value = product.selling_price ?? ""; $("quantity").value = product.stock_quantity > 0 ? product.stock_quantity : "";
+    $("account_id").onchange = () => { $("hits").replaceChildren(); $("form").classList.add("hidden"); unchecked(); };
+    $("work").classList.remove("hidden");
+})();
+</script>
+<script src="toast.js"></script>
+</body>
+</html>
