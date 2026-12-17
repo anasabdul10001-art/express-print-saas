@@ -82,6 +82,9 @@ class Tenant(Base):
     # Positive feedback left automatically for eBay buyers once their order shipped (feedback_service.py).
     auto_feedback_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
     auto_feedback_text = Column(String(80), nullable=True)
+    # Public replies to positive feedback from buyers (feedback_reply_service.py); one text per line.
+    auto_feedback_reply_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    auto_feedback_reply_text = Column(String(2000), nullable=True)
     # Automatic acknowledgement of new buyer messages on eBay (auto_ack_service.py). Only messages
     # received after auto_ack_since (the moment it was switched on) are answered.
     auto_ack_enabled = Column(Boolean, nullable=False, default=False, server_default="false")

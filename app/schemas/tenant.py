@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, computed_field
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 # INTEGRATED (label + packing slip) was removed; startup turns old rows back to DASHBOARD_MANUAL.
 PrintMode = Literal["INSTANT", "DASHBOARD_MANUAL"]
@@ -40,6 +40,15 @@ class TenantUpdate(BaseModel):
 class NotificationSettings(BaseModel):
     auto_feedback_enabled: bool | None = None
     auto_feedback_text: str | None = Field(None, max_length=80)
+    auto_feedback_reply_enabled: bool | None = None
+    auto_feedback_reply_text: str | None = Field(None, max_length=2000)
+
+    @field_validator("auto_feedback_reply_text")
+    @classmethod
+    def _reply_lines_fit_ebay(cls, value):
+        if any(len(line.strip()) > 500 for line in (value or "").splitlines()):
+            raise ValueError("Eine Antwort darf höchstens 500 Zeichen haben.")
+        return value
     alert_email_enabled: bool | None = None
     auto_ack_enabled: bool | None = None
     auto_ack_text: str | None = Field(None, max_length=1000)
@@ -95,6 +104,8 @@ class TenantOut(BaseModel):
     accounting_enabled: bool = True
     auto_feedback_enabled: bool = False
     auto_feedback_text: str | None = None
+    auto_feedback_reply_enabled: bool = False
+    auto_feedback_reply_text: str | None = None
     alert_email_enabled: bool = True
     auto_ack_enabled: bool = False
     auto_ack_text: str | None = None

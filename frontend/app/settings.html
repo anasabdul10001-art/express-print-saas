@@ -420,6 +420,15 @@
                 <button type="button" id="auto-feedback-preview" class="border border-slate-300 rounded px-3 py-1.5">Wer bekommt jetzt eine Bewertung?</button>
                 <ul id="auto-feedback-list" class="list-disc pl-5 text-slate-600"></ul>
             </div>
+            <div class="space-y-2">
+                <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="auto-reply"> Auf positive Bewertungen automatisch antworten</label>
+                <p class="text-slate-500">Bewertet dich ein Käufer auf eBay positiv, antwortet NettoDesk öffentlich darunter (einmal pro Stunde geprüft, Bewertungen der letzten 90 Tage ohne Antwort). Auf neutrale und negative Bewertungen wird nie automatisch geantwortet. Antworten lassen sich danach nicht mehr über NettoDesk ändern.</p>
+                <label class="block">Antworten – eine pro Zeile, NettoDesk wechselt ab (je höchstens 500 Zeichen)
+                    <textarea id="auto-reply-text" maxlength="2000" rows="6" class="mt-1 block w-full max-w-lg p-2 border border-slate-300 rounded"></textarea>
+                </label>
+                <button type="button" id="auto-reply-preview" class="border border-slate-300 rounded px-3 py-1.5">Vorschau: Was würde jetzt geantwortet?</button>
+                <ul id="auto-reply-list" class="list-disc pl-5 text-slate-600 space-y-1"></ul>
+            </div>
             <div id="auto-ack-box" class="space-y-2">
                 <label class="flex items-center gap-2 font-semibold"><input type="checkbox" id="auto-ack"> Neue Käufernachrichten auf eBay automatisch bestätigen</label>
                 <p class="text-slate-500">Schreibt ein Käufer dir auf eBay, bekommt er nach wenigen Minuten einmal diesen festen Text als Antwort – ohne KI. Beantwortet werden nur Nachrichten, die nach dem Einschalten eintreffen, höchstens eine pro Käufer in 24 Stunden, keine Mitteilungen von eBay und keine, auf die du schon geantwortet hast. Die eigentliche Antwort schreibst weiter du.</p>
@@ -1108,6 +1117,12 @@
             if (r.ok) { savedRetention = months; privacyMessage("Gespeichert.", false); }
             else privacyMessage("Die Frist konnte nicht gespeichert werden.", true);
         };
+        // same texts as DEFAULT_TEXTS in feedback_reply_service.py
+        const DEFAULT_REPLIES = [
+            "Vielen Dank für Ihre positive Bewertung! Wir freuen uns, dass Sie zufrieden sind, und auf Ihren nächsten Einkauf.",
+            "Herzlichen Dank für Ihre tolle Bewertung! Es war uns eine Freude, Sie zu beliefern. Bis zum nächsten Mal!",
+            "Danke für Ihr Vertrauen und die freundliche Bewertung! Bei Fragen sind wir jederzeit gerne für Sie da.",
+        ];
         (async () => {
             const r = await fetch(`${API_URL}/tenants/me`, { headers: authHeaders() });
             if (!r.ok) return;
@@ -1115,6 +1130,8 @@
             document.getElementById("alert-email").checked = !!me.alert_email_enabled;
             document.getElementById("auto-feedback").checked = !!me.auto_feedback_enabled;
             document.getElementById("auto-feedback-text").value = me.auto_feedback_text || "";
+            document.getElementById("auto-reply").checked = !!me.auto_feedback_reply_enabled;
+            document.getElementById("auto-reply-text").value = me.auto_feedback_reply_text || DEFAULT_REPLIES.join("\n");
             document.getElementById("auto-ack").checked = !!me.auto_ack_enabled;
             let ackText = me.auto_ack_text || "";
             if (!ackText) {
@@ -1130,6 +1147,8 @@
                     alert_email_enabled: document.getElementById("alert-email").checked,
                     auto_feedback_enabled: document.getElementById("auto-feedback").checked,
                     auto_feedback_text: document.getElementById("auto-feedback-text").value,
+                    auto_feedback_reply_enabled: document.getElementById("auto-reply").checked,
+                    auto_feedback_reply_text: document.getElementById("auto-reply-text").value,
                     auto_ack_enabled: document.getElementById("auto-ack").checked,
                     auto_ack_text: document.getElementById("auto-ack-text").value,
                 }) });
@@ -1147,6 +1166,20 @@
                 ? [`<li>${esc(a.account)}: ${esc(a.error)}</li>`]
                 : a.due.map(d => `<li>${esc(d.buyer)} – ${esc(d.title)}</li>`));
             list.innerHTML = rows.length ? rows.join("") : (accounts.length ? "<li>Gerade niemand: alle versendeten Bestellungen sind schon bewertet.</li>" : "<li>Kein eBay-Konto verbunden.</li>");
+        };
+        document.getElementById("auto-reply-preview").onclick = async () => {
+            const list = document.getElementById("auto-reply-list");
+            list.innerHTML = "<li>Wird bei eBay nachgesehen …</li>";
+            const r = await fetch(`${API_URL}/ebay/feedback/replies/preview`, { method: "POST", headers: authHeaders(true),
+                body: JSON.stringify({ text: document.getElementById("auto-reply-text").value }) });
+            if (!r.ok) { list.innerHTML = "<li>eBay konnte gerade nicht gefragt werden.</li>"; return; }
+            const { accounts } = await r.json();
+            const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+            const rows = accounts.flatMap(a => a.error
+                ? [`<li>${esc(a.account)}: ${esc(a.error)}</li>`]
+                : [...a.due.map(d => `<li><strong>${esc(d.buyer)}</strong>: „${esc(d.comment)}“<br>→ ${esc(d.reply)}</li>`),
+                   ...a.personal.map(d => `<li class="text-amber-700"><strong>${esc(d.buyer)}</strong> (nicht positiv): „${esc(d.comment)}“<br>→ keine automatische Antwort, bitte selbst antworten</li>`)]);
+            list.innerHTML = rows.length ? rows.join("") : (accounts.length ? "<li>Gerade nichts: alle Bewertungen der letzten 90 Tage sind beantwortet.</li>" : "<li>Kein eBay-Konto verbunden.</li>");
         };
         document.getElementById("auto-ack-translate").onclick = async () => {
             const box = document.getElementById("auto-ack-translation");

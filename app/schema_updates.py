@@ -145,6 +145,8 @@ COLUMNS = {
         "welcome_email_sent_at TIMESTAMPTZ",
         "auto_feedback_enabled BOOLEAN NOT NULL DEFAULT false",
         "auto_feedback_text VARCHAR(80)",
+        "auto_feedback_reply_enabled BOOLEAN NOT NULL DEFAULT false",
+        "auto_feedback_reply_text VARCHAR(2000)",
         "auto_ack_enabled BOOLEAN NOT NULL DEFAULT false",
         "auto_ack_text VARCHAR(1000)",
         "auto_ack_since TIMESTAMPTZ",

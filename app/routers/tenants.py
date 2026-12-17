@@ -85,11 +85,11 @@ def update_notifications(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Automatic buyer feedback on eBay, the automatic acknowledgement of buyer messages
+    """Automatic buyer feedback on eBay, replies to their feedback, the automatic acknowledgement of buyer messages
     and the morning e-mail with the open alerts."""
     tenant = db.query(Tenant).filter(Tenant.id == current_user.tenant_id).first()
     for field, value in payload.model_dump(exclude_unset=True).items():
-        if field in ("auto_feedback_text", "auto_ack_text"):
+        if field in ("auto_feedback_text", "auto_feedback_reply_text", "auto_ack_text"):
             value = (value or "").strip() or None
         elif value is None:
             continue
