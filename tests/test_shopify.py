@@ -2,6 +2,8 @@
 
 import hashlib
 import hmac
+import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -113,6 +115,106 @@ def test_callback_stores_encrypted_token_and_connects(register, client, monkeypa
         assert decrypt_token(account.access_token_encrypted) == "shpat_secret"
         assert db.query(ShopifyOAuthState).filter_by(state=state).first() is None  # one-time
     assert [a["shop_domain"] for a in client.get("/shopify/accounts", headers=headers).json()] == ["demo.myshopify.com"]
+
+
+PAIR = {"access_token": "shpat_1", "scope": "read_orders", "expires_in": 3600,
+        "refresh_token": "shprt_1", "refresh_token_expires_in": 7776000}
+
+
+def _expiring_account(client, register, monkeypatch, minutes):
+    """Connected through the real callback; the access token then has `minutes` left."""
+    headers, tenant_id = _tenant(register, client)
+    sent = []
+
+    def post(url, data=None, **kwargs):
+        sent.append((url, data))
+        return _Resp(PAIR)
+
+    monkeypatch.setattr(shopify_oauth_service.httpx, "post", post)
+    query = _signed({"code": "abc", "shop": "demo.myshopify.com", "state": _start(client, headers)})
+    assert "shopify_connected" in client.get("/shopify/callback?" + urlencode(query), follow_redirects=False).headers["location"]
+    with SessionLocal() as db:
+        account = db.query(ShopifyAccount).filter_by(tenant_id=tenant_id).one()
+        account_id = account.id
+        account.access_token_expires_at = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+        db.commit()
+    return headers, account_id, sent
+
+
+def test_connecting_asks_for_an_expiring_token_and_keeps_the_refresh_token(register, client, monkeypatch):
+    _, account_id, sent = _expiring_account(client, register, monkeypatch, 60)
+    assert sent == [("https://demo.myshopify.com/admin/oauth/access_token",
+                     {"client_id": "client-id", "client_secret": SECRET, "code": "abc", "expiring": "1"})]
+    with SessionLocal() as db:
+        account = db.get(ShopifyAccount, account_id)
+        assert decrypt_token(account.refresh_token_encrypted) == "shprt_1" and "shprt_1" not in account.refresh_token_encrypted
+        assert 89 <= (account.refresh_token_expires_at - datetime.now(timezone.utc)).days <= 90
+        assert shopify_oauth_service.get_access_token(account) == "shpat_1" and len(sent) == 1
+
+
+def test_a_token_about_to_run_out_is_renewed_once_for_everybody(register, client, monkeypatch):
+    _, account_id, _ = _expiring_account(client, register, monkeypatch, 2)
+    calls = []
+
+    def post(url, data=None, **kwargs):
+        calls.append(data)
+        time.sleep(0.3)
+        return _Resp({**PAIR, "access_token": "shpat_2", "refresh_token": "shprt_2"})
+
+    monkeypatch.setattr(shopify_oauth_service.httpx, "post", post)
+    got = []
+
+    def use():
+        with SessionLocal() as db:
+            got.append(shopify_oauth_service.get_access_token(db.get(ShopifyAccount, account_id)))
+
+    threads = [threading.Thread(target=use) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join(20) for t in threads]
+    assert got == ["shpat_2"] * 4 and len(calls) == 1
+    assert calls[0] == {"client_id": "client-id", "client_secret": SECRET, "grant_type": "refresh_token", "refresh_token": "shprt_1"}
+    with SessionLocal() as db:
+        assert decrypt_token(db.get(ShopifyAccount, account_id).refresh_token_encrypted) == "shprt_2"
+
+
+def test_a_refused_renewal_needs_a_new_connection_and_is_announced(register, client, monkeypatch):
+    headers, account_id, _ = _expiring_account(client, register, monkeypatch, -10)
+    monkeypatch.setattr(shopify_oauth_service.httpx, "post", lambda url, **k: _Resp({"error": "invalid_request"}, 401))
+    with SessionLocal() as db:
+        with pytest.raises(ValueError, match="reconnect"):
+            shopify_oauth_service.get_access_token(db.get(ShopifyAccount, account_id))
+    with SessionLocal() as db:
+        account = db.get(ShopifyAccount, account_id)
+        assert account.status == "ERROR" and account.access_token_encrypted is None and account.refresh_token_encrypted is None
+    assert "connection_error" in str(client.get("/alerts", headers=headers).json())
+    # connecting again repairs the same row
+    monkeypatch.setattr(shopify_oauth_service.httpx, "post", lambda url, **k: _Resp(PAIR))
+    query = _signed({"code": "abc", "shop": "demo.myshopify.com", "state": _start(client, headers)})
+    client.get("/shopify/callback?" + urlencode(query), follow_redirects=False)
+    assert [a["id"] for a in client.get("/shopify/accounts", headers=headers).json()] == [str(account_id)]
+
+
+@pytest.mark.parametrize("answer", [_Resp("busy", 503), _Resp("slow down", 429)])
+def test_shopify_being_down_does_not_cost_the_connection(register, client, monkeypatch, answer):
+    _, account_id, _ = _expiring_account(client, register, monkeypatch, 1)
+    monkeypatch.setattr(shopify_oauth_service.httpx, "post", lambda url, **k: answer)
+    with SessionLocal() as db:
+        with pytest.raises(ValueError, match="try again"):
+            shopify_oauth_service.get_access_token(db.get(ShopifyAccount, account_id))
+    monkeypatch.setattr(shopify_oauth_service.httpx, "post", lambda url, **k: _Resp({**PAIR, "access_token": "shpat_3"}))
+    with SessionLocal() as db:
+        account = db.get(ShopifyAccount, account_id)
+        assert account.status == "CONNECTED" and shopify_oauth_service.get_access_token(account) == "shpat_3"
+
+
+def test_an_uninstalled_app_is_noticed_on_the_next_request(register, client, monkeypatch):
+    _, account_id, _ = _expiring_account(client, register, monkeypatch, 60)
+    monkeypatch.setattr(shopify_service.httpx, "post", lambda url, **k: _Resp({}, 401))
+    with SessionLocal() as db:
+        with pytest.raises(ValueError, match="reconnect"):
+            shopify_service.graphql(db.get(ShopifyAccount, account_id), "query")
+    with SessionLocal() as db:
+        assert db.get(ShopifyAccount, account_id).status == "ERROR"
 
 
 def test_callback_rejects_bad_signature_replay_and_other_shop(register, client, monkeypatch):

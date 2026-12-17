@@ -55,6 +55,8 @@ def graphql(account: ShopifyAccount, query: str, variables: dict | None = None) 
         json={"query": query, "variables": variables or {}},
         timeout=30.0,
     )
+    if resp.status_code == 401:
+        shopify_oauth_service.connection_lost(account)
     if resp.status_code in (401, 403):
         raise ValueError(f"shopify_unauthorized ({resp.status_code}): reconnect the store")
     if resp.status_code != 200:

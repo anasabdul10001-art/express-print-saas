@@ -109,6 +109,11 @@ COLUMNS = {
         "signing_private_key_encrypted TEXT",
         "ebay_immutable_id VARCHAR(255)",
     ],
+    "shopify_accounts": [
+        "access_token_expires_at TIMESTAMPTZ",
+        "refresh_token_encrypted TEXT",
+        "refresh_token_expires_at TIMESTAMPTZ",
+    ],
     "plans": [
         "trial_days INTEGER",
         "seller_watch_limit INTEGER",

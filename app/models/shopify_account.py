@@ -10,8 +10,8 @@ from app.database import Base
 class ShopifyAccount(Base):
     """
     One row per connected Shopify store (a tenant may connect several). The
-    offline access token is stored encrypted (app/core/crypto.py), never in
-    plaintext and never logged.
+    offline access token and its refresh token are stored encrypted
+    (app/core/crypto.py), never in plaintext and never logged.
     """
 
     __tablename__ = "shopify_accounts"
@@ -23,6 +23,9 @@ class ShopifyAccount(Base):
     shop_domain = Column(String(255), nullable=False)
     shop_name = Column(String(255), nullable=True)
     access_token_encrypted = Column(Text, nullable=True)
+    access_token_expires_at = Column(DateTime(timezone=True), nullable=True)  # empty: does not expire
+    refresh_token_encrypted = Column(Text, nullable=True)
+    refresh_token_expires_at = Column(DateTime(timezone=True), nullable=True)
     scopes = Column(Text, nullable=True)  # what the merchant actually granted
 
     # CONNECTED / DISCONNECTED / ERROR
