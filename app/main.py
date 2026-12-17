@@ -7,6 +7,7 @@ from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
 from app.core.errors import validation_error_handler
+from app.core.memory import return_large_blocks
 from app.core.rate_limit import limiter
 from app.core.sentry import init_sentry
 from app import schema_updates
@@ -18,6 +19,7 @@ from app.routers import account_data, accounting, admin, affiliate_portal, alert
 # Before the app is created: a no-op until settings.sentry_dsn is set (see
 # app/core/sentry.py) - safe to always call.
 init_sentry()
+return_large_blocks()
 
 app = FastAPI(title="eBay Seller SaaS API", version="0.1.0")
 

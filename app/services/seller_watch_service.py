@@ -42,13 +42,27 @@ log = logging.getLogger("seller_watch")
 BERLIN = ZoneInfo("Europe/Berlin")
 PAGE = 200  # Browse API maximum per search call
 BATCH = 20  # Browse API maximum item ids per getItems call
-WORKERS = 6
+# Full answers held in memory at the same time during one seller read.
+WORKERS = 2
 # The nightly loop starts after this time (Berlin) and checks every few minutes.
 NIGHT_START_MINUTES = 5
 LOOP_SECONDS = 5 * 60
 RETRY_AFTER_FAIL_SECONDS = 30 * 60
 # Postgres advisory lock id, so two app processes never read the same night twice.
 LOCK_ID = 74631902
+# One seller is read at a time, however many are added at once: an answer with
+# 20 full listings is large, and reading a shop with 244 listings with six
+# parallel calls ran the server out of its 512 MB (16.12.2026).
+_reading = threading.Lock()
+
+# The only fields used from eBay's answers. Everything else (descriptions, item
+# specifics, shipping) is dropped while the answer is being parsed.
+_USED_FIELDS = frozenset((
+    "itemSummaries", "items", "total", "refinement", "categoryDistributions", "categoryId",
+    "itemId", "legacyItemId", "itemGroupType", "itemGroupHref", "title", "itemWebUrl", "itemCreationDate",
+    "seller", "username", "price", "value", "currency", "image", "imageUrl",
+    "estimatedAvailabilities", "estimatedSoldQuantity", "estimatedAvailableQuantity",
+))
 
 
 def normalize_seller(name: str) -> str:
@@ -95,6 +109,11 @@ def _get(path: str, params: dict, token: str, marketplace: str) -> httpx.Respons
     )
 
 
+def _data(resp: httpx.Response) -> dict:
+    """The answer's JSON, reduced to _USED_FIELDS."""
+    return resp.json(object_hook=lambda obj: {k: v for k, v in obj.items() if k in _USED_FIELDS})
+
+
 def _search_all_pages(seller: str, token: str, marketplace: str, limit: int, *, q: str | None = None,
                       category_id: str | None = None, want_categories: bool = False) -> tuple[list[dict], list[str]]:
     """All pages of one search. Returns (item summaries, category ids reported by eBay)."""
@@ -114,7 +133,7 @@ def _search_all_pages(seller: str, token: str, marketplace: str, limit: int, *, 
         resp = _get("/buy/browse/v1/item_summary/search", params, token, marketplace)
         if resp.status_code != 200:
             raise ValueError(f"ebay_browse_search_failed: {resp.status_code} {resp.text[:300]}")
-        data = resp.json()
+        data = _data(resp)
         page = data.get("itemSummaries") or []
         items.extend(page)
         if want_categories and offset == 0:
@@ -207,7 +226,7 @@ def _fetch_batch(item_ids: list[str], token: str, marketplace: str) -> dict[str,
         return {}
     if resp.status_code != 200:
         return {}
-    return {it.get("itemId"): _availability(it) for it in (resp.json().get("items") or []) if it.get("itemId")}
+    return {it.get("itemId"): _availability(it) for it in (_data(resp).get("items") or []) if it.get("itemId")}
 
 
 def _fetch_single(item_id: str, token: str, marketplace: str) -> tuple[int | None, int | None] | None:
@@ -217,7 +236,7 @@ def _fetch_single(item_id: str, token: str, marketplace: str) -> tuple[int | Non
         return None
     if resp.status_code != 200:
         return None
-    return _availability(resp.json())
+    return _availability(_data(resp))
 
 
 def combine_variations(values: list[tuple[int | None, int | None]]) -> tuple[int | None, int | None]:
@@ -244,7 +263,7 @@ def _fetch_group(group_id: str, token: str, marketplace: str) -> tuple[int | Non
         return None
     if resp.status_code != 200:
         return None
-    items = resp.json().get("items") or []
+    items = _data(resp).get("items") or []
     if not items:
         return None
     return combine_variations([_availability(it) for it in items])
@@ -282,11 +301,18 @@ def take_snapshot(db: Session, seller: str, day: date | None = None, now: dateti
     """
     Reads `seller` now and stores it under `day` (default: yesterday, Berlin).
     Does nothing if that day is already stored. Raises ValueError if eBay fails.
+    Waits while another seller is being read.
     """
+    with _reading:
+        return _take_snapshot(db, seller, day, now)
+
+
+def _take_snapshot(db: Session, seller: str, day: date | None, now: datetime | None) -> dict:
     seller = normalize_seller(seller)
     day = day or label_day(now)
     if db.query(SellerDay).filter(SellerDay.seller == seller, SellerDay.day == day).first():
         return {"seller": seller, "day": day.isoformat(), "status": "skipped"}
+    db.commit()  # gives the database connection back while eBay is being read
 
     summaries = fetch_seller_listings(seller)
     numbers = fetch_sold_numbers(summaries) if summaries else {}
@@ -393,7 +419,7 @@ def read_item(legacy_id: str, marketplace: str = "EBAY_DE") -> dict | None:
     token = browse._get_app_token()
     resp = _get("/buy/browse/v1/item/get_item_by_legacy_id", {"legacy_item_id": legacy_id}, token, marketplace)
     if resp.status_code == 200:
-        it = resp.json()
+        it = _data(resp)
         sold, available = _availability(it)
         return {
             "title": it.get("title"), "image_url": (it.get("image") or {}).get("imageUrl"),
@@ -403,8 +429,8 @@ def read_item(legacy_id: str, marketplace: str = "EBAY_DE") -> dict | None:
         }
     # A listing with variations is refused here; it has to be read as an item group.
     group = _get("/buy/browse/v1/item/get_items_by_item_group", {"item_group_id": legacy_id}, token, marketplace)
-    if group.status_code == 200 and (group.json().get("items") or []):
-        items = group.json()["items"]
+    items = (_data(group).get("items") or []) if group.status_code == 200 else []
+    if items:
         sold, available = combine_variations([_availability(it) for it in items])
         prices = [p for p in (_dec((it.get("price") or {}).get("value")) for it in items) if p is not None]
         first = items[0]
@@ -512,6 +538,7 @@ def run_due(now: datetime | None = None) -> list[dict]:
                 items_done = {i for (i,) in db.query(TrackedItemDay.legacy_item_id).filter(TrackedItemDay.day == day).all()}
                 ended = {i for (i,) in db.query(TrackedItem.legacy_item_id).filter(TrackedItem.ended.is_(True)).all()}
                 jobs += [("item", i, take_item_snapshot) for i in items if i not in items_done and i not in ended]
+                db.commit()  # this session gives its connection back while waiting for another read
                 for kind, key, job in jobs:
                     if time.time() - _last_failure.get(f"{kind}:{key}", 0) < RETRY_AFTER_FAIL_SECONDS:
                         continue
