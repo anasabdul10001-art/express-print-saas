@@ -1,3 +1,6 @@
+import json
+import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -12,8 +15,8 @@ class _Resp:
         self.status_code = status_code
         self.text = str(data)
 
-    def json(self):
-        return self._d
+    def json(self, **kwargs):
+        return json.loads(json.dumps(self._d), **kwargs)
 
 
 def _summary(item_id, title, price="9.99", seller="shop1", created="2025-01-01T10:00:00.000Z", group=False):
@@ -411,3 +414,60 @@ def test_seller_input_that_cannot_work_says_what_to_do(client, register):
     assert _add_seller(client, headers, link, None)[0].status_code == 404  # listing ended
     assert _add_seller(client, headers, link, ValueError("down"))[0].status_code == 502
     assert client.get("/market-research/sellers", headers=headers).json() == []
+
+
+def test_answers_are_reduced_to_the_used_fields():
+    big = {"description": "x" * 1000, "localizedAspects": [{"name": "n", "value": "v"}], "shippingOptions": [{}]}
+    fake = FakeEbay([{**_summary("v1|1|0", "a"), **big}], {"v1|1|0": 5})
+    p1, p2 = _patched(fake)
+    with p1, p2:
+        found = svc.fetch_seller_listings("shop1")
+        assert svc.fetch_sold_numbers(found)["v1|1|0"] == (5, 10)
+    assert found == {"v1|1|0": _summary("v1|1|0", "a")}
+
+
+def test_sellers_are_read_one_at_a_time_without_holding_a_connection():
+    from app.database import engine
+
+    running, most, connections = [], [], []
+    before = engine.pool.checkedout()
+
+    def slow_read(seller, *args):
+        running.append(seller)
+        most.append(len(running))
+        connections.append(engine.pool.checkedout() - before)
+        time.sleep(0.1)
+        running.remove(seller)
+        return {}
+
+    def read(seller):
+        with SessionLocal() as db:
+            svc.take_snapshot(db, seller, date(2026, 12, 9))
+
+    with patch.object(svc, "fetch_seller_listings", slow_read):
+        threads = [threading.Thread(target=read, args=(f"shop{n}",)) for n in range(4)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+    assert most == [1, 1, 1, 1]
+    assert connections == [0, 0, 0, 0]
+    with SessionLocal() as db:
+        assert db.query(SellerDay).count() == 4
+
+
+def test_the_same_seller_added_twice_is_read_once():
+    reads = []
+
+    def slow_read(seller, *args):
+        reads.append(seller)
+        time.sleep(0.1)
+        return {}
+
+    def read():
+        with SessionLocal() as db:
+            svc.take_snapshot(db, "shop1", date(2026, 12, 9))
+
+    with patch.object(svc, "fetch_seller_listings", slow_read):
+        threads = [threading.Thread(target=read) for _ in range(2)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+    assert reads == ["shop1"]
