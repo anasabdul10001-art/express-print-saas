@@ -8,6 +8,8 @@
     <script src="../assets/nettodesk.js?v=3"></script>
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
+    <script src="profit-box.js"></script>
+    <style>.price-row:not(.hidden) { display: grid; grid-template-columns: 1fr 9rem; gap: .75rem; align-items: center; }</style>
 </head>
 <body class="bg-slate-50 text-slate-900">
 <main class="max-w-3xl mx-auto p-4 sm:p-6 space-y-4">
@@ -78,7 +80,6 @@
         <label class="block">Kategorie-Nummer <input id="category_id" inputmode="numeric" required class="mt-1 w-full p-2 border border-slate-300 rounded">
             <select id="category_choice" class="hidden mt-1 w-full p-2 border border-slate-300 rounded text-xs"></select></label>
         <label class="block">Zustand <select id="condition_id" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="1000">Neu</option><option value="1500">Neu: Sonstige</option><option value="3000">Gebraucht</option></select></label>
-        <label class="block">Preis (<span class="currency">EUR</span>) <input id="price" type="number" step="0.01" min="1" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">Menge <input id="quantity" type="number" min="1" value="1" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">Standort (Ort) <input id="location" maxlength="45" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">PLZ <input id="postal_code" maxlength="10" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
@@ -91,7 +92,6 @@
         <div id="direct-fields" class="hidden sm:col-span-2 grid gap-3 sm:grid-cols-2">
         <p class="sm:col-span-2 text-slate-600">Für dieses Konto gibt es keine eBay-Rahmenbedingungen. Versand und Rückgabe werden direkt mit dem Angebot gesendet, die Zahlung wickelt eBay ab. Bitte prüfen:</p>
         <label class="block">Versandart <select id="shipping_service" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
-        <label class="block">Versandkosten für Käufer (<span class="currency">EUR</span>, 0 = kostenlos) <input id="shipping_cost" type="number" step="0.01" min="0" value="0" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">Versand innerhalb von (Werktage) <select id="dispatch_days" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="0">Am selben Tag</option></select></label>
         <label class="block">Rückgabefrist <select id="return_days" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="30">30 Tage</option><option value="60">60 Tage</option></select></label>
         <label class="block">Rückversandkosten trägt <select id="return_paid_by" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="Seller">Verkäufer</option><option value="Buyer">Käufer</option></select></label>
@@ -101,15 +101,25 @@
             <option value="">Keine Angabe</option><option value="none">Produkt hat keine EAN („Nicht zutreffend“)</option><option value="code">EAN eingeben</option></select>
             <input id="ean" inputmode="numeric" maxlength="20" placeholder="z. B. 4006381333931" class="hidden mt-1 w-full p-2 border border-slate-300 rounded">
             <span class="block mt-1 text-xs text-slate-500">Manche Kategorien verlangen eine EAN. Steht keine auf der Verpackung: „Produkt hat keine EAN“.</span></label>
+        <fieldset class="sm:col-span-2 border border-slate-200 rounded-lg p-3">
+            <legend class="px-1 font-semibold">Preise und Gewinn (deine Kosten sieht kein Käufer)</legend>
+            <div class="space-y-2 max-w-xl">
+            <label class="price-row"><span>Einkauf und Lieferantenversand gelten</span> <select id="cost_basis" class="w-full p-2 border border-slate-300 rounded"><option value="piece">je Stück</option><option value="total">ganze Lieferung</option></select></label>
+            <label id="cost_pieces_box" class="price-row hidden"><span>Gelieferte Stückzahl</span> <input id="cost_pieces" type="number" min="1" step="1" class="w-full p-2 border border-slate-300 rounded text-right"></label>
+            <label class="price-row"><span>Einkaufspreis (EUR)</span> <input id="purchase_price" type="number" min="0" step="0.01" class="w-full p-2 border border-slate-300 rounded text-right"></label>
+            <label class="price-row"><span>Verpackung je Stück (EUR)</span> <input id="packaging_cost" type="number" min="0" step="0.01" class="w-full p-2 border border-slate-300 rounded text-right"></label>
+            <label class="price-row"><span>Versand vom Lieferanten (EUR)</span> <input id="supplier_shipping_cost" type="number" min="0" step="0.01" class="w-full p-2 border border-slate-300 rounded text-right"></label>
+            <label class="price-row"><span>Porto / Versandetikett (EUR)</span> <input id="profit_label" type="number" min="0" step="0.01" class="w-full p-2 border border-slate-300 rounded text-right"></label>
+            <label class="price-row"><span>eBay-Provision dieser Kategorie (%)</span> <input id="ebay_fee_percent" type="number" min="0" step="0.01" max="99" placeholder="automatisch" class="w-full p-2 border border-slate-300 rounded text-right"></label>
+            <label id="shipping_cost_row" class="price-row hidden"><span>Versandkosten für Käufer (<span class="currency">EUR</span>, 0 = kostenlos)</span> <input id="shipping_cost" type="number" min="0" step="0.01" value="0" class="w-full p-2 border border-slate-300 rounded text-right"></label>
+            <label id="profit_shipping_row" class="price-row"><span>Versand, den der Käufer zahlt (EUR, nur für die Berechnung)</span> <input id="profit_shipping" type="number" min="0" step="0.01" class="w-full p-2 border border-slate-300 rounded text-right"></label>
+            <label class="price-row font-semibold"><span>Verkaufspreis (<span class="currency">EUR</span>)</span> <input id="price" type="number" min="1" step="0.01" required class="w-full p-2 border border-slate-300 rounded text-right"></label>
+            <p id="cost_summary" class="text-slate-600"></p>
+            <div id="profit_box"></div>
+            </div>
+        </fieldset>
         <fieldset class="sm:col-span-2 border border-slate-200 rounded-lg p-3 grid gap-3 sm:grid-cols-2">
-            <legend class="px-1 font-semibold">Deine Kosten und Lagerdaten (sieht kein Käufer)</legend>
-            <label class="block">Die Beträge gelten <select id="cost_basis" class="mt-1 w-full p-2 border border-slate-300 rounded"><option value="piece">je Stück</option><option value="total">für die ganze Lieferung</option></select></label>
-            <label id="cost_pieces_box" class="hidden">Gelieferte Stückzahl <input id="cost_pieces" type="number" min="1" step="1" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
-            <div class="hidden sm:block" id="cost_gap"></div>
-            <label class="block">Einkaufspreis (EUR) <input id="purchase_price" type="number" min="0" step="0.01" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
-            <label class="block">Versand vom Lieferanten (EUR) <input id="supplier_shipping_cost" type="number" min="0" step="0.01" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
-            <label class="block">Verpackung je Stück (EUR) <input id="packaging_cost" type="number" min="0" step="0.01" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
-            <label class="block">eBay-Provision dieser Kategorie (%) <input id="ebay_fee_percent" type="number" min="0" step="0.01" max="99" placeholder="leer = automatisch" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <legend class="px-1 font-semibold">Lagerdaten (sieht kein Käufer)</legend>
             <label class="block">Regalplatz <input id="shelf_location" maxlength="50" placeholder="z. B. A3-14" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
             <label class="block">Gewicht je Stück (kg) <input id="weight_kg" type="number" min="0" step="0.001" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
             <div class="sm:col-span-2 grid grid-cols-3 gap-3">
@@ -117,7 +127,6 @@
             <label class="block">Breite (cm) <input id="width_cm" type="number" min="0" step="1" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
             <label class="block">Höhe (cm) <input id="height_cm" type="number" min="0" step="1" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
             </div>
-            <p id="cost_summary" class="sm:col-span-2 text-slate-600"></p>
         </fieldset>
         <fieldset class="sm:col-span-2 border border-slate-200 rounded-lg p-3">
             <legend class="px-1 font-semibold">Wann soll das Angebot starten?</legend>
@@ -202,7 +211,7 @@ $("country").innerHTML = COUNTRIES.map(c => [c, regionName(c)]).sort((a, b) => a
 $("country").value = "DE";
 const marketOption = () => $("market").selectedOptions[0];
 const currency = () => marketOption() ? marketOption().dataset.currency : "EUR";
-function showCurrency() { document.querySelectorAll(".currency").forEach(el => el.textContent = currency()); }
+function showCurrency() { document.querySelectorAll(".currency").forEach(el => el.textContent = currency()); showCosts(); }
 async function loadMarkets() {
     const markets = await call("/ebay/new-listing/markets");
     $("market").innerHTML = markets.map(m => `<option value="${esc(m.code)}" data-currency="${esc(m.currency)}" data-language="${esc(m.language)}">${esc(m.name)} – ${esc(m.currency)}</option>`).join("");
@@ -223,6 +232,9 @@ function useDirectTerms(on) {
     $("policy-fields").classList.toggle("hidden", on);
     $("policy-fields").classList.toggle("contents", !on);
     $("direct-fields").classList.toggle("hidden", !on);
+    $("shipping_cost_row").classList.toggle("hidden", !on);
+    $("profit_shipping_row").classList.toggle("hidden", on);
+    showCosts();
 }
 restoreDefaults();
 function showEan() { $("ean").classList.toggle("hidden", $("ean_mode").value !== "code"); }
@@ -321,10 +333,22 @@ function productFacts() {
     return facts;
 }
 const euro = n => n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+// Profit per piece before the offer goes online.
+const profitBox = ProfitBox.attach($("profit_box"), {
+    apiUrl: API_URL, headers: () => H, label: "profit_label", shipping: "profit_shipping",
+    read: () => {
+        const f = productFacts();
+        return {
+            price: $("price").value, purchase: f.purchase_price, supplier: f.supplier_shipping_cost, packaging: f.packaging_cost, fee: f.ebay_fee_percent,
+            productId: new URLSearchParams(location.search).get("product"),
+            buyerShipping: directTerms ? $("shipping_cost").value : undefined,
+            note: currency() === "EUR" ? "" : "Der Gewinn wird nur für Angebote in Euro berechnet.",
+        };
+    },
+});
 function showCosts() {
+    profitBox.update();
     $("cost_pieces_box").classList.toggle("hidden", !isTotal());
-    $("cost_pieces_box").classList.toggle("block", isTotal());
-    $("cost_gap").classList.toggle("sm:block", !isTotal());
     const f = productFacts();
     if (isTotal() && !(amount("cost_pieces") > 0) && (amount("purchase_price") !== null || amount("supplier_shipping_cost") !== null)) {
         $("cost_summary").textContent = "Bitte die gelieferte Stückzahl eintragen, damit die Kosten je Stück berechnet werden.";
@@ -332,9 +356,7 @@ function showCosts() {
     }
     if (f.purchase_price === null) { $("cost_summary").textContent = "Mit dem Einkaufspreis rechnet NettoDesk später deinen Gewinn aus."; return; }
     const cost = f.purchase_price + (f.supplier_shipping_cost || 0) + (f.packaging_cost || 0);
-    const price = amount("price");
-    $("cost_summary").textContent = `Kosten je Stück: ${euro(cost)} (Einkauf ${euro(f.purchase_price)}, Versand vom Lieferanten ${euro(f.supplier_shipping_cost || 0)}, Verpackung ${euro(f.packaging_cost || 0)}).`
-        + (price && currency() === "EUR" ? ` Vom Preis bleiben ${euro(price - cost)} vor eBay-Gebühren und Porto.` : "");
+    $("cost_summary").textContent = `Kosten je Stück: ${euro(cost)} (Einkauf ${euro(f.purchase_price)}, Versand vom Lieferanten ${euro(f.supplier_shipping_cost || 0)}, Verpackung ${euro(f.packaging_cost || 0)}).`;
 }
 $("form").addEventListener("input", showCosts);
 showCosts();
