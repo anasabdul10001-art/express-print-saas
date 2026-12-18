@@ -3,19 +3,20 @@ import uuid
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
+from app.core.rate_limit import limiter
 from app.models.order import Order, OrderItem
 from app.models.product import Product
 from app.models.purchase import PurchaseLine
 from app.models.stock_movement import StockMovement
 from app.models.supplier_item import SupplierItem
 from app.models.user import User
-from app.services import ebay_quantity_push
+from app.services import ebay_quantity_push, page_details, supplier_listing_service
 from app.services.ebay_csv_import import CsvImportError, parse_active_listings_csv
 from app.schemas.product import ProductCreate, ProductOut, ProductUpdate, RestockCreate, StockMovementOut
 
@@ -225,6 +226,33 @@ def create_product(
     db.commit()
     db.refresh(product)
     return _with_profit(product)
+
+
+class FromLinkIn(BaseModel):
+    url: str = Field(..., min_length=5, max_length=2000)
+
+
+def _source_for_form(read, *args) -> dict:
+    try:
+        source = read(*args)
+    except supplier_listing_service.SupplierPageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return {k: source[k] for k in ("title", "pictures", "description", "specifics", *page_details.SOURCE)}
+
+
+@router.post("/from-link")
+@limiter.limit("20/minute")
+def product_from_link(request: Request, payload: FromLinkIn, current_user: User = Depends(get_current_user)):
+    """What the page behind a link says about its product, to fill the add-product form. Saves nothing."""
+    return _source_for_form(supplier_listing_service.read_page, payload.url.strip())
+
+
+@router.post("/from-saved-page")
+@limiter.limit("20/minute")
+def product_from_saved_page(request: Request, url: str = Form("", max_length=2000), file: UploadFile = File(...),
+                            current_user: User = Depends(get_current_user)):
+    """The same from a page saved in the seller's own browser. Keeps neither the file nor its content."""
+    return _source_for_form(supplier_listing_service.read_saved_page, file.file, url)
 
 
 COST_FIELDS = ("purchase_price", "supplier_shipping_cost", "packaging_cost")

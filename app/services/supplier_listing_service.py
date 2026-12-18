@@ -1,15 +1,19 @@
-"""A new eBay listing drafted from a supplier's product page.
+"""A product page read from its link, and a new eBay listing drafted from it.
 
-The seller pastes the link of the product page they bought from (AliExpress,
-Alibaba or any shop page). We read its title, pictures and whatever text the
+The seller pastes the link of the product page they bought from (eBay, Amazon,
+AliExpress, Alibaba or any shop page). The add-product form and the new-listing
+form both use read_page(): eBay links go through eBay's official API
+(ebay_item_service), all others are read from the page. For a listing we read its title, pictures and whatever text the
 page itself contains, let a free-tier AI write the listing in the chosen
 language, square the pictures up and have eBay host them, and suggest eBay
 categories. Nothing is listed here: the result only fills the new-listing form,
 and the seller checks it, presses "Prüfen" and then decides.
 
 Safety: the link comes from the user, so every fetch (page, redirects,
-pictures) refuses addresses inside private networks, is size-limited and
-times out. The page text is only data for the AI: the prompt says so.
+pictures) refuses addresses inside private networks, connects to exactly the
+address that was checked, is size-limited and times out. We say who we are and
+take a refusal or a robot check as the answer, never try to get around it. The
+page text is only data for the AI: the prompt says so.
 """
 
 import base64
@@ -18,23 +22,31 @@ import ipaddress
 import json
 import re
 import socket
+import threading
 import time
-from urllib.parse import urljoin, urlparse
+import zlib
+from urllib.parse import urljoin
 
 import httpx
 
 from app.config import settings
-from app.services import ebay_browse_service, ebay_markets, invoice_ai_service, listing_pictures
+from app.services import (ebay_browse_service, ebay_item_service, ebay_markets, invoice_ai_service, listing_pictures,
+                          page_details)
 
 MAX_PAGE_BYTES = 4 * 1024 * 1024
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_PICTURES = 12
 AI_PICTURES = 3  # pictures the AI looks at (spec text is often printed on them)
-BROWSER_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                  "Chrome/131.0 Safari/537.36",
+MAX_SAVED_PAGE_BYTES = 8 * 1024 * 1024  # a page saved by the browser also holds what its scripts added
+MAX_SECONDS = 25  # for one page or picture in all, however slowly it drips in
+HEADERS = {
+    # Our own name, not a browser's. (Alibaba shows a robot check to programs that pretend to be a browser.)
+    "User-Agent": "NettoDesk/1.0 (product link reader)",
     "Accept-Language": "de-DE,de;q=0.9,en;q=0.8",
+    "Accept-Encoding": "gzip",
 }
+PAGE = ("text/html", "application/xhtml+xml")
+PICTURE = ("image/", "application/octet-stream", "binary/octet-stream")
 LANGUAGES = {"de": "Deutsch", "en": "English", "fr": "Français", "it": "Italiano", "es": "Español",
              "nl": "Nederlands", "pl": "Polski"}
 # The fixed words of a listing in each language: eBay's own values for "no brand" and
@@ -67,7 +79,8 @@ GENERIC_TEXT = re.compile(r"smarter shopping|better living|aliexpress\.com|aliba
 
 
 # The way that works when a shop shows servers a robot check, which we never try to get around.
-OTHER_WAY = "Lade stattdessen die Fotos unten hoch und füge den Text der Seite ein."
+OTHER_WAY = ("Öffne die Seite in deinem Browser, speichere sie mit Strg+S und wähle die Datei hier aus. "
+             "Eigene Fotos und Text gehen auch.")
 
 
 class SupplierPageError(ValueError):
@@ -76,70 +89,123 @@ class SupplierPageError(ValueError):
 
 # ---------------------------------------------------------------- safe fetching
 
-def _check_host(url: str) -> None:
-    parts = urlparse(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise SupplierPageError("Bitte einen vollständigen Link (https://…) einfügen.")
+def _check_host(url: str) -> tuple[httpx.URL, str]:
+    """The link and the public address behind it; refuses everything else."""
     try:
-        addresses = {info[4][0] for info in socket.getaddrinfo(parts.hostname, parts.port or 443)}
-    except socket.gaierror:
-        raise SupplierPageError("Diese Adresse gibt es nicht.")
-    for address in addresses:
-        ip = ipaddress.ip_address(address.split("%")[0])
-        if not ip.is_global:
+        parts = httpx.URL(url)
+        if parts.scheme not in ("http", "https") or not parts.host or parts.userinfo:
+            raise SupplierPageError("Bitte einen vollständigen Link (https://…) einfügen.")
+        if parts.port not in (None, 80, 443):
             raise SupplierPageError("Diese Adresse ist nicht erlaubt.")
+        # IPv4 only: IPv6 has several ways to write an internal IPv4 address.
+        found = socket.getaddrinfo(parts.raw_host.decode(), 443, socket.AF_INET, socket.SOCK_STREAM)
+    except httpx.InvalidURL:
+        raise SupplierPageError("Bitte einen vollständigen Link (https://…) einfügen.")
+    except (OSError, UnicodeError):
+        raise SupplierPageError("Diese Adresse gibt es nicht.")
+    addresses = [info[4][0] for info in found]
+    for address in addresses:
+        ip = ipaddress.ip_address(address)
+        if not ip.is_global or ip.is_multicast:
+            raise SupplierPageError("Diese Adresse ist nicht erlaubt.")
+    return parts, addresses[0]
 
 
-def safe_get(url: str, limit: int) -> httpx.Response:
-    """GET with redirects followed by hand, so every hop is checked."""
-    for _ in range(5):
-        _check_host(url)
-        with httpx.stream("GET", url, headers=BROWSER_HEADERS, timeout=20.0, follow_redirects=False) as resp:
-            if resp.is_redirect:
-                url = urljoin(url, resp.headers.get("Location", ""))
-                continue
-            body = b""
-            for chunk in resp.iter_bytes():
-                body += chunk
-                if len(body) > limit:
-                    raise SupplierPageError("Die Seite oder ein Bild ist zu groß.")
-            # iter_bytes() already undid gzip/br, so those headers must not come along
-            headers = {k: v for k, v in resp.headers.items()
-                       if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")}
-            return httpx.Response(resp.status_code, headers=headers, content=body,
-                                  request=httpx.Request("GET", url))
+def _client() -> httpx.Client:
+    return httpx.Client(verify=ebay_browse_service._tls, timeout=10.0, follow_redirects=False, trust_env=False)
+
+
+def _open(client: httpx.Client, url: str, kinds: tuple[str, ...] = PAGE):
+    """One request to the checked address itself, so the name cannot lead elsewhere a moment later."""
+    parts, address = _check_host(url)
+    host = parts.raw_host.decode()
+    return client.stream("GET", parts.copy_with(host=address), headers={**HEADERS, "Host": host, "Accept": "text/html" if kinds is PAGE else "image/*"},
+                         extensions={"sni_hostname": host})
+
+
+def _body(resp: httpx.Response, limit: int, deadline: float) -> bytes:
+    """Unpacked by hand: a small gzip file can hold gigabytes."""
+    packing = resp.headers.get("Content-Encoding", "").strip().lower()
+    if packing not in ("", "identity", "gzip"):
+        raise SupplierPageError("Die Seite konnte nicht gelesen werden.")
+    unzip = zlib.decompressobj(31) if packing == "gzip" else None
+    body = bytearray()
+    for chunk in resp.iter_raw(65536):
+        try:
+            body += unzip.decompress(chunk, limit + 1 - len(body)) if unzip else chunk
+        except zlib.error:
+            raise SupplierPageError("Die Seite konnte nicht gelesen werden.")
+        if len(body) > limit:
+            raise SupplierPageError("Die Seite oder ein Bild ist zu groß.")
+        if time.monotonic() > deadline:
+            raise SupplierPageError("Die Seite antwortet zu langsam.")
+    return bytes(body)
+
+
+def safe_get(url: str, limit: int, kinds: tuple[str, ...] = PAGE) -> httpx.Response:
+    """GET with redirects followed by hand, so every hop is checked. kinds: the content types that are accepted."""
+    deadline = time.monotonic() + MAX_SECONDS
+    with _client() as client:
+        for _ in range(6):
+            with _open(client, url, kinds) as resp:
+                if resp.is_redirect:
+                    url = urljoin(url, resp.headers.get("Location", ""))
+                    continue
+                if resp.status_code == 200 and not resp.headers.get("Content-Type", "").lower().startswith(kinds):
+                    raise SupplierPageError("Unter diesem Link liegt " + ("keine Produktseite." if kinds is PAGE else "kein Bild."))
+                body = _body(resp, limit, deadline)
+                # already unpacked, so those headers must not come along
+                headers = {k: v for k, v in resp.headers.items()
+                           if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")}
+                return httpx.Response(resp.status_code, headers=headers, content=body, request=httpx.Request("GET", url))
     raise SupplierPageError("Zu viele Weiterleitungen.")
+
+
+def _follow_short_link(url: str) -> str:
+    """Where a short link of eBay's app leads. Stops at the listing's link, whose page is never opened."""
+    with _client() as client:
+        for _ in range(5):
+            if not ebay_item_service.is_short_link(url):
+                break
+            with _open(client, url) as resp:
+                if not resp.is_redirect:
+                    break
+                url = urljoin(url, resp.headers.get("Location", ""))
+    return url
 
 
 # ---------------------------------------------------------------- reading the page
 
-def _clean(text: str) -> str:
-    text = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
-    return re.sub(r"\s+", " ", text).strip()
+_clean = page_details.clean
 
 
 def _meta(page: str, name: str) -> str:
-    m = re.search(rf'<meta[^>]+(?:property|name)=["\']{re.escape(name)}["\'][^>]*content=["\']([^"\']*)', page, re.I) \
-        or re.search(rf'<meta[^>]+content=["\']([^"\']*)["\'][^>]*(?:property|name)=["\']{re.escape(name)}["\']', page, re.I)
-    return _clean(m.group(1)) if m else ""
+    key = rf"""(?:property|name)=["']{re.escape(name)}["']"""
+    for tag in re.findall(rf"<meta\b[^<>]{{0,300}}{key}[^<>]{{0,3000}}>|<meta\b[^<>]{{0,3000}}{key}[^<>]{{0,300}}>", page, flags=re.I)[:3]:
+        m = re.search(r"""content=(?:"([^"]*)"|'([^']*)')""", tag, re.I)
+        if m and (m.group(1) or m.group(2)):
+            return _clean(m.group(1) or m.group(2))
+    return ""
 
 
 def _json_ld_products(page: str) -> list[dict]:
+    """The page's schema.org products in reading order; the variants of a product stay inside it."""
     found = []
-    for block in re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', page, re.S | re.I):
-        try:
-            data = json.loads(block.strip())
-        except ValueError:
+    for script in page.split("<script")[1:]:
+        head, _, rest = script.partition(">")
+        if "application/ld+json" not in head.lower():
             continue
-        stack = data if isinstance(data, list) else [data]
-        while stack:
-            item = stack.pop()
-            if isinstance(item, dict):
-                if "Product" in str(item.get("@type", "")):
-                    found.append(item)
-                stack.extend(v for v in item.values() if isinstance(v, (dict, list)))
-            elif isinstance(item, list):
-                stack.extend(item)
+        try:
+            queue = [json.loads(rest.split("</script>")[0].strip(), strict=False)]
+        except (ValueError, RecursionError):
+            continue
+        for item in queue:  # grows while it is read
+            if isinstance(item, list):
+                queue.extend(item)
+            elif isinstance(item, dict) and "Product" in str(item.get("@type", "")):
+                found.append(item)
+            elif isinstance(item, dict):
+                queue.extend(v for v in item.values() if isinstance(v, (dict, list)))
     return found
 
 
@@ -151,28 +217,65 @@ def _https(url: str, base: str) -> str | None:
     return url if url.startswith("https://") and len(url) <= 500 else None
 
 
-def extract(page: str, url: str) -> dict:
-    """Title, pictures and the page's own product text. Raises if nothing usable is found."""
-    products = _json_ld_products(page)
-    title = ""
-    m = re.search(r'"subject"\s*:\s*"((?:[^"\\]|\\.){5,300})"', page)
-    if m:
-        title = _clean(json.loads(f'"{m.group(1)}"'))
-    title = title or next((_clean(p.get("name", "")) for p in products if p.get("name")), "") \
-        or _meta(page, "og:title")
-    if not title:
-        t = re.search(r"<title[^>]*>(.*?)</title>", page, re.S | re.I)
-        title = _clean(t.group(1)) if t else ""
-    title = re.sub(r"\s*[-|]\s*(AliExpress|Alibaba)[^-|]*$", "", title, flags=re.I).strip()
+SHOP_IN_TITLE = re.compile(r"\s*(?:[-|:]\s*)?(?:Buy\s{1,3}(?:Product )?on )?(?:AliExpress|Alibaba|Amazon)\b[^|]{0,80}$", re.I)
 
-    pictures = []
-    m = re.search(r'"imagePathList"\s*:\s*\[(.*?)\]', page, re.S)
+
+def _title(page: str, product: dict) -> str:
+    m = re.search(r'"subject"\s*:\s*("(?:[^"\\]|\\.){5,600}")', page)
+    if m:
+        try:
+            return _clean(json.loads(m.group(1), strict=False))
+        except ValueError:
+            pass
+    m = re.search(r'<span id="productTitle"[^<>]{0,300}>([^<]{3,600})<', page)  # Amazon
+    if m:
+        return _clean(m.group(1))
+    title = _clean(product["name"]) if isinstance(product.get("name"), str) else ""
+    title = title or _meta(page, "og:title")
+    if not title:
+        m = re.search(r"<title[^<>]{0,300}>([^<]{1,600})", page, re.I)
+        title = _clean(m.group(1)) if m else ""
+    return SHOP_IN_TITLE.sub("", title).strip(" -–|")
+
+
+def _picture_addresses(value) -> list[str]:
+    values = value if isinstance(value, list) else [value]
+    found = [v.get("url") or v.get("contentUrl") if isinstance(v, dict) else v for v in values]
+    return [v for v in found if isinstance(v, str)]
+
+
+def _gallery(page: str, title: str, known: list[str]) -> list[str]:
+    """Many shops name one full-size picture and show the others as small previews. A preview of the
+    named picture tells how the full-size address is made, so the other previews lead to theirs."""
+    tags = [t for t in re.findall(r"<img\b[^<>]{0,3000}>", page, flags=re.I)
+            if title[:25].lower() in _clean(" ".join(re.findall(r"""\balt=["']([^"'<>]{0,500})""", t))).lower()]
+    small = [m.group(1) for m in (re.search(r"""\ssrc=["'](https?://[^"']{10,490})["']""", t, re.I) for t in tags) if m]
+    for full in known:
+        stem = full.split("?")[0].rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        preview = next((s for s in small if stem in s), None) if len(stem) >= 8 else None
+        if not preview or preview == full:
+            continue
+        (before, _, after), (start, _, end) = full.partition(stem), preview.partition(stem)
+        return [before + s[len(start):len(s) - len(end)] + after for s in small if s.startswith(start) and s.endswith(end)]
+    return []
+
+
+def extract(page: str, url: str) -> dict:
+    """Title, pictures, the page's own product text and the details. Raises if nothing usable is found."""
+    product = (_json_ld_products(page) or [{}])[0]  # further ones are recommendations
+    title = _title(page, product)
+    details = page_details.read(page, httpx.URL(url).host, product, lambda name: _meta(page, name), url)
+
+    pictures = list(details["pictures"])
+    m = re.search(r'"imagePathList"\s*:\s*\[([^\]]{0,20000})\]', page)
     if m:
         pictures += re.findall(r'"([^"]+)"', m.group(1))
-    for p in products:
-        images = p.get("image") or []
-        pictures += [images] if isinstance(images, str) else [i if isinstance(i, str) else i.get("url", "")
-                                                              for i in images if isinstance(i, (str, dict))]
+    # A variant with a page of its own is another article (Kaufland), so its picture does not belong here.
+    path = httpx.URL(url).path
+    variants = [v for v in page_details.rows(product.get("hasVariant"))
+                if httpx.URL(url).join(str(v.get("url") or url)[:2000]).path == path]
+    for source in [product, *variants]:
+        pictures += _picture_addresses(source.get("image"))
     pictures.append(_meta(page, "og:image"))
     clean_pictures = []
     for pic in pictures:
@@ -182,20 +285,19 @@ def extract(page: str, url: str) -> dict:
             if pic not in clean_pictures:
                 clean_pictures.append(pic)
 
-    texts = [_clean(p.get("description", "")) for p in products]
-    texts.append(_meta(page, "og:description") or _meta(page, "description"))
-    for p in products:
-        for prop in p.get("additionalProperty") or []:
-            if isinstance(prop, dict) and prop.get("name") and prop.get("value"):
-                texts.append(f"{_clean(str(prop['name']))}: {_clean(str(prop['value']))}")
-    m = re.search(r'"skuPropertyName"\s*:\s*"([^"]+)"', page)
-    if m:
-        texts.append("Varianten: " + ", ".join(dict.fromkeys(re.findall(r'"propertyValueDisplayName"\s*:\s*"([^"]+)"', page)))[:400])
-    text = "\n".join(t for t in dict.fromkeys(texts) if t and not GENERIC_TEXT.search(t))[:4000]
+    if len(clean_pictures) < 3:
+        clean_pictures = list(dict.fromkeys([*clean_pictures, *_gallery(page, title, clean_pictures)]))
+
+    description = details["description"] or _meta(page, "og:description") or _meta(page, "description")
+    details["description"] = "" if GENERIC_TEXT.search(description) else description
+    texts = [details["description"], *(f"{s['name']}: {s['value']}" for s in details["specifics"]),
+             *(f"Varianten ({o['name']}): {', '.join(o['values'])[:400]}" for o in details["options"])]
+    text = "\n".join(t for t in texts if t and not GENERIC_TEXT.search(t))[:4000]
 
     if not title or not clean_pictures:
         raise SupplierPageError(f"Auf dieser Seite wurden kein Produkttitel oder keine Bilder gefunden. {OTHER_WAY}")
-    return {"title": title[:300], "pictures": clean_pictures[:MAX_PICTURES], "text": text}
+    return {**details, "title": title[:300], "pictures": clean_pictures[:MAX_PICTURES], "text": text,
+            "variants": [], "chosen": {}, "source_url": url}
 
 
 ROBOT_CHECK = re.compile(r"sd/punish/|nocaptcha|_____tmd_____|cf-challenge|/captcha/", re.I)
@@ -211,9 +313,57 @@ def link_in(text: str) -> str:
     return m.group(0) if m else text.strip()
 
 
+# A page takes many times its size while it is read, and the server has little memory.
+_reading = threading.BoundedSemaphore(2)
+
+
 def read_page(url: str) -> dict:
+    """Title, pictures, text and details behind a link of any shop."""
+    url = link_in(url)
+    if not _reading.acquire(timeout=20):
+        raise SupplierPageError("Gerade werden zu viele Links gelesen. Bitte in einer Minute noch einmal versuchen.")
     try:
-        resp = safe_get(link_in(url), MAX_PAGE_BYTES)
+        return _read_ebay(url) if ebay_item_service.is_ebay(url) else _read_shop(url)
+    finally:
+        _reading.release()
+
+
+def read_saved_page(file, url: str = "") -> dict:
+    """The same from a page the seller opened and saved in their own browser, for shops that refuse programs."""
+    with _reading:
+        data = file.read(MAX_SAVED_PAGE_BYTES + 1)
+        if len(data) > MAX_SAVED_PAGE_BYTES:
+            raise SupplierPageError("Die gespeicherte Seite ist zu groß (höchstens 8 MB).")
+        page = data.decode("utf-8", errors="replace")
+        if "<" not in page[:2000] or "\x00" in page[:2000]:
+            raise SupplierPageError("Das ist keine gespeicherte Webseite. Bitte die Datei mit der Endung .html wählen.")
+        saved = re.search(r"<!-- saved from url=\(\d{4}\)(https?://\S{5,1900}) -->", page[:5000]) \
+            or re.search(r"""<link\b[^<>]{0,300}rel=["']canonical["'][^<>]{0,100}href=["'](https?://[^"'<>]{5,1900})""", page, re.I)
+        url = link_in(url) or (html.unescape(saved.group(1)) if saved else "")
+        if ebay_item_service.is_ebay(url):
+            raise SupplierPageError("Für eBay genügt der Link, die Seite muss nicht gespeichert werden.")
+        try:
+            if httpx.URL(url).scheme not in ("http", "https") or not httpx.URL(url).host:
+                raise httpx.InvalidURL(url)
+            return extract(page, url)
+        except httpx.InvalidURL:
+            raise SupplierPageError("Bitte auch den Link der Produktseite einfügen.")
+
+
+def _read_ebay(url: str) -> dict:
+    try:
+        url = _follow_short_link(url)
+        found = ebay_item_service.read(url)
+    except ebay_item_service.EbayItemError as exc:
+        raise SupplierPageError(str(exc))
+    except httpx.HTTPError:
+        raise SupplierPageError("Der eBay-Link konnte nicht geöffnet werden. Bitte den Link des Angebots selbst einfügen.")
+    return {**found, "pictures": found["pictures"][:MAX_PICTURES], "source_url": url}
+
+
+def _read_shop(url: str) -> dict:
+    try:
+        resp = safe_get(url, MAX_PAGE_BYTES)
     except httpx.HTTPError as exc:
         raise SupplierPageError(f"Die Seite konnte nicht geladen werden ({exc.__class__.__name__}). {OTHER_WAY}")
     if resp.status_code in (403, 429) or _is_robot_check(resp.text):
@@ -251,7 +401,7 @@ def prepare_pictures(tenant_id, pictures: list[str], environment: str, token: st
 
 
 def picture_bytes(url: str) -> bytes:
-    resp = safe_get(url, MAX_IMAGE_BYTES)
+    resp = safe_get(url, MAX_IMAGE_BYTES, PICTURE)
     if resp.status_code != 200:
         raise ValueError(f"HTTP {resp.status_code}")
     return resp.content
@@ -277,7 +427,8 @@ Regeln:
 - Titel: höchstens 80 Zeichen, die Wörter, nach denen Käufer suchen, keine Großbuchstaben-Wörter, keine Sonderzeichen-Ketten, kein Shop- oder Lieferantenname.
 - Das Wort "Lightning" ist verboten: schreibe "8-Pin" bzw. "{pin}". Bei Zubehör für Apple-Geräte schreibe "für iPhone" (in der gewählten Sprache) und füge in die Beschreibung genau diesen Satz ein: "{apple}"
 - Keine Markennamen als eigene Marke ausgeben: Merkmal "{brand_name}" ist "{brand}", wenn keine echte Marke genannt ist.
-- Nenne niemals AliExpress, Alibaba, den Lieferanten, Preise in Yuan/Dollar, Versandzeiten aus China oder Bewertungen des Lieferanten.
+- Nenne niemals den Shop oder Verkäufer, von dem die Daten kommen (z. B. AliExpress, Alibaba, Amazon, Kaufland, ein anderer eBay-Verkäufer), und keine Preise, Lieferzeiten, Garantien, Rückgaberegeln, Bestandszahlen oder Bewertungen von dessen Seite.
+- Formuliere alles neu in eigenen Worten: keine Sätze aus den Daten abschreiben.
 - Beschreibung als einfacher Text: ein kurzer Einleitungssatz, dann "{features}:" mit Zeilen, die mit "- " beginnen, dann "{box}:". Keine HTML-Tags, keine Emojis.
 - Artikelmerkmale: die üblichen eBay-Namen in der gewählten Sprache (z. B. {brand_name}, {mpn_name}, Produktart, Farbe, Anschluss, Kompatible Marke, Material – übersetzt), nur mit bekannten Werten. "{mpn_name}" = "{mpn}", wenn keine bekannt ist.
 - "category_query": 2 bis 5 Wörter, die das Produkt für die eBay-Kategoriesuche beschreiben, in der gewählten Sprache.
@@ -371,11 +522,18 @@ def basic_listing(source: dict, language: str = "de") -> dict:
     title = re.sub(r"lightning", "8-Pin", source["title"], flags=re.I)
     if len(title) > 80:
         title = title[:80].rsplit(" ", 1)[0]
-    lines = [f"- {line}" for line in source["text"].splitlines() if line.strip()][:12]
+    lines = ["- " + line.strip().lstrip("-• ") for line in source["text"].splitlines() if line.strip("-• ")][:12]
+
+    def named(names: str, otherwise: str) -> str:
+        """What the page itself says, so that a branded product is not called unbranded."""
+        return next((s["value"][:65] for s in source.get("specifics") or []
+                     if re.fullmatch(names, s["name"].strip(), re.I)), otherwise)
+
     description = "\n".join([title, "", f"{w['features']}:", *(lines or ["- [BITTE ERGÄNZEN]"]), "",
                               f"{w['box']}:", "- 1x [BITTE ERGÄNZEN]"])
     return {"title": title, "description": description,
-            "specifics": {w["brand_name"]: w["brand"], w["mpn_name"]: w["mpn"]},
+            "specifics": {w["brand_name"]: named("marke|markenname|brand|brand name", w["brand"]),
+                          w["mpn_name"]: named("herstellernummer|modellnummer|mpn|model number", w["mpn"])},
             "category_query": " ".join(title.split()[:5]), "provider": "ohne KI"}
 
 

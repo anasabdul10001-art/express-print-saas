@@ -19,7 +19,7 @@ from app.models.product import Product
 from app.services import stock_listing_service
 from app.models.user import User
 from app.services import ebay_create_listing_service as service
-from app.services import ebay_markets, ebay_oauth_service, listing_pictures, supplier_listing_service
+from app.services import ebay_markets, ebay_oauth_service, listing_pictures, page_details, supplier_listing_service
 
 router = APIRouter(prefix="/ebay/new-listing", tags=["ebay-new-listing"])
 
@@ -190,13 +190,33 @@ def from_supplier(payload: SupplierIn, current_user: User = Depends(get_current_
         source = supplier_listing_service.read_page(payload.url.strip())
     except supplier_listing_service.SupplierPageError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    token = _token(account, db)
+    return _from_source(source, account, payload.style, payload.color, payload.language, payload.market, current_user, db)
+
+
+@router.post("/from-saved-page")
+def from_saved_page(account_id: uuid.UUID = Form(...), url: str = Form("", max_length=2000), language: Language = Form("de"),
+                    market: Market = Form("DE"), style: PictureStyle = Form("white"),
+                    color: str = Form(listing_pictures.DEFAULT_COLOR, pattern=COLOR), file: UploadFile = File(...),
+                    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The same from a page the seller saved in their own browser, for shops that show programs a robot check."""
+    account = _account(db, current_user.tenant_id, account_id)
+    try:
+        source = supplier_listing_service.read_saved_page(file.file, url)
+    except supplier_listing_service.SupplierPageError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return _from_source(source, account, style, color, language, market, current_user, db)
+
+
+def _from_source(source: dict, account: EbayAccount, style: str, color: str, language: str, market: str,
+                 user: User, db: Session) -> dict:
     pictures, for_ai, warnings = supplier_listing_service.prepare_pictures(
-        current_user.tenant_id, source["pictures"], account.environment, token, payload.style, payload.color)
+        user.tenant_id, source["pictures"], account.environment, _token(account, db), style, color)
     if not pictures:
         raise HTTPException(status_code=422, detail="Keines der Bilder konnte übernommen werden. " + " ".join(warnings))
-    return {**_written(source, payload.language, payload.market, for_ai, warnings), "pictures": pictures,
-            "picture_urls": [p["url"] for p in pictures], "supplier_title": source["title"]}
+    return {**_written(source, language, market, for_ai, warnings), "pictures": pictures,
+            "picture_urls": [p["url"] for p in pictures], "supplier_title": source["title"],
+            # for the cost fields and the choice of the variant, never part of the listing itself
+            "source": {k: source.get(k, v) for k, v in page_details.SOURCE.items()}}
 
 
 def _written(source: dict, language: str, market: str, for_ai: list[bytes], warnings: list[str]) -> dict:

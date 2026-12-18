@@ -150,7 +150,7 @@ def test_robot_check_is_named_and_never_solved(monkeypatch):
     page = '<script src="//g.alicdn.com/sd/punish/0.0.1/qrcode.min.js"></script><div id="nocaptcha"></div>'
     fetched = []
 
-    def get(url, limit):
+    def get(url, limit, kinds=None):
         fetched.append(url)
         return s.httpx.Response(200, text=page, request=s.httpx.Request("GET", url))
     monkeypatch.setattr(s, "safe_get", get)

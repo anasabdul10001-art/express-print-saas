@@ -9,6 +9,8 @@
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
     <script src="profit-box.js?v=2"></script>
+    <script src="usd-converter.js?v=2"></script>
+    <script src="link-source.js?v=1"></script>
     <style>.price-row:not(.hidden) { display: grid; grid-template-columns: 1fr 9rem; gap: .75rem; align-items: center; }</style>
 </head>
 <body class="bg-slate-50 text-slate-900">
@@ -26,17 +28,22 @@
     </section>
 
     <section class="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-sm">
-        <h2 class="font-semibold text-base">Aus dem Link deines Lieferanten erstellen</h2>
-        <p class="text-slate-500">Link der Produktseite einfügen, bei der du das Produkt gekauft hast (z. B. AliExpress oder Alibaba). NettoDesk übernimmt Titel und Bilder, bereitet die Bilder im unten gewählten Stil auf, lässt die KI Titel, Beschreibung und Artikelmerkmale schreiben und schlägt eine eBay-Kategorie vor. Es wird nichts eingestellt. AliExpress-Links gehen meistens. Alibaba zeigt Servern eine Sicherheitsabfrage: dann nimmst du den zweiten Weg darunter.</p>
+        <h2 class="font-semibold text-base">Aus einem Produkt-Link erstellen</h2>
+        <p class="text-slate-500">Link der Produktseite einfügen, egal aus welchem Shop: eBay, Amazon, Alibaba, AliExpress, Kaufland oder ein anderer. NettoDesk übernimmt Titel und Bilder, bereitet die Bilder im unten gewählten Stil auf, lässt die KI Titel, Beschreibung und Artikelmerkmale neu schreiben und schlägt eine eBay-Kategorie vor. Es wird nichts eingestellt. Manche Shops (z. B. Kaufland) lassen Programme nicht lesen: dann nimmst du den zweiten Weg darunter.</p>
         <div class="grid gap-3 sm:grid-cols-[1fr_auto_auto] items-end">
-            <label class="block">Link der Produktseite <input id="supplier_url" type="text" inputmode="url" placeholder="https://de.aliexpress.com/item/…" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+            <label class="block">Link der Produktseite <input id="supplier_url" type="text" inputmode="url" placeholder="https://…" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
             <label class="block">Sprache des Angebots <select id="listing_language" class="mt-1 w-full p-2 border border-slate-300 rounded">
                 <option value="de">Deutsch</option><option value="en">English</option><option value="fr">Français</option><option value="it">Italiano</option><option value="es">Español</option><option value="nl">Nederlands</option><option value="pl">Polski</option></select></label>
             <button type="button" id="from_supplier" class="bg-brand text-ink font-semibold px-4 py-2 rounded">Übernehmen</button>
         </div>
         <div id="supplier_result" class="space-y-2"></div>
+        <div id="supplier_source"></div>
+        <details id="saved_page" class="border border-slate-200 rounded-lg p-3">
+            <summary class="cursor-pointer font-semibold">Der Shop lässt sich nicht lesen? Gespeicherte Seite auswählen</summary>
+            <div id="saved_page_box" class="mt-2"></div>
+        </details>
         <details id="own_material" class="border border-slate-200 rounded-lg p-3">
-            <summary class="cursor-pointer font-semibold">Der Link geht nicht? Mit deinen Fotos und kopiertem Text erstellen</summary>
+            <summary class="cursor-pointer font-semibold">Ohne Link: mit deinen Fotos und kopiertem Text erstellen</summary>
             <ol class="list-decimal pl-5 mt-2 space-y-1 text-slate-600">
                 <li>Unten bei „Bilder“ deine Fotos hochladen.</li>
                 <li>Auf der Seite des Lieferanten Titel und Beschreibung kopieren und hier einfügen.</li>
@@ -283,6 +290,8 @@ async function prefill() {
     } catch (e) { show(e.message, "error"); }
 }
 async function init() {
+    const link = LinkSource.linkIn(new URLSearchParams(location.search).get("link") || "");
+    if (link) $("supplier_url").value = link; // from the add-product form; the seller starts it
     try {
         const accounts = (await call("/ebay/accounts")).filter(a => a.status === "CONNECTED");
         $("account_id").innerHTML = accounts.map(a => `<option value="${esc(a.id)}">${esc(a.ebay_user_id || "eBay")}</option>`).join("");
@@ -398,7 +407,7 @@ $("picture_list").onclick = e => {
     if (remove) { urls.splice(Number(remove.dataset.remove), 1); setPictures(urls); }
 };
 let uploading = false;
-function busy(on) { uploading = on; ["publish", "verify", "save_draft", "picture_style", "picture_color", "from_supplier", "from_photos"].forEach(id => $(id).disabled = on); }
+function busy(on) { uploading = on; ["publish", "verify", "save_draft", "picture_style", "picture_color", "from_supplier", "from_photos"].forEach(id => $(id).disabled = on); savedPage.disable(on); }
 // Uploads, style changes and drafting run one after the other, so photos added meanwhile are not lost.
 let pictureQueue = Promise.resolve();
 const inTurn = job => pictureQueue = pictureQueue.then(job).catch(e => pictureNote(e.message, "error"));
@@ -656,16 +665,33 @@ function supplierNote(text, kind) {
 }
 const setField = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event("input", { bubbles: true })); };
 $("category_choice").onchange = () => setField("category_id", $("category_choice").value);
-$("from_supplier").onclick = async () => {
-    // The share button of an app copies a whole message: take the link out of it.
-    const url = ($("supplier_url").value.match(/https?:\/\/[^\s<>"']+/) || [""])[0];
+function mayReplace() {
     $("supplier_result").innerHTML = "";
-    if (!url) { supplierNote("Bitte den vollständigen Link der Produktseite einfügen.", "error"); return; }
-    if (!$("account_id").value) { supplierNote("Kein verbundenes eBay-Konto gefunden.", "error"); return; }
+    if (!$("account_id").value) { supplierNote("Kein verbundenes eBay-Konto gefunden.", "error"); return false; }
     const filled = ["title", "description", "picture_urls", "specifics"].some(id => $(id).value.trim());
-    if (filled && !confirm("Titel, Beschreibung, Bilder und Artikelmerkmale werden ersetzt. Fortfahren?")) return;
+    return !filled || confirm("Titel, Beschreibung, Bilder und Artikelmerkmale werden ersetzt. Fortfahren?");
+}
+$("from_supplier").onclick = async () => {
+    const url = LinkSource.linkIn($("supplier_url").value);
+    if (!url) { $("supplier_result").innerHTML = ""; supplierNote("Bitte den vollständigen Link der Produktseite einfügen.", "error"); return; }
+    if (!mayReplace()) return;
     await draftTexts($("from_supplier"), "/ebay/new-listing/from-supplier", { url, style: $("picture_style").value, color: $("picture_color").value });
 };
+const savedPage = LinkSource.savedPage($("saved_page_box"), async (file, button) => {
+    if (!mayReplace()) return;
+    await draftTexts(button, "/ebay/new-listing/from-saved-page", { file, url: LinkSource.linkIn($("supplier_url").value),
+        style: $("picture_style").value, color: $("picture_color").value });
+});
+// Price, variants and hints of the page: only a help for the seller's own cost fields.
+let linkPrice = ""; // taken from a link: must not stay for the next product
+const linkSource = LinkSource.attach($("supplier_source"), {
+    apiUrl: API_URL, headers: () => H, askPrice: true,
+    setPurchase: euros => { $("cost_basis").value = "piece"; setField("purchase_price", euros); linkPrice = $("purchase_price").value; },
+    setVariant: (values, picture) => {
+        const lines = $("specifics").value.split("\n").filter(l => l.trim() && !(l.slice(0, l.indexOf(":")).trim() in values));
+        setField("specifics", [...lines, ...Object.entries(values).map(([k, v]) => `${k}: ${v}`)].join("\n"));
+    },
+});
 $("from_photos").onclick = async () => {
     $("supplier_result").innerHTML = "";
     const sources = pictureUrls().map(u => pictureSources[u]).filter(Boolean), text = $("supplier_text").value.trim();
@@ -680,8 +706,17 @@ async function askForTexts(button, path, input) {
     busy(true);
     button.textContent = "Wird erstellt… (bis zu 1½ Minuten)";
     try {
-        const d = await call(path, { method: "POST",
-            body: JSON.stringify({ account_id: $("account_id").value, language: $("listing_language").value, market: $("market").value, ...input }) });
+        const request = { account_id: $("account_id").value, language: $("listing_language").value, market: $("market").value, ...input };
+        let options = { method: "POST", body: JSON.stringify(request) };
+        if (input.file) {
+            const body = new FormData();
+            Object.entries(request).forEach(([k, v]) => body.append(k, v));
+            options = { method: "POST", body, headers: { "Authorization": H.Authorization } };
+        }
+        linkSource.clear();
+        const d = await call(path, options);
+        if (linkPrice && $("purchase_price").value === linkPrice) setField("purchase_price", "");
+        linkPrice = "";
         setField("title", d.title.slice(0, 80));
         setField("description", d.description);
         if (d.pictures) {
@@ -697,9 +732,11 @@ async function askForTexts(button, path, input) {
         const by = d.provider === "ohne KI" ? "Text ohne KI" : `Text von der KI (${d.provider})`;
         supplierNote(`Fertig: ${pictureUrls().length} Bilder, ${by}. Bitte alles lesen und „Prüfen“ drücken – Stellen mit [BITTE PRÜFEN] oder [BITTE ERGÄNZEN] ausfüllen. Preis, Menge und deine Kosten trägst du selbst ein.`, "ok");
         (d.warnings || []).forEach(w => supplierNote(w, "warning"));
+        if (d.source) linkSource.show(d.source);
     } catch (e) {
         supplierNote(e.message, "error");
-        $("own_material").open = true; // the way that always works
+        $("saved_page").open = !input.file && !!input.url; // the next way to try
+        $("own_material").open = !$("saved_page").open;
     } finally { busy(false); button.textContent = label; }
 }
 </script>
