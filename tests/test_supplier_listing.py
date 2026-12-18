@@ -41,7 +41,7 @@ def test_page_without_product_is_refused():
 @pytest.mark.parametrize("url", ["http://127.0.0.1/x", "https://localhost/x", "http://10.0.0.5/", "http://[::1]/",
                                  "http://169.254.169.254/latest/meta-data", "file:///etc/passwd", "ftp://x.de/a"])
 def test_private_and_odd_addresses_are_never_fetched(url, monkeypatch):
-    monkeypatch.setattr(s.httpx, "stream", lambda *a, **k: pytest.fail("must not fetch"))
+    monkeypatch.setattr(s.httpx.Client, "stream", lambda *a, **k: pytest.fail("must not fetch"))
     with pytest.raises(s.SupplierPageError):
         s.safe_get(url, 1000)
 

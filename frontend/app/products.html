@@ -21,6 +21,7 @@
     <script src="../file-input.js" defer></script>
     <script src="usd-converter.js?v=2"></script>
     <script src="profit-box.js?v=2"></script>
+    <script src="link-source.js?v=1"></script>
     <style>.price-row { display: grid; grid-template-columns: 1fr 9rem; gap: .75rem; align-items: center; font-size: .875rem; }</style>
     <style>
         .tool-group { background: #fff; border: 1px solid #e2e8f0; border-radius: 1rem; padding: .75rem; box-shadow: 0 1px 2px rgba(15, 23, 42, .05); display: flex; flex-direction: column; gap: .25rem; }
@@ -350,6 +351,23 @@
         <div id="form-panel" class="hidden bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
             <h3 id="form-title" class="text-lg font-bold" data-i18n="products.formTitleNew">Neues Produkt</h3>
             <input type="hidden" id="product-id">
+
+            <!-- Fill the form from a product page of any shop; nothing is saved by it -->
+            <section id="from-link" class="border border-sky-200 bg-sky-50 rounded-xl p-4 space-y-3 text-sm">
+                <h4 class="font-semibold">Aus einem Link ausfüllen</h4>
+                <p class="text-slate-600">Link der Produktseite einfügen, egal aus welchem Shop (eBay, Amazon, Alibaba, AliExpress, Kaufland …). NettoDesk füllt Titel, Bild und Einkaufspreis aus. Gespeichert wird erst mit „Speichern“.</p>
+                <div class="grid gap-3 sm:grid-cols-[1fr_auto] items-end">
+                    <label class="block">Link der Produktseite <input id="link-url" type="text" inputmode="url" placeholder="https://…" class="mt-1 w-full p-2 border border-slate-300 rounded bg-white"></label>
+                    <button type="button" id="link-read" class="bg-brand text-ink font-semibold px-4 py-2 rounded disabled:opacity-50">Übernehmen</button>
+                </div>
+                <p id="link-message" class="hidden p-3 rounded" aria-live="polite"></p>
+                <div id="link-pictures" class="flex flex-wrap gap-2"></div>
+                <div id="link-source"></div>
+                <details id="link-saved" class="border border-slate-200 rounded-lg p-3 bg-white">
+                    <summary class="cursor-pointer font-semibold">Der Shop lässt sich nicht lesen? Gespeicherte Seite auswählen</summary>
+                    <div id="link-saved-box" class="mt-2"></div>
+                </details>
+            </section>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -743,7 +761,108 @@
         }
         document.getElementById("postage-editor").addEventListener("change", (e) => { if (e.target.matches("[data-home]")) useChosenPostage(); });
 
+        // ---- Filling the form from a product page (link-source.js shows price, variants and hints)
+        const setFormField = (id, value) => {
+            document.getElementById(id).value = value;
+            document.getElementById(id).dispatchEvent(new Event("input", { bubbles: true })); // the profit box listens
+        };
+        const linkSource = LinkSource.attach(document.getElementById("link-source"), {
+            apiUrl: API_URL, headers: () => authHeaders(), details: true, listingLink: true,
+            setPurchase: (euros) => setFormField("field-purchase", euros),
+            setVariant: (values, picture) => {
+                const name = Object.values(values).join(" / ");
+                setFormField("field-title", (name ? `${linkTitle} – ${name}` : linkTitle).slice(0, 500));
+                if (picture) chooseLinkPicture(picture);
+            },
+        });
+        let linkTitle = "";
+        function chooseLinkPicture(url) {
+            setFormField("field-image", url);
+            const preview = document.getElementById("image-preview");
+            preview.src = url;
+            preview.classList.remove("hidden");
+            document.querySelectorAll("#link-pictures button").forEach((b) => {
+                b.classList.toggle("border-brand", b.dataset.url === url);
+                b.classList.toggle("border-slate-200", b.dataset.url !== url);
+                b.setAttribute("aria-pressed", b.dataset.url === url);
+            });
+        }
+        function linkMessage(text, isError) {
+            const box = document.getElementById("link-message");
+            box.textContent = text;
+            box.className = text ? `p-3 rounded ${isError ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800"}` : "hidden";
+        }
+        function clearLinkSource() {
+            linkMessage("");
+            linkSource.clear();
+            document.getElementById("link-pictures").innerHTML = "";
+        }
+        let linkTicket = 0;
+        async function fillFromLink(button, path, body) {
+            const filled = ["field-title", "field-image", "field-purchase"].some((id) => document.getElementById(id).value.trim());
+            if (filled && !confirm("Titel, Bild und Einkaufspreis werden ersetzt. Fortfahren?")) return;
+            const mine = ++linkTicket, label = button.textContent, isFile = body instanceof FormData;
+            clearLinkSource();
+            button.disabled = true;
+            button.textContent = "Wird gelesen…";
+            try {
+                const response = await fetch(`${API_URL}/products/${path}`, {
+                    method: "POST", headers: authHeaders(!isFile), body: isFile ? body : JSON.stringify(body) });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (mine !== linkTicket) return; // the form was closed or opened for another product
+                if (!response.ok) {
+                    linkMessage(typeof data.detail === "string" ? data.detail : "Der Link konnte gerade nicht gelesen werden. Bitte gleich noch einmal versuchen.", true);
+                    if (!isFile && response.status === 422) document.getElementById("link-saved").open = true;
+                    return;
+                }
+                linkTitle = data.title;
+                setFormField("field-title", data.title);
+                setFormField("field-purchase", "");
+                document.getElementById("link-pictures").innerHTML = "";
+                data.pictures.forEach((url, i) => {
+                    const choice = document.createElement("button"), img = document.createElement("img");
+                    choice.type = "button";
+                    choice.dataset.url = url;
+                    choice.className = "border-2 border-slate-200 rounded-lg bg-white p-1";
+                    choice.setAttribute("aria-label", `Bild ${i + 1} verwenden`);
+                    choice.onclick = () => chooseLinkPicture(url);
+                    img.src = url;
+                    img.alt = "";
+                    img.referrerPolicy = "no-referrer";
+                    img.className = "w-16 h-16 object-contain";
+                    img.onerror = () => choice.remove();
+                    choice.append(img);
+                    document.getElementById("link-pictures").append(choice);
+                });
+                if (data.pictures.length) chooseLinkPicture(data.pictures[0]);
+                linkMessage(`Übernommen: Titel und ${data.pictures.length === 1 ? "1 Bild" : data.pictures.length + " Bilder zur Auswahl"}. SKU, Menge und Verkaufspreis trägst du selbst ein. Bitte alles prüfen, dann „Speichern“.`);
+                linkSource.show(data);
+            } catch (err) {
+                if (mine === linkTicket) linkMessage(t("products.serverErrorRetry"), true);
+            } finally {
+                button.disabled = false;
+                button.textContent = label;
+            }
+        }
+        document.getElementById("link-read").onclick = (e) => {
+            const url = LinkSource.linkIn(document.getElementById("link-url").value);
+            if (!url) { linkMessage("Bitte den vollständigen Link der Produktseite einfügen (https://…).", true); return; }
+            fillFromLink(e.target, "from-link", { url });
+        };
+        LinkSource.savedPage(document.getElementById("link-saved-box"), (file, button) => {
+            const body = new FormData();
+            body.append("url", LinkSource.linkIn(document.getElementById("link-url").value));
+            body.append("file", file);
+            return fillFromLink(button, "from-saved-page", body);
+        });
+
         function openForm(product = null) {
+            linkTicket++;
+            clearLinkSource();
+            document.getElementById("link-url").value = "";
+            document.getElementById("link-saved").open = false;
+            document.getElementById("from-link").classList.toggle("hidden", !!product);
             document.getElementById("form-panel").classList.remove("hidden");
             document.getElementById("history-panel").classList.add("hidden");
             document.getElementById("form-error").classList.add("hidden");
