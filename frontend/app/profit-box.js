@@ -16,7 +16,7 @@ const ProfitBox = (() => {
         box.classList.add("text-sm");
         box.setAttribute("aria-live", "polite");
         const label = document.getElementById(options.label), shippingInput = document.getElementById(options.shipping);
-        const fees = {}; // product id -> fee percent known from the product or its sales
+        const fees = {}; // product id ("" = new product) -> fee percent from its sales, else from all sales
         let ticket = 0, timer = null;
 
         function reset() {
@@ -30,15 +30,15 @@ const ProfitBox = (() => {
         };
         async function feePercent(form) {
             if (form.fee !== "" && form.fee != null) return form.fee;
-            if (!form.productId) return DEFAULT_FEE;
-            if (!fees[form.productId]) {
-                const r = await fetch(`${options.apiUrl}/pricing/fee-info/${encodeURIComponent(form.productId)}`, { headers: options.headers() });
+            const id = form.productId || "";
+            if (!fees[id]) {
+                const path = id ? `/pricing/fee-info/${encodeURIComponent(id)}` : "/pricing/usual-fee";
+                const r = await fetch(options.apiUrl + path, { headers: options.headers() });
                 if (!r.ok) return DEFAULT_FEE;
                 const info = await r.json();
-                // A value stored on the product was just emptied in the form: the observed one counts then.
-                fees[form.productId] = info.source === "product" ? info.observed_percent || DEFAULT_FEE : info.fee_percent;
+                fees[id] = info.automatic_percent || info.fee_percent;
             }
-            return fees[form.productId];
+            return fees[id];
         }
 
         async function calculate(mine) {
