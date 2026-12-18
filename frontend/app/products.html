@@ -20,7 +20,7 @@
     <script src="../list-numbers.js"></script>
     <script src="../file-input.js" defer></script>
     <script src="usd-converter.js?v=2"></script>
-    <script src="profit-box.js"></script>
+    <script src="profit-box.js?v=2"></script>
     <style>.price-row { display: grid; grid-template-columns: 1fr 9rem; gap: .75rem; align-items: center; font-size: .875rem; }</style>
     <style>
         .tool-group { background: #fff; border: 1px solid #e2e8f0; border-radius: 1rem; padding: .75rem; box-shadow: 0 1px 2px rgba(15, 23, 42, .05); display: flex; flex-direction: column; gap: .25rem; }
@@ -406,7 +406,7 @@
                 <label class="price-row font-semibold"><span data-i18n="products.sellingPrice">Verkaufspreis (€)</span>
                     <input type="number" step="0.01" min="0" id="field-selling" class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"></label>
                 <div id="profit-box" class="pt-2"></div>
-                <p class="text-xs text-slate-400">Provision leer: aus deinen bisherigen Verkäufen, sonst 11 %. Porto und Versand des Käufers dienen nur der Berechnung und werden nicht beim Produkt gespeichert.</p>
+                <p class="text-xs text-slate-400">Provision leer: aus den Verkäufen dieses Produkts, sonst der Durchschnitt aller deiner Verkäufe (unter 5 Verkäufen 11 %). Porto und Versand des Käufers dienen nur der Berechnung und werden nicht beim Produkt gespeichert.</p>
                 <div id="usd-product"></div>
             </div>
 

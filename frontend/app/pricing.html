@@ -416,10 +416,22 @@
                 const f = await r.json();
                 $("fee_percent").value = f.fee_percent;
                 $("fee_hint").textContent = f.source === "product" ? "Gebühr aus dem Produkt." : f.source === "observed"
-                    ? `Gebühr aus ${f.observed_orders} echten Bestellungen.` : "Noch keine Daten: Standard-Gebühr. Im Produkt kann sie gesetzt werden.";
+                    ? `Gebühr aus ${f.observed_orders} echten Bestellungen.` : f.source === "shop"
+                    ? `Noch nicht verkauft: Durchschnitt aus ${f.observed_orders} deiner Bestellungen.` : "Noch keine Daten: Standard-Gebühr. Im Produkt kann sie gesetzt werden.";
             } catch (err) { /* keep manual value */ }
         });
         loadProductPicker();
+
+        // Start with the fee the seller really pays on average instead of the general 11 %.
+        (async () => {
+            try {
+                const r = await fetch(`${API_URL}/pricing/usual-fee`, { headers: authHeaders() });
+                if (!r.ok || $("product_pick").value || $("fee_percent").value !== "11") return;
+                const f = await r.json();
+                $("fee_percent").value = f.fee_percent;
+                if (f.source === "shop") $("fee_hint").textContent = `Gebühr: Durchschnitt aus ${f.observed_orders} deiner Bestellungen.`;
+            } catch (err) { /* keep the default */ }
+        })();
 
         (async () => {
             try {

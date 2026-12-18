@@ -23,6 +23,8 @@ HUNDRED = Decimal("100")
 DEFAULT_VAT_RATE = Decimal("19")
 DEFAULT_FEE_PERCENT = Decimal("11")
 DEFAULT_FEE_FIXED = Decimal("0.35")
+# From this many clean orders on, the seller's own average replaces the default percent.
+MIN_ORDERS_FOR_AVERAGE = 5
 
 
 class PricingError(ValueError):
@@ -119,9 +121,10 @@ def round_up_to_ending(price: Decimal, ending: str) -> Decimal:
 
 
 def observed_fee_percent(orders, product_id, fee_fixed: Decimal = DEFAULT_FEE_FIXED):
-    """Fee percent eBay really charged for one product, from its past orders: (fees - fixed fee) / buyer total.
+    """Fee percent eBay really charged, from past orders: (fees - fixed fee) / buyer total.
 
-    Only clean orders count: a single line item of this product, fees known, no refund (a refund
+    For one product, or over all products with product_id None.
+    Only clean orders count: a single line item (of this product), fees known, no refund (a refund
     distorts both numbers). Returns (percent rounded to 0.1, number of orders) or (None, 0).
     """
     from app.services import order_money  # local import keeps this module importable without models
@@ -132,7 +135,7 @@ def observed_fee_percent(orders, product_id, fee_fixed: Decimal = DEFAULT_FEE_FI
     for order in orders:
         if order.status == "canceled" or order.ebay_fees is None:
             continue
-        if len(order.items) != 1 or order.items[0].product_id != product_id:
+        if len(order.items) != 1 or (product_id is not None and order.items[0].product_id != product_id):
             continue
         if order_money.refund(order) > 0 or order.ebay_payment_status in ("FULLY_REFUNDED", "PARTIALLY_REFUNDED"):
             continue
@@ -145,3 +148,12 @@ def observed_fee_percent(orders, product_id, fee_fixed: Decimal = DEFAULT_FEE_FI
     if used == 0 or base <= 0:
         return None, 0
     return (fees / base * HUNDRED).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP), used
+
+
+def usual_fee_percent(orders) -> tuple[Decimal, str, int]:
+    """(percent, source, orders used) for a product without sales: the seller's own average over all
+    sales ("shop"), or the general default while there are too few of them."""
+    average, used = observed_fee_percent(orders, None)
+    if average is not None and used >= MIN_ORDERS_FOR_AVERAGE:
+        return average, "shop", used
+    return DEFAULT_FEE_PERCENT, "default", 0

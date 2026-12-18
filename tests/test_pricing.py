@@ -129,3 +129,40 @@ def test_fee_percent_per_product_and_observed(client, register):
     assert client.patch(f"/products/{pid}", headers=headers, json={"ebay_fee_percent": 100}).status_code == 422
     h2, _ = register()
     assert client.get(f"/pricing/fee-info/{pid}", headers=h2).status_code == 404
+
+
+def test_new_products_use_the_sellers_average_fee(client, register):
+    from decimal import Decimal as D
+    from app.database import SessionLocal
+    from app.models.order import Order
+
+    headers, _ = register()
+    tenant_id = client.get("/auth/me", headers=headers).json()["tenant_id"]
+    def product(sku):
+        return client.post("/products", headers=headers, json={"sku": sku, "title": sku, "purchase_price": 1, "selling_price": 10, "stock_quantity": 50}).json()["id"]
+    sold, new = product("S1"), product("N1")
+
+    def sell(count):
+        for _ in range(count):
+            assert client.post("/orders", headers=headers, json={"items": [{"product_id": sold, "quantity": 1}]}).status_code in (200, 201)
+        with SessionLocal() as db:
+            for order in db.query(Order).filter(Order.tenant_id == tenant_id):
+                order.ebay_fees = D("1.95")  # 0.35 + 16 % of 10.00
+            db.commit()
+
+    sell(4)  # too few for an average
+    usual = client.get("/pricing/usual-fee", headers=headers).json()
+    assert usual == {"fee_percent": "11", "source": "default", "observed_orders": 0}
+    sell(1)
+    usual = client.get("/pricing/usual-fee", headers=headers).json()
+    assert usual == {"fee_percent": "16.0", "source": "shop", "observed_orders": 5}
+    info = client.get(f"/pricing/fee-info/{new}", headers=headers).json()
+    assert info["source"] == "shop" and info["fee_percent"] == info["automatic_percent"] == "16.0" and info["observed_percent"] is None
+    # a value typed on the product still wins; emptied in the form, the average counts again
+    client.patch(f"/products/{new}", headers=headers, json={"ebay_fee_percent": 6.5})
+    info = client.get(f"/pricing/fee-info/{new}", headers=headers).json()
+    assert info["source"] == "product" and info["fee_percent"] == "6.50" and info["automatic_percent"] == "16.0"
+    # another seller's sales do not count
+    h2, _ = register()
+    assert client.get("/pricing/usual-fee", headers=h2).json()["source"] == "default"
+    assert client.get("/pricing/usual-fee").status_code in (401, 403)

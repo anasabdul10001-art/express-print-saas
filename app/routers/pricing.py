@@ -97,18 +97,28 @@ def _product_fee(product: Product, orders: list, params: PricingParams) -> tuple
     return params.fee_percent, "default", None, 0
 
 
-def _orders_by_product(db: Session, user: User) -> dict:
-    orders = (
+def _orders(db: Session, user: User) -> list:
+    return (
         db.query(Order)
         .options(joinedload(Order.items))
         .filter(Order.tenant_id == user.tenant_id)
         .all()
     )
+
+
+def _orders_by_product(orders: list) -> dict:
     grouped: dict = {}
     for order in orders:
         if len(order.items) == 1 and order.items[0].product_id is not None:
             grouped.setdefault(order.items[0].product_id, []).append(order)
     return grouped
+
+
+@router.get("/usual-fee")
+def usual_fee(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The eBay fee percent for a product that has no sales yet (a new one)."""
+    fee, source, count = pricing.usual_fee_percent(_orders(db, current_user))
+    return {"fee_percent": str(fee), "source": source, "observed_orders": count}
 
 
 @router.get("/fee-info/{product_id}")
@@ -117,9 +127,16 @@ def fee_info(product_id: str, current_user: User = Depends(get_current_user), db
     product = db.query(Product).filter(Product.id == product_id, Product.tenant_id == current_user.tenant_id).first()
     if not product:
         raise HTTPException(status_code=404, detail="Produkt nicht gefunden")
-    params = PricingParams()
-    fee, source, observed, count = _product_fee(product, _orders_by_product(db, current_user).get(product.id, []), params)
-    return {"fee_percent": str(fee), "source": source, "observed_percent": str(observed) if observed is not None else None, "observed_orders": count}
+    orders = _orders(db, current_user)
+    fee, source, observed, count = _product_fee(product, _orders_by_product(orders).get(product.id, []), PricingParams())
+    # What counts without a value stored on the product: its own sales, else the seller's average.
+    automatic = observed
+    if observed is None:
+        automatic, usual_source, usual_count = pricing.usual_fee_percent(orders)
+        if source == "default":
+            fee, source, count = automatic, usual_source, usual_count
+    return {"fee_percent": str(fee), "source": source, "observed_percent": str(observed) if observed is not None else None,
+            "observed_orders": count, "automatic_percent": str(automatic)}
 
 
 @router.post("/products")
@@ -136,7 +153,7 @@ def price_all_products(params: PricingParams, current_user: User = Depends(get_c
         .order_by(Product.title)
         .all()
     )
-    orders = _orders_by_product(db, current_user)
+    orders = _orders_by_product(_orders(db, current_user))
     rows = []
     for product in products:
         goods = product.unit_cost
