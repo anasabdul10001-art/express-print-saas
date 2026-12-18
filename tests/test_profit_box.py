@@ -8,7 +8,7 @@ APP = Path(__file__).resolve().parent.parent / "frontend" / "app"
 def test_both_forms_show_the_profit_box():
     for page, box in {"products": "profit-box", "new-listing": "profit_box"}.items():
         html = (APP / f"{page}.html").read_text(encoding="utf-8")
-        assert '<script src="profit-box.js"></script>' in html
+        assert '<script src="profit-box.js?v=' in html
         assert f'<div id="{box}"' in html
     assert "/pricing/calculate" in (APP / "profit-box.js").read_text(encoding="utf-8")
 
