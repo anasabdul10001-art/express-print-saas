@@ -7,6 +7,10 @@ hours. It is forgotten at once when this process commits a new or changed print
 job, or a print agent is disabled or deleted. The time limit covers anything that
 changes the database from outside this process (a second instance, bulk updates),
 so such a job can wait up to that limit (a restart or deploy also forgets).
+
+During a deploy the old server process keeps running for some minutes next to the new one and may
+still buy a stamp, which the new one, already answering the print program, would not notice. So
+nothing is remembered in the first minutes after the start.
 """
 
 import threading
@@ -21,6 +25,8 @@ from app.models.print_job import PrintJob
 # Long on purpose: a database that is billed while awake only sleeps if nothing asks it
 # every few minutes.
 IDLE_SECONDS = 6 * 60 * 60
+# Longer than the old process can live on after a deploy (2 minutes seen; 5 more are allowed to it).
+OVERLAP_SECONDS = 15 * 60
 
 _lock = threading.Lock()
 _idle: dict[tuple[str, str], float] = {}  # (agent id, API key hash) -> valid until
@@ -58,7 +64,9 @@ def is_idle(agent_id: str, key_hash: str) -> bool:
 
 def remember(agent_id: str, key_hash: str, seen_generation: int) -> None:
     """Only for an authenticated agent that had no job. Ignored if something changed
-    while the database was being asked."""
+    while the database was being asked, and while an old process may still be running."""
+    if time.monotonic() - _started < OVERLAP_SECONDS:
+        return
     with _lock:
         if seen_generation == _generation:
             _idle[(agent_id, key_hash)] = time.monotonic() + IDLE_SECONDS
