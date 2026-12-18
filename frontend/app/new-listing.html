@@ -11,6 +11,7 @@
     <script src="profit-box.js?v=2"></script>
     <script src="usd-converter.js?v=2"></script>
     <script src="link-source.js?v=1"></script>
+    <script src="sensitive-words.js?v=1"></script>
     <style>.price-row:not(.hidden) { display: grid; grid-template-columns: 1fr 9rem; gap: .75rem; align-items: center; }</style>
 </head>
 <body class="bg-slate-50 text-slate-900">
@@ -83,6 +84,7 @@
         <label class="block">Artikelstandort (Land) <select id="country" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
         <p id="market_note" class="sm:col-span-2 text-slate-500 -mt-1">Preis und Versandkosten in <b class="currency">EUR</b>. Kategorie, Versand und Rahmenbedingungen gelten nur für diesen Marktplatz.</p>
         <label class="block sm:col-span-2">Titel (max. 80 Zeichen) <input id="title" maxlength="80" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <div id="word_warning" class="hidden sm:col-span-2 p-3 rounded bg-amber-50 text-amber-900" role="status"></div>
         <label class="block sm:col-span-2">Beschreibung <textarea id="description" rows="6" maxlength="20000" required class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
         <label class="block">Kategorie-Nummer <input id="category_id" inputmode="numeric" required class="mt-1 w-full p-2 border border-slate-300 rounded">
             <select id="category_choice" class="hidden mt-1 w-full p-2 border border-slate-300 rounded text-xs"></select></label>
@@ -531,7 +533,9 @@ $("publish").onclick = async () => {
     if (missingFields() || planError()) { $("result").innerHTML = ""; show(missingFields() || planError(), "error"); return; }
     const plannedAt = isPlanned() ? whenText() : "";
     const when = plannedAt ? `geplant für ${plannedAt}` : "SOFORT";
-    if (!confirm(`„${$("title").value}“ für ${$("price").value} ${currency()} (Menge ${$("quantity").value}) ${when} auf ${marketOption().textContent} einstellen? Es können eBay-Gebühren entstehen.`)) return;
+    const risky = wordWarning.words();
+    const careful = risky.length ? `ACHTUNG, bitte prüfen (Markenrecht): ${risky.join(", ")}\n\n` : "";
+    if (!confirm(`${careful}„${$("title").value}“ für ${$("price").value} ${currency()} (Menge ${$("quantity").value}) ${when} auf ${marketOption().textContent} einstellen? Es können eBay-Gebühren entstehen.`)) return;
     const data = await run($("publish"), "/ebay/new-listing/publish", { confirm: true, listing_draft_id: savedDraftId });
     if (data && data.ok) {
         show(plannedAt ? `Angebot geplant für ${plannedAt}. eBay-Artikelnummer: ${data.item_id}`
@@ -663,6 +667,8 @@ function supplierNote(text, kind) {
     const colour = { error: "bg-red-100 text-red-800", ok: "bg-emerald-100 text-emerald-800", warning: "bg-amber-50 text-amber-900" }[kind];
     $("supplier_result").insertAdjacentHTML("beforeend", `<div class="p-3 rounded ${colour}">${esc(text)}</div>`);
 }
+const wordWarning = SensitiveWords.attach($("word_warning"), { "Titel": $("title"), "Beschreibung": $("description"), "Artikelmerkmale": $("specifics") });
+setInterval(wordWarning.check, 1000); // drafts and products fill the fields without an input event
 const setField = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event("input", { bubbles: true })); };
 $("category_choice").onchange = () => setField("category_id", $("category_choice").value);
 function mayReplace() {

@@ -418,6 +418,8 @@ class AiLimitError(ValueError):
         self.wait = wait
 
 
+BRAND_NAMES = "marke|markenname|brand|brand name|marque|marca|merk|marka"
+
 PROMPT = """Du schreibst eBay-Angebote für einen kleinen Händler. Er hat das Produkt bei einem Lieferanten gekauft und gibt dir die Daten von dessen Produktseite und einige Produktbilder.
 
 Schreibe das Angebot in dieser Sprache: {language}.
@@ -425,7 +427,7 @@ Schreibe das Angebot in dieser Sprache: {language}.
 Regeln:
 - Nur Fakten aus den Daten oder klar auf den Bildern Lesbares. Erfinde keine technischen Werte. Fehlt etwas Wichtiges, schreibe [BITTE PRÜFEN: was fehlt].
 - Titel: höchstens 80 Zeichen, die Wörter, nach denen Käufer suchen, keine Großbuchstaben-Wörter, keine Sonderzeichen-Ketten, kein Shop- oder Lieferantenname.
-- Das Wort "Lightning" ist verboten: schreibe "8-Pin" bzw. "{pin}". Bei Zubehör für Apple-Geräte schreibe "für iPhone" (in der gewählten Sprache) und füge in die Beschreibung genau diesen Satz ein: "{apple}"
+- Das Wort "Lightning" ist verboten: schreibe "8-Pin" bzw. "{pin}".{apple_rule}
 - Keine Markennamen als eigene Marke ausgeben: Merkmal "{brand_name}" ist "{brand}", wenn keine echte Marke genannt ist.
 - Nenne niemals den Shop oder Verkäufer, von dem die Daten kommen (z. B. AliExpress, Alibaba, Amazon, Kaufland, ein anderer eBay-Verkäufer), und keine Preise, Lieferzeiten, Garantien, Rückgaberegeln, Bestandszahlen oder Bewertungen von dessen Seite.
 - Formuliere alles neu in eigenen Worten: keine Sätze aus den Daten abschreiben.
@@ -436,6 +438,27 @@ Regeln:
 
 Antworte nur mit einem JSON-Objekt:
 {{"title": "...", "description": "...", "specifics": {{"Name": "Wert"}}, "category_query": "..."}}"""
+
+
+ACCESSORY = (' Bei Zubehör für Apple-Geräte schreibe "für iPhone" (in der gewählten Sprache) und füge in die Beschreibung '
+             'genau diesen Satz ein: "{apple}"')
+ORIGINAL = (" Das Produkt ist laut Seite ein Original von Apple: Apple ist die Marke. Schreibe nirgends, dass es kein "
+            "Original oder nur kompatibles Zubehör sei.")
+# Wholesale pages put "Apple" on copies, so it proves nothing there.
+WHOLESALE = re.compile(r"(^|\.)(alibaba|aliexpress|1688|dhgate|made-in-china|temu|globalsources)\.[a-z.]+$", re.I)
+
+
+def _named(source: dict, names: str) -> str:
+    """The value of the page's own specific with one of these names, or ""."""
+    return next((s["value"][:65] for s in source.get("specifics") or [] if re.fullmatch(names, s["name"].strip(), re.I)), "")
+
+
+def is_apple_original(source: dict) -> bool:
+    try:
+        host = httpx.URL(source.get("source_url") or "").host
+    except httpx.InvalidURL:
+        return False
+    return bool(re.fullmatch(r"apple( inc\.?)?", _named(source, BRAND_NAMES).strip(), re.I)) and not WHOLESALE.search(host)
 
 
 def _parse(answer: str, language: str = "de") -> dict:
@@ -485,7 +508,9 @@ def _ask_providers(source: dict, language: str, pictures: list[bytes]) -> dict:
     chain = invoice_ai_service.providers()
     if not chain:
         raise ValueError("Die KI ist auf diesem Server nicht eingerichtet.")
-    system = PROMPT.format(language=LANGUAGES.get(language, "Deutsch"), **WORDS.get(language, WORDS["de"]))
+    words = WORDS.get(language, WORDS["de"])
+    rule = ORIGINAL if is_apple_original(source) else ACCESSORY.format(**words)
+    system = PROMPT.format(language=LANGUAGES.get(language, "Deutsch"), apple_rule=rule, **words)
     text = (f"Produkttitel des Lieferanten:\n{source['title']}\n\n"
             f"Weitere Angaben der Seite:\n{source['text'] or '(keine)'}")
     errors, waits = [], []
@@ -524,16 +549,11 @@ def basic_listing(source: dict, language: str = "de") -> dict:
         title = title[:80].rsplit(" ", 1)[0]
     lines = ["- " + line.strip().lstrip("-• ") for line in source["text"].splitlines() if line.strip("-• ")][:12]
 
-    def named(names: str, otherwise: str) -> str:
-        """What the page itself says, so that a branded product is not called unbranded."""
-        return next((s["value"][:65] for s in source.get("specifics") or []
-                     if re.fullmatch(names, s["name"].strip(), re.I)), otherwise)
-
     description = "\n".join([title, "", f"{w['features']}:", *(lines or ["- [BITTE ERGÄNZEN]"]), "",
                               f"{w['box']}:", "- 1x [BITTE ERGÄNZEN]"])
     return {"title": title, "description": description,
-            "specifics": {w["brand_name"]: named("marke|markenname|brand|brand name", w["brand"]),
-                          w["mpn_name"]: named("herstellernummer|modellnummer|mpn|model number", w["mpn"])},
+            "specifics": {w["brand_name"]: _named(source, BRAND_NAMES) or w["brand"],
+                          w["mpn_name"]: _named(source, "herstellernummer|modellnummer|mpn|model number") or w["mpn"]},
             "category_query": " ".join(title.split()[:5]), "provider": "ohne KI"}
 
 

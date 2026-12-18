@@ -226,6 +226,8 @@ def _written(source: dict, language: str, market: str, for_ai: list[bytes], warn
     except ValueError as exc:
         written = supplier_listing_service.basic_listing(source, language)
         warnings.insert(0, f"{exc} Titel und Bilder wurden übernommen, die Beschreibung bitte selbst ergänzen.")
+    if "lightning" in f"{source['title']} {source['text']}".lower():
+        warnings.append("Auf der Seite steht „Lightning“, ein geschützter Name von Apple. Im Angebot steht dafür „8-Pin“.")
     title_words = " ".join(written["title"].split()[:4])
     categories, problem = supplier_listing_service.suggest_categories(
         [written.pop("category_query"), written["specifics"].get("Produktart", ""), title_words,
