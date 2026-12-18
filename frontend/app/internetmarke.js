@@ -613,7 +613,7 @@ const Internetmarke = (() => {
         }
         const home = info.products.filter((p) => !p.international);
         const abroad = info.products.filter((p) => p.international);
-        const option = (p, chosen) => `<option value="${p.code}" ${p.code === chosen ? "selected" : ""}>${esc(p.name)} - ${price(p.price_cents)}</option>`;
+        const option = (p, chosen) => `<option value="${p.code}" data-cents="${p.price_cents}" ${p.code === chosen ? "selected" : ""}>${esc(p.name)} - ${price(p.price_cents)}</option>`;
         // Stamps with a real tracking number (Einschreiben) are listed apart, so they are easy to pick.
         const options = (list, chosen, empty) => (empty ? `<option value="">${empty}</option>` : "")
             + `<optgroup label="Ohne Sendungsnummer">${list.filter((p) => !p.tracking).map((p) => option(p, chosen)).join("")}</optgroup>`

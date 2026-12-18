@@ -13,13 +13,15 @@
     <script src="listing-editor.js" defer></script>
     <script src="send-to.js?v=2" defer></script>
     <script src="stock-sync.js"></script>
-    <script src="internetmarke.js?v=14" defer></script>
+    <script src="internetmarke.js?v=15" defer></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
     <script src="../i18n.js"></script>
     <script src="../list-numbers.js"></script>
     <script src="../file-input.js" defer></script>
-    <script src="usd-converter.js"></script>
+    <script src="usd-converter.js?v=2"></script>
+    <script src="profit-box.js"></script>
+    <style>.price-row { display: grid; grid-template-columns: 1fr 9rem; gap: .75rem; align-items: center; font-size: .875rem; }</style>
     <style>
         .tool-group { background: #fff; border: 1px solid #e2e8f0; border-radius: 1rem; padding: .75rem; box-shadow: 0 1px 2px rgba(15, 23, 42, .05); display: flex; flex-direction: column; gap: .25rem; }
         .tool-group h3 { font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #94a3b8; padding: .25rem .5rem .35rem; }
@@ -379,38 +381,33 @@
                     </div>
                 </div>
                 <div>
-                    <label class="block text-sm mb-1" data-i18n="products.purchasePrice">Einkaufspreis (€)</label>
-                    <input type="number" step="0.01" id="field-purchase"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
-                </div>
-                <div id="usd-product" class="sm:col-span-2"></div>
-                <div>
-                    <label class="block text-sm mb-1">Versandkosten vom Lieferanten pro Stück (€)</label>
-                    <input type="number" step="0.01" min="0" id="field-supplier-ship"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
-                </div>
-                <div>
-                    <label class="block text-sm mb-1">Verpackungskosten pro Stück (€)</label>
-                    <input type="number" step="0.01" min="0" id="field-packaging"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
-                </div>
-                <div>
-                    <label class="block text-sm mb-1">eBay-Verkaufsprovision dieser Kategorie (%)</label>
-                    <input type="number" step="0.01" min="0" max="99" id="field-fee-percent" placeholder="leer = automatisch"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
-                    <p class="text-xs text-slate-400 mt-1">Für den Preisrechner. Leer: aus deinen bisherigen Verkäufen, sonst 11 %.</p>
-                </div>
-                <div>
-                    <label class="block text-sm mb-1" data-i18n="products.sellingPrice">Verkaufspreis (€)</label>
-                    <input type="number" step="0.01" id="field-selling"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
-                </div>
-                <div>
                     <label class="block text-sm mb-1" data-i18n="products.stock">Lagerbestand (Menge)</label>
                     <input type="number" step="1" min="0" id="field-stock"
                            class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                     <p class="text-xs text-slate-400 mt-1" data-i18n="products.stockHint">Nur für die Ersteinrichtung. Später bitte "+ Bestand" in der Tabelle verwenden, damit die Änderung im Verlauf protokolliert wird.</p>
                 </div>
+            </div>
+
+            <!-- Every amount in one column, top to bottom, with the profit right below -->
+            <div id="price-fields" class="border border-slate-200 rounded-xl p-4 space-y-2 max-w-xl">
+                <h4 class="text-sm font-semibold text-slate-600">Preise und Gewinn je Stück</h4>
+                <label class="price-row "><span data-i18n="products.purchasePrice">Einkaufspreis (€)</span>
+                    <input type="number" step="0.01" min="0" id="field-purchase" class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"></label>
+                <label class="price-row "><span>Verpackung (€)</span>
+                    <input type="number" step="0.01" min="0" id="field-packaging" class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"></label>
+                <label class="price-row "><span>Versand vom Lieferanten (€)</span>
+                    <input type="number" step="0.01" min="0" id="field-supplier-ship" class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"></label>
+                <label class="price-row "><span>Porto / Versandetikett (€)</span>
+                    <input type="number" step="0.01" min="0" id="profit-label" class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"></label>
+                <label class="price-row "><span>eBay-Provision der Kategorie (%)</span>
+                    <input type="number" step="0.01" min="0" id="field-fee-percent" max="99" placeholder="automatisch" class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"></label>
+                <label class="price-row "><span>Versand, den der Käufer zahlt (€)</span>
+                    <input type="number" step="0.01" min="0" id="profit-shipping" class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"></label>
+                <label class="price-row font-semibold"><span data-i18n="products.sellingPrice">Verkaufspreis (€)</span>
+                    <input type="number" step="0.01" min="0" id="field-selling" class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 text-right focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"></label>
+                <div id="profit-box" class="pt-2"></div>
+                <p class="text-xs text-slate-400">Provision leer: aus deinen bisherigen Verkäufen, sonst 11 %. Porto und Versand des Käufers dienen nur der Berechnung und werden nicht beim Produkt gespeichert.</p>
+                <div id="usd-product"></div>
             </div>
 
             <h4 class="text-sm font-semibold text-slate-600 pt-2" data-i18n="products.packageTitle">Paketgröße (für Versandetiketten)</h4>
@@ -727,6 +724,25 @@
             { ...usdOptions, price: "field-purchase", shipping: "field-supplier-ship" });
         let stockUsd = null;
 
+        // Profit per piece, live in the form while the prices are typed.
+        const formValue = (id) => document.getElementById(id).value;
+        const profitBox = ProfitBox.attach(document.getElementById("profit-box"), {
+            apiUrl: API_URL, headers: () => authHeaders(), label: "profit-label", shipping: "profit-shipping",
+            read: () => ({
+                price: formValue("field-selling"), purchase: formValue("field-purchase"), supplier: formValue("field-supplier-ship"),
+                packaging: formValue("field-packaging"), fee: formValue("field-fee-percent"), productId: formValue("product-id"),
+            }),
+        });
+        ["field-selling", "field-purchase", "field-supplier-ship", "field-packaging", "field-fee-percent"]
+            .forEach((id) => document.getElementById(id).addEventListener("input", profitBox.update));
+        // The stamp chosen for one piece is the postage of the calculation.
+        function useChosenPostage() {
+            const stamp = document.querySelector("#postage-editor [data-tier] [data-home]");
+            const cents = stamp && stamp.selectedOptions[0] && stamp.selectedOptions[0].dataset.cents;
+            if (cents) profitBox.setLabel(cents / 100);
+        }
+        document.getElementById("postage-editor").addEventListener("change", (e) => { if (e.target.matches("[data-home]")) useChosenPostage(); });
+
         function openForm(product = null) {
             document.getElementById("form-panel").classList.remove("hidden");
             document.getElementById("history-panel").classList.add("hidden");
@@ -751,6 +767,7 @@
             document.getElementById("field-height").value = product ? (product.height_cm ?? "") : "";
             document.getElementById("field-image-file").value = "";
             productUsd.reset();
+            profitBox.reset();
             const preview = document.getElementById("image-preview");
             if (product && product.image_url) {
                 preview.src = product.image_url;
@@ -764,7 +781,7 @@
             if (typeof Internetmarke !== "undefined") {
                 const forId = product ? product.id : null;
                 Internetmarke.mountTiers(postageBox, forId, { inForm: true }).then((editor) => {
-                    if (document.getElementById("product-id").value === (forId || "")) postageEditor = editor;
+                    if (document.getElementById("product-id").value === (forId || "")) { postageEditor = editor; useChosenPostage(); }
                 });
             }
             document.getElementById("form-panel").scrollIntoView({ behavior: "smooth" });

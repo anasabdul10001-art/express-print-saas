@@ -79,10 +79,15 @@
                 }
             } catch (e) { if (mine === ticket) say(e.message, true); return; }
             const inEuro = usd => (Math.round(usd / perEuro * 100 + 1e-9) / 100).toFixed(2);
-            document.getElementById(options.price).value = inEuro(price);
+            // Filled like typed, so the page can react (the profit calculator does).
+            const fill = (id, value) => {
+                document.getElementById(id).value = value;
+                document.getElementById(id).dispatchEvent(new Event("input", { bubbles: true }));
+            };
+            fill(options.price, inEuro(price));
             let text = `${money(price)} $ = ${money(inEuro(price))} €`;
             if (shipping !== null) {
-                document.getElementById(options.shipping).value = inEuro(shipping);
+                fill(options.shipping, inEuro(shipping));
                 text += ` · Versand ${money(shipping)} $ = ${money(inEuro(shipping))} €`;
             }
             say(`${text} (1 € = ${rate(perEuro)} $, ${source}). Zum Speichern noch „Speichern“ drücken.`);
