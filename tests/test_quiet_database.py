@@ -1,6 +1,9 @@
 """The print agent's idle polling must not keep the database busy."""
+import time
+import uuid
+
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, text
 
 from app.database import SessionLocal, engine
 from app.models.print_agent import PrintAgent
@@ -9,8 +12,9 @@ from app.services import agent_idle_cache
 
 
 @pytest.fixture(autouse=True)
-def _fresh_cache():
+def _fresh_cache(monkeypatch):
     agent_idle_cache.forget()
+    monkeypatch.setattr(agent_idle_cache, "OVERLAP_SECONDS", 0)  # the server has been running for long
 
 
 @pytest.fixture
@@ -87,3 +91,35 @@ def test_a_change_during_the_lookup_is_not_cached_over():
     agent_idle_cache.forget()
     agent_idle_cache.remember("a", "k", before)
     assert not agent_idle_cache.is_idle("a", "k")
+
+
+def _job_from_another_process(agent_id) -> str:
+    """Written past the ORM events, so this process does not notice - like the old server during a deploy."""
+    job_id = str(uuid.uuid4())
+    with engine.begin() as conn:
+        conn.execute(text(
+            "INSERT INTO print_jobs (id, tenant_id, print_agent_id, label_pdf_url, rotation_degrees, label_format, status) "
+            "SELECT :job, tenant_id, id, 'https://example.com/l.pdf', 0, '4x6', 'pending' FROM print_agents WHERE id = :agent"),
+            {"job": job_id, "agent": agent_id})
+    return job_id
+
+
+def test_a_job_the_old_process_creates_during_a_deploy_is_printed(client, register, monkeypatch):
+    monkeypatch.setattr(agent_idle_cache, "OVERLAP_SECONDS", 15 * 60)
+    monkeypatch.setattr(agent_idle_cache, "_started", time.monotonic())  # this process has just started
+    _, agent_id, auth = _agent(client, register)
+    assert _poll(client, agent_id, auth).status_code == 204
+    job_id = _job_from_another_process(agent_id)
+    response = _poll(client, agent_id, auth)
+    assert response.status_code == 200 and response.json()["id"] == job_id
+
+
+def test_after_the_overlap_the_database_is_left_alone_again(client, register, statements, monkeypatch):
+    monkeypatch.setattr(agent_idle_cache, "OVERLAP_SECONDS", 15 * 60)
+    monkeypatch.setattr(agent_idle_cache, "_started", time.monotonic() - 15 * 60 - 1)
+    _, agent_id, auth = _agent(client, register)
+    assert _poll(client, agent_id, auth).status_code == 204
+    assert _poll(client, agent_id, auth).status_code == 204
+    statements.clear()
+    assert _poll(client, agent_id, auth).status_code == 204
+    assert statements == []
