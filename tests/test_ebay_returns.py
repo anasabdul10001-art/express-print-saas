@@ -155,7 +155,7 @@ def test_refund_pays_exactly_what_ebay_calculated_and_only_once(client, shop, mo
     ebay = FakeEbay(monkeypatch, _member())
     client.get("/ebay/returns", headers=shop[0])
     preview = client.get(f"/ebay/returns/{shop[2]}/{RETURN_ID}/refund-preview", headers=shop[0]).json()
-    assert preview == {"total": "7.44", "currency": "EUR", "items": [
+    assert preview == {"total": "7.44", "min": "7.44", "currency": "EUR", "items": [
         {"label": "Kaufpreis", "amount": "5.44"}, {"label": "Versandkosten", "amount": "2.00"}]}
     assert ebay.posts == []
     assert _post(client, shop, action="refund").status_code == 409           # nothing confirmed

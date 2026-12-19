@@ -8,7 +8,9 @@ Two ways, chosen by what eBay allows for the order:
   at once), so eBay refuses a cancellation (failure reason SHIPPED_ORDER). The buyer then gets the
   whole amount back instead (Fulfillment API issueRefund).
 
-Both calls move money, so eBay wants a digital signature for EU/UK sellers. eBay's own check
+A shipped order can also get a part of the money back without a return (refund_state, pay_back).
+
+All these calls move money, so eBay wants a digital signature for EU/UK sellers. eBay's own check
 (check_eligibility) is read-only and comes first: nothing is changed when eBay says no.
 """
 
@@ -171,3 +173,59 @@ def cancel(account: EbayAccount, order: Order, reason: str, db: Session) -> dict
     if resp.status_code != 200 or data.get("refundStatus") == "FAILED" or not data.get("refundId"):
         raise CancelError(f"eBay hat die Erstattung abgelehnt ({resp.status_code}). {_ebay_message(data)}".strip())
     return {"way": "refund", "ebay_id": str(data["refundId"])}
+
+
+def refund_state(account: EbayAccount, order: Order, db: Session) -> dict:
+    """What eBay says about the order's money right now (read-only): {"paid", "refunded", "refunds"}."""
+    token = ebay_oauth_service.get_valid_access_token(account, db)
+    try:
+        resp = httpx.get(f"{API[account.environment]}/sell/fulfillment/v1/order/{order.external_order_ref}",
+                         headers={"Authorization": f"Bearer {token}", "X-EBAY-C-MARKETPLACE-ID": MARKETPLACE}, timeout=20.0)
+    except httpx.HTTPError:
+        raise CancelError("eBay ist gerade nicht erreichbar. Bitte später erneut versuchen.")
+    data = _json(resp)
+    if resp.status_code != 200:
+        raise CancelError(f"eBay zeigt die Bestellung gerade nicht ({resp.status_code}). {_ebay_message(data)}".strip())
+    total = (data.get("pricingSummary") or {}).get("total") or {}
+    if not total.get("value") or total.get("currency", "EUR") != "EUR":
+        raise CancelError("eBay nennt für diese Bestellung keinen Betrag in Euro. Bitte direkt bei eBay erstatten.")
+    paid, refunds = Decimal(str(total["value"])), (data.get("paymentSummary") or {}).get("refunds") or []
+    # eBay's own figure leaves out the fees it gave back, so the larger one counts
+    refunded = max(sum((Decimal(str((r.get("amount") or {}).get("value") or 0)) for r in refunds), Decimal("0")),
+                   Decimal(order.refund_amount or 0))
+    if data.get("orderPaymentStatus") == "FULLY_REFUNDED":
+        refunded = paid
+    return {"paid": paid, "refunded": refunded, "refunds": len(refunds)}
+
+
+def prepare(account: EbayAccount, db: Session) -> None:
+    """Everything that may commit (a renewed token, a new signing key), before the order row is locked."""
+    ebay_oauth_service.get_valid_access_token(account, db)
+    try:
+        ebay_signing_service.ensure_signing_key(account, db)
+    except ebay_signing_service.SigningError as exc:
+        raise CancelError(str(exc))
+
+
+def pay_back(account: EbayAccount, order: Order, amount: Decimal, seen: tuple[Decimal, int], comment: str,
+             db: Session) -> Decimal:
+    """Pays `amount` back to the buyer and returns what they got back in total. `seen`: the money and the number
+    of refunds the seller was shown; another one since then (a second click, a lost answer) stops this one."""
+    state = refund_state(account, order, db)
+    if (state["refunded"], state["refunds"]) != seen:
+        raise CancelError("Inzwischen gibt es bei eBay eine weitere Erstattung. Bitte die Seite neu laden und prüfen.")
+    if amount > state["paid"] - state["refunded"]:
+        raise CancelError("Der Betrag ist höher als das, was der Käufer noch zurückbekommen kann.")
+    token = ebay_oauth_service.get_valid_access_token(account, db)
+    payload = {"reasonForRefund": "OTHER", "orderLevelRefundAmount": {"value": f"{amount:.2f}", "currency": "EUR"}}
+    if comment:
+        payload["comment"] = comment
+    resp = _signed_post(account, db, f"{API[account.environment]}/sell/fulfillment/v1/order/{order.external_order_ref}/issue_refund",
+                        {"Authorization": f"Bearer {token}", "Content-Type": "application/json",
+                         "X-EBAY-C-MARKETPLACE-ID": MARKETPLACE}, payload)
+    data = _json(resp)
+    if resp.status_code >= 500:
+        raise CancelError("eBay hat nicht richtig geantwortet. Bitte in Seller Hub prüfen, ob es geklappt hat.")
+    if resp.status_code != 200 or data.get("refundStatus") == "FAILED" or not data.get("refundId"):
+        raise CancelError(f"eBay hat die Erstattung abgelehnt ({resp.status_code}). {_ebay_message(data)}".strip())
+    return state["refunded"] + amount

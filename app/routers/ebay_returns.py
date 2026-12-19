@@ -45,7 +45,8 @@ def list_returns(current_user: User = Depends(get_current_user), db: Session = D
         item["stage"] = return_message_service.stage(item.pop("status_code"), bool(item["refunded"] or item["refund_sent"]))
     tenant = db.get(Tenant, current_user.tenant_id)
     return {"items": items, "errors": errors, "messages": return_message_service.messages_for(tenant),
-            "stages": return_message_service.STAGES, "ai_configured": ai_reply_service.configured()}
+            "stages": return_message_service.STAGES, "escalate_reasons": ebay_return_service.ESCALATE_REASONS,
+            "ai_configured": ai_reply_service.configured()}
 
 
 class MessageTemplate(BaseModel):
@@ -79,9 +80,12 @@ def refund_preview(account_id: UUID, return_id: str = ReturnId, current_user: Us
 
 
 class ActIn(BaseModel):
-    action: Literal["approve", "received", "refund"]
-    # refund: the amount the seller has confirmed; nothing is paid when eBay's amount differs
+    action: Literal[tuple(ebay_return_service.ACTIONS)]
+    # refund, partial: the amount the seller has confirmed; nothing is paid when eBay's full amount differs
     amount: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
+    total: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)  # eBay's full amount as shown
+    text: Annotated[str, StringConstraints(strip_whitespace=True, max_length=return_message_service.MAX_TEXT)] = ""
+    reason: Literal[tuple(ebay_return_service.ESCALATE_REASONS)] | None = None
 
 
 @router.post("/{account_id}/{return_id}")
@@ -90,7 +94,8 @@ def answer_return(body: ActIn, account_id: UUID, return_id: str = ReturnId,
     """Only called by the buttons, after the seller confirmed."""
     account = _account(db, current_user, account_id)
     try:
-        return {"message": ebay_return_service.act(account, return_id, body.action, body.amount, db)}
+        return {"message": ebay_return_service.act(account, return_id, body.action, body.amount, db,
+                                                   total_seen=body.total, text=body.text, reason=body.reason)}
     except ebay_return_service.AmountChanged as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except (ebay_return_service.ReturnError, ValueError) as exc:

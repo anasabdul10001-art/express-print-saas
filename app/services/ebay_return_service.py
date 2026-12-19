@@ -1,11 +1,13 @@
 """
-eBay returns (Post-Order API v2): what is open, until when the seller has to answer, and the three
-answers NettoDesk can give itself - accept the return, confirm that the goods arrived, pay the money
-back. Anything else (declining, partial refunds, return numbers, labels) opens the return at eBay.
+eBay returns (Post-Order API v2): what is open, until when the seller has to answer, and the answers
+NettoDesk can give itself - accept the return (also with a return number), decline it, offer a part of
+the money, confirm that the goods arrived, pay the money back, ask eBay to step in. Only return labels
+are left to eBay's own page.
 
 Only options that eBay offers for the return right now are shown, and they are read again from eBay
-right before anything is sent. The refund is exactly the amount eBay itself calculated; the seller has
-seen and confirmed it. Accepting and refunding need a digital signature for EU/UK sellers.
+right before anything is sent. A refund starts from the amount eBay itself calculated; the seller has
+seen and confirmed it, and can only pay less where eBay names a lower minimum. Answering the request
+and refunding need a digital signature for EU/UK sellers.
 """
 
 import json
@@ -33,7 +35,16 @@ CHECK_EVERY_SECONDS = 1800  # background check per account, for the bell
 CLOSED = "CLOSED"
 
 # what the seller can do here -> eBay's option that has to be on offer
-ACTIONS = {"approve": "SELLER_APPROVE_REQUEST", "received": "SELLER_MARK_AS_RECEIVED", "refund": "SELLER_ISSUE_REFUND"}
+ACTIONS = {"approve": "SELLER_APPROVE_REQUEST", "rma": "SELLER_PROVIDE_RMA", "received": "SELLER_MARK_AS_RECEIVED",
+           "refund": "SELLER_ISSUE_REFUND", "partial": "SELLER_OFFER_PARTIAL_REFUND",
+           "decline": "SELLER_DECLINE_REQUEST", "escalate": "SELLER_ESCALATE"}
+# why the seller asks eBay to step in (EscalateReasonEnum, the values meant for sellers)
+ESCALATE_REASONS = {
+    "BUYER_RETURNED_WRONG_ITEM": "Falscher Artikel zurückgekommen", "RECEIVED_EMPTY_BOX": "Leeres Paket zurückgekommen",
+    "ITEM_RECEIVED_IN_DIFFERENT_CONDITION": "Artikel in anderem Zustand zurückgekommen",
+    "RECEIVED_DAMAGED_ITEM": "Artikel auf dem Rückweg beschädigt", "ITEM_NOT_RECEIVED": "Rücksendung nicht angekommen",
+    "RESOLVED_WITH_BUYER": "Mit dem Käufer schon geklärt", "OTHER": "Anderer Grund",
+}
 
 REASONS = {
     "ARRIVED_DAMAGED": "Beschädigt angekommen", "ARRIVED_LATE": "Zu spät angekommen", "DEFECTIVE_ITEM": "Defekt",
@@ -60,6 +71,7 @@ DUE = {
     "SELLER_MARK_AS_RECEIVED": "Ankunft bestätigen", "SELLER_PROVIDE_RMA": "Rücksendenummer angeben",
     "SELLER_PROVIDE_LABEL": "Rücksendeetikett schicken", "SELLER_RETRY_REFUND": "Erstattung wiederholen",
 }
+UNSIGNED = ("received", "escalate")  # eBay asks for a digital signature on everything else
 FEES = {"PURCHASE_PRICE": "Kaufpreis", "ORIGINAL_SHIPPING": "Versandkosten", "RETURN_SHIPPING": "Rücksendekosten"}
 
 
@@ -144,9 +156,12 @@ def _needs_rma(member: dict) -> bool:
 def _actions(member: dict) -> list[str]:
     if not _is_open(member):
         return []
-    offered = _options(member)
-    return [name for name, option in ACTIONS.items()
-            if option in offered and not (name == "approve" and _needs_rma(member))]
+    offered, needs_rma = _options(member), _needs_rma(member)
+    found = [name for name, option in ACTIONS.items()
+             if option in offered and not (name == "approve" and needs_rma)]
+    if needs_rma and ACTIONS["approve"] in offered and "rma" not in found:
+        found.insert(0, "rma")  # accepted together with the return number
+    return found
 
 
 def _search(account: EbayAccount, token: str) -> list[dict]:
@@ -228,7 +243,7 @@ def fetch(account: EbayAccount, db: Session) -> list[dict]:
             "respond_by": respond_by.isoformat() if respond_by and waiting else None,
             "estimated": _money(refund.get("estimatedRefundAmount")), "refunded": refunded,
             "refund_sent": return_id in sent, "rma": is_open and _needs_rma(member),
-            "actions": [a for a in _actions(member) if not (a == "refund" and return_id in sent)],
+            "actions": [a for a in _actions(member) if not (a in ("refund", "partial") and return_id in sent)],
             # the whole order may be back: one click puts its pieces on the shelf again
             "restockable": bool((refunded or status == "ITEM_DELIVERED") and order and not order.item_returned_to_stock and order.status != "canceled"
                                 and quantity == sum(i.quantity for i in order.items)),
@@ -241,11 +256,11 @@ def fetch(account: EbayAccount, db: Session) -> list[dict]:
 
 # ---- answering ----
 
-def _refund_detail(account: EbayAccount, token: str, return_id: str) -> tuple[list[dict], Decimal, str]:
-    """eBay's own calculation: (itemized refund, total, currency)."""
+def _refund_detail(account: EbayAccount, token: str, return_id: str) -> tuple[list[dict], Decimal, Decimal, str]:
+    """eBay's own calculation: (itemized refund, total, least possible total, currency)."""
     detail = _get(account, token, return_id, {"fieldgroups": "FULL"}).get("detail") or {}
     estimate = (detail.get("refundInfo") or {}).get("estimatedRefundDetail") or {}
-    items, currencies, total = [], set(), Decimal("0")
+    items, currencies, total, saving = [], set(), Decimal("0"), Decimal("0")
     for part in estimate.get("itemizedRefundDetails") or []:
         found = _amount(part.get("estimatedAmount"))
         if not found or not part.get("refundFeeType"):
@@ -255,15 +270,31 @@ def _refund_detail(account: EbayAccount, token: str, return_id: str) -> tuple[li
         items.append({"refundFeeType": part["refundFeeType"], "refundAmount": {"value": float(found[0]), "currency": found[1]}})
         currencies.add(found[1])
         total += found[0]
+        least = _amount(part.get("minAmount"))
+        if part["refundFeeType"] == "PURCHASE_PRICE" and least and 0 < least[0] < found[0]:
+            saving += found[0] - least[0]  # only the price of the goods can be reduced, never the postage
     if not items or len(currencies) != 1:
         raise ReturnError("eBay nennt für diese Rückgabe keinen Betrag. Bitte direkt bei eBay erstatten.")
-    return items, total, currencies.pop()
+    return items, total, total - saving, currencies.pop()
+
+
+def _reduced(items: list[dict], less: Decimal) -> list[dict]:
+    """The itemized refund with `less` taken off the price of the goods."""
+    out = []
+    for item in items:
+        value = Decimal(str(item["refundAmount"]["value"]))
+        if item["refundFeeType"] == "PURCHASE_PRICE" and less > 0:
+            cut = min(less, value)
+            less, value = less - cut, value - cut
+        if value > 0:
+            out.append({**item, "refundAmount": {**item["refundAmount"], "value": float(value)}})
+    return out
 
 
 def refund_preview(account: EbayAccount, return_id: str, db: Session) -> dict:
     """What "refund" would pay back. Only reads."""
-    items, total, currency = _refund_detail(account, ebay_oauth_service.get_valid_access_token(account, db), return_id)
-    return {"total": str(total), "currency": currency,
+    items, total, least, currency = _refund_detail(account, ebay_oauth_service.get_valid_access_token(account, db), return_id)
+    return {"total": str(total), "min": str(least), "currency": currency,
             "items": [{"label": FEES.get(i["refundFeeType"], i["refundFeeType"]),
                        "amount": f"{Decimal(str(i['refundAmount']['value'])):.2f}"} for i in items]}
 
@@ -291,11 +322,13 @@ def _post(account: EbayAccount, db: Session, token: str, path: str, payload: dic
     return True, data
 
 
-def act(account: EbayAccount, return_id: str, action: str, amount: Decimal | None, db: Session) -> str:
-    """Carries out one of ACTIONS and returns the text for the seller."""
+def act(account: EbayAccount, return_id: str, action: str, amount: Decimal | None, db: Session, *,
+        total_seen: Decimal | None = None, text: str = "", reason: str | None = None) -> str:
+    """Carries out one of ACTIONS and returns the text for the seller. `total_seen`: eBay's full amount
+    as the seller saw it, when `amount` is only a part of it. `text`: the note to the buyer, or the return number."""
     # First what may commit (a renewed token, a new signing key): a commit gives the row lock back.
     token = ebay_oauth_service.get_valid_access_token(account, db)
-    if action != "received":
+    if action not in UNSIGNED:
         try:
             ebay_signing_service.ensure_signing_key(account, db)
         except ebay_signing_service.SigningError as exc:
@@ -305,28 +338,56 @@ def act(account: EbayAccount, return_id: str, action: str, amount: Decimal | Non
            .with_for_update().populate_existing().first())
     if row is None:
         raise ReturnError("Diese Rückgabe ist nicht mehr offen. Bitte die Seite neu laden.")
-    if action == "refund" and row.refund_sent_at is not None:
+    if action in ("refund", "partial") and row.refund_sent_at is not None:
         raise ReturnError("Die Erstattung wurde schon an eBay geschickt. Bitte bei eBay prüfen.")
-    if action not in _actions(_one(account, token, return_id)):
+    member = _one(account, token, return_id)
+    if action not in _actions(member):
         raise ReturnError("eBay bietet das für diese Rückgabe gerade nicht an. Bitte die Seite neu laden.")
 
+    note = {"comments": {"content": text}} if text and action != "rma" else {}
+    if action in ("refund", "partial"):
+        items, total, least, currency = _refund_detail(account, token, return_id)
+        if amount is None or (total_seen or amount) != total:
+            raise AmountChanged(f"eBay nennt jetzt einen anderen Betrag: {_text(total, currency)}. "
+                                "Bitte noch einmal prüfen.")
     if action == "approve":
         certain, _ = _post(account, db, token, f"{return_id}/decide", {"decision": "APPROVE"}, signed=True)
         done = "Rückgabe angenommen. Der Käufer kann die Ware jetzt zurückschicken."
+    elif action == "rma":
+        if not text:
+            raise ReturnError("Bitte die Rücksendenummer eingeben.")
+        asked = ACTIONS["approve"] in _options(member)  # the request itself is still unanswered
+        certain, _ = _post(account, db, token, f"{return_id}/decide",
+                           {"decision": "APPROVE" if asked else "PROVIDE_RMA", "RMANumber": text}, signed=True)
+        done = "Rücksendenummer an eBay geschickt." + (" Die Rückgabe ist angenommen." if asked else "")
+    elif action == "decline":
+        if not text:
+            raise ReturnError("Bitte dem Käufer einen Grund nennen.")
+        certain, _ = _post(account, db, token, f"{return_id}/decide", {"decision": "DECLINE", **note}, signed=True)
+        done = "Rückgabe abgelehnt."
+    elif action == "partial":
+        if amount >= total:
+            raise ReturnError("Eine Teilerstattung muss kleiner sein als der volle Betrag.")
+        certain, _ = _post(account, db, token, f"{return_id}/decide", {
+            "decision": "OFFER_PARTIAL_REFUND", "partialRefundAmount": {"value": float(amount), "currency": currency},
+            **note}, signed=True)
+        done = f"Teilerstattung über {_text(amount, currency)} angeboten. Der Käufer muss noch zustimmen."
+    elif action == "escalate":
+        certain, _ = _post(account, db, token, f"{return_id}/escalate", {"reason": reason or "OTHER", **note}, signed=False)
+        done = "eBay ist eingeschaltet und prüft die Rückgabe."
     elif action == "received":
         certain, _ = _post(account, db, token, f"{return_id}/mark_as_received", {}, signed=False)
         done = "Ankunft bei eBay bestätigt."
     else:
-        items, total, currency = _refund_detail(account, token, return_id)
-        if amount is None or amount != total:
-            raise AmountChanged(f"eBay nennt jetzt einen anderen Betrag: {_text(total, currency)}. "
-                                "Bitte noch einmal prüfen.")
+        if not least <= amount <= total:
+            raise ReturnError(f"eBay erlaubt hier nur einen Betrag von {_text(least, currency)} bis {_text(total, currency)}.")
         certain, data = _post(account, db, token, f"{return_id}/issue_refund", {"refundDetail": {
-            "itemizedRefundDetail": items, "totalAmount": {"value": float(total), "currency": currency}}}, signed=True)
+            "itemizedRefundDetail": _reduced(items, total - amount),
+            "totalAmount": {"value": float(amount), "currency": currency}}, **note}, signed=True)
         if data.get("refundStatus") == "FAILED":
             raise ReturnError("eBay konnte die Erstattung nicht ausführen. Bitte direkt bei eBay prüfen.")
         row.refund_sent_at = datetime.now(timezone.utc)  # also when the answer got lost: rather ask than pay twice
-        done = f"Erstattung über {_text(total, currency)} an eBay geschickt."
+        done = f"Erstattung über {_text(amount, currency)} an eBay geschickt."
     db.commit()
     if not certain:
         raise ReturnError("eBay hat nicht geantwortet. Bitte bei eBay prüfen, ob es geklappt hat.")
