@@ -601,6 +601,54 @@
             }
         }
 
+        // Pays any part of the money back at eBay; the amounts come from eBay each time the box is opened.
+        const payBack = {};
+        const payBackText = v => Number(v).toFixed(2).replace(".", ",");
+        async function loadPayBack(orderId) {
+            const box = document.getElementById("pb-" + orderId);
+            box.textContent = "eBay wird gefragt …";
+            try {
+                const response = await fetch(`${API_URL}/orders/${orderId}/refund-check`, { headers: authHeaders() });
+                if (response.status === 401) { logout(); return; }
+                const info = await response.json().catch(() => ({}));
+                if (!response.ok) { box.textContent = apiError(info, "eBay antwortet gerade nicht."); return; }
+                payBack[orderId] = info;
+                const left = Number(info.left), before = Number(info.refunded) > 0, half = Math.round(info.paid * 50) / 100;
+                if (!(left > 0)) { box.textContent = "Der Käufer hat schon alles zurückbekommen."; return; }
+                const quick = (label, value) => value > 0 ? `<button type="button" onclick="document.getElementById('pa-${orderId}').value = '${payBackText(value)}'" class="px-2 py-1 rounded border border-slate-300 bg-white">${label} (${payBackText(value)})</button>` : "";
+                box.innerHTML = `<div>Bezahlt: ${euro(info.paid)}${before ? ` · schon erstattet: ${euro(info.refunded)}` : ""}</div>
+                    <label class="block">Betrag (€) <input id="pa-${orderId}" inputmode="decimal" class="p-1 rounded border border-slate-300 w-24 text-right"></label>
+                    <div class="flex flex-wrap gap-1">${quick("Hälfte", half < left ? half : 0)}${quick(before ? "Rest" : "Alles", left)}</div>
+                    <label class="block">Nachricht an den Käufer (optional) <input id="pc-${orderId}" maxlength="100" class="p-1 rounded border border-slate-300 w-full"></label>
+                    <button type="button" onclick="sendPayBack('${orderId}', this)" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold py-1 px-3 rounded transition">Bei eBay zurückzahlen</button>
+                    <p id="pn-${orderId}" role="alert" class="text-red-600"></p>`;
+            } catch (err) { box.textContent = "Serverfehler, bitte erneut versuchen."; }
+        }
+        async function sendPayBack(orderId, button) {
+            const info = payBack[orderId], typed = document.getElementById("pa-" + orderId).value.trim();
+            const amount = /^\d{1,6}([.,]\d{1,2})?$/.test(typed) ? Number(typed.replace(",", ".")) : NaN;
+            const note = document.getElementById("pn-" + orderId);
+            if (!(amount > 0) || amount > Number(info.left)) { note.textContent = `Bitte einen Betrag bis ${payBackText(info.left)} eingeben, zum Beispiel 1,25.`; return; }
+            if (!confirm(`${payBackText(amount)} € an den Käufer zurückzahlen?\n\nDie Bestellung bleibt bestehen. Das lässt sich nicht zurücknehmen.`)) return;
+            note.textContent = "";
+            button.disabled = true;
+            try {
+                const response = await fetch(`${API_URL}/orders/${orderId}/pay-back`, {
+                    method: "POST",
+                    headers: { ...authHeaders(), "Content-Type": "application/json" },
+                    body: JSON.stringify({ amount: amount.toFixed(2), refunds_seen: info.refunds, refunded_seen: info.refunded,
+                                           comment: document.getElementById("pc-" + orderId).value }),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { note.textContent = apiError(data, "Zurückzahlen fehlgeschlagen."); return; }
+                showBanner(`${payBackText(amount)} € an den Käufer zurückgezahlt.`, false);
+                loadOrders();
+            } catch (err) {
+                note.textContent = "Keine Antwort. Bitte in Seller Hub prüfen, ob das Geld schon zurückgezahlt wurde.";
+            } finally { button.disabled = false; }
+        }
+
         async function deleteOrder(orderId, button) {
             if (!confirm(t("orders.deleteConfirm"))) return;
             button.disabled = true;
@@ -1151,7 +1199,7 @@ async function markAll() {
                                 ${order.shipping_label_cost ? `<div class="text-xs text-slate-500">Etikett −${euro(order.shipping_label_cost)}</div>` : ""}
                                 ${order.stamp_cost ? `<div class="text-xs text-slate-500">Briefmarke −${euro(order.stamp_cost)}</div>` : ""}
                                 <div class="text-xs ${order.total_profit >= 0 ? "text-emerald-600" : "text-red-600"}">${t("orders.profit")} ${euro(order.total_profit)}</div>
-                                ${order.refund_amount ? `<div class="text-xs font-semibold text-amber-700">Erstattet −${euro(order.refund_amount)}${order.item_returned_to_stock ? " (Ware zurück)" : " (Ware verloren)"}</div>` : ""}
+                                ${order.refund_amount ? `<div class="text-xs font-semibold text-amber-700">Erstattet −${euro(order.refund_amount)}${order.item_returned_to_stock ? " (Ware zurück)" : " (Ware nicht zurück)"}</div>` : ""}
                                 ${order.can_delete ? `<button type="button" onclick='deleteOrder(${JSON.stringify(order.id)}, this)' class="block ml-auto mt-1 text-xs text-red-600 hover:underline">${t("orders.delete")}</button>` : ""}
                                 ${order.source === "ebay" && order.external_order_ref && order.status !== "canceled" && !order.fully_refunded ? `
                                 <details class="text-xs text-slate-500 mt-1">
@@ -1167,9 +1215,13 @@ async function markAll() {
                                         <label class="block"><input id="cb-${order.id}" type="checkbox" checked> Ware zurück ins Lager</label>
                                         <button type="button" onclick='cancelOrder(${JSON.stringify(order.id)}, this)' class="bg-red-700 hover:bg-red-800 text-white text-xs font-semibold py-1 px-3 rounded transition">Bei eBay stornieren</button>
                                     </div>
+                                </details>
+                                <details class="text-xs text-slate-500 mt-1" ontoggle='if (this.open) loadPayBack(${JSON.stringify(order.id)})'>
+                                    <summary class="cursor-pointer hover:text-slate-800">Geld zurückzahlen (ganz oder teilweise)</summary>
+                                    <div id="pb-${order.id}" class="mt-1 space-y-2 text-left max-w-xs ml-auto"></div>
                                 </details>` : ""}
                                 <details class="text-xs text-slate-500 mt-1">
-                                    <summary class="cursor-pointer hover:text-slate-800">Rückgabe / Erstattung</summary>
+                                    <summary class="cursor-pointer hover:text-slate-800">Rückgabe / Erstattung (nur Buchhaltung)</summary>
                                     <div class="mt-1 space-y-1 text-left">
                                         <label class="block">Erstattet (€) <input id="rf-${order.id}" type="number" step="0.01" min="0" value="${order.refund_amount ?? ""}" class="p-1 rounded border border-slate-300 w-24"></label>
                                         <label class="block">Rückversand (€) <input id="rs-${order.id}" type="number" step="0.01" min="0" value="${order.return_shipping_cost ?? ""}" class="p-1 rounded border border-slate-300 w-24"></label>

@@ -4,12 +4,14 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 from app.core.deps import get_current_user, get_db
+from app.models.ebay_inquiry import EbayInquiry
+from app.models.ebay_return import EbayReturn
 from app.models.internetmarke import InternetmarkePurchase
 from app.models.order import Order, OrderItem
 from app.models.sales_invoice import SalesInvoice
@@ -472,3 +474,55 @@ def cancel_order(order_id: uuid.UUID, payload: CancelIn,
     db.commit()
     return {**done, "status": order.status, "stamp": stamp,
             "ebay_quantity_results": ebay_quantity_push.send(db, current_user.tenant_id, stock_changes)}
+
+
+# ---- paying back any part of an eBay order that has no return ----
+
+class PayBackIn(BaseModel):
+    amount: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    # from refund-check: they stop a second payment by mistake
+    refunds_seen: int = Field(ge=0)
+    refunded_seen: Decimal = Field(ge=0)
+    comment: str = Field(default="", max_length=100)
+
+
+def _payable(db: Session, tenant_id, order_id, lock: bool = False) -> tuple[Order, object]:
+    order, account = _cancellable(db, tenant_id, order_id, lock)
+    if db.query(EbayReturn.id).filter(EbayReturn.order_id == order.id).first():
+        raise HTTPException(status_code=409, detail="Zu dieser Bestellung ist eine Rückgabe offen. Bitte dort erstatten: "
+                                                    "eBay-Zentrale, Rückgaben & Streitfälle.")
+    if db.query(EbayInquiry.id).filter(EbayInquiry.order_id == order.id).first():
+        raise HTTPException(status_code=409, detail="Der Käufer hat bei eBay gemeldet, dass nichts angekommen ist. "
+                                                    "Bitte in dieser Anfrage bei eBay erstatten, sonst zahlst du vielleicht doppelt.")
+    return order, account
+
+
+@router.get("/{order_id}/refund-check")
+def refund_check(order_id: uuid.UUID, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What the buyer paid and already got back, from eBay. Only reads."""
+    order, account = _payable(db, current_user.tenant_id, order_id)
+    try:
+        state = ebay_cancel_service.refund_state(account, order, db)
+    except ebay_cancel_service.CancelError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"paid": str(state["paid"]), "refunded": str(state["refunded"]), "refunds": state["refunds"],
+            "left": str(max(state["paid"] - state["refunded"], Decimal("0")))}
+
+
+@router.post("/{order_id}/pay-back")
+def pay_back(order_id: uuid.UUID, payload: PayBackIn,
+             current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Pays a part (or the rest) of the money back at eBay. Only called after the seller confirmed the amount."""
+    tenant_id = current_user.tenant_id
+    _, account = _payable(db, tenant_id, order_id)
+    try:
+        ebay_cancel_service.prepare(account, db)
+        db.expire_all()  # read the order again once the lock is there
+        order, account = _payable(db, tenant_id, order_id, lock=True)
+        order.refund_amount = ebay_cancel_service.pay_back(
+            account, order, payload.amount, (payload.refunded_seen, payload.refunds_seen), payload.comment.strip(), db)
+    except ebay_cancel_service.CancelError as exc:
+        db.rollback()
+        raise HTTPException(status_code=502, detail=str(exc))
+    db.commit()
+    return {"refunded": str(order.refund_amount)}

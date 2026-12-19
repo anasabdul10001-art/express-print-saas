@@ -264,10 +264,16 @@ function returnCard(r, i) {
     const hours = r.respond_by ? (new Date(r.respond_by) - Date.now()) / 3600000 : null;
     const urgent = hours !== null && hours <= 48;
     const button = (action, text, strong) => `<button onclick="answerReturn(${i}, '${action}', this)" class="text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
+    const form = (action, text, strong) => `<button onclick="openForm(${i}, '${action}', this)" class="text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
+    const missing = r.due ? [["refund", "Geld erstatten"], ["partial", "Teilerstattung"], ["decline", "Ablehnen"]].filter(([a]) => !r.actions.includes(a)).map(([, t]) => t) : [];
     const buttons = [
         r.actions.includes("approve") ? button("approve", "Rückgabe annehmen", true) : "",
         r.actions.includes("received") ? button("received", "Ware ist angekommen", true) : "",
-        r.actions.includes("refund") ? button("refund", "Geld erstatten…", !r.actions.includes("approve") && !r.actions.includes("received")) : "",
+        r.actions.includes("rma") ? form("rma", "Rücksendenummer angeben…") : "",
+        r.actions.includes("refund") ? form("refund", "Geld erstatten…", !r.actions.includes("approve") && !r.actions.includes("received")) : "",
+        r.actions.includes("partial") ? form("partial", "Teilerstattung anbieten…") : "",
+        r.actions.includes("decline") ? form("decline", "Ablehnen…") : "",
+        r.actions.includes("escalate") ? form("escalate", "eBay einschalten…") : "",
         r.restockable ? `<button onclick="restock(${i}, this)" class="text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Ware zurück ins Lager</button>` : "",
     ].join("");
     return `<div id="return-${esc(r.id)}" class="bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
@@ -279,9 +285,11 @@ function returnCard(r, i) {
         <div><b>Grund:</b> ${esc(r.reason || "nicht angegeben")}${r.comment ? `<div class="mt-1 p-2 rounded bg-slate-50 text-slate-700 whitespace-pre-wrap">${esc(r.comment)}</div>` : ""}</div>
         ${r.due || r.respond_by ? `<div class="${urgent ? "text-red-700" : "text-slate-700"}"><b>Nächster Schritt:</b> ${esc(r.due || "Antwort nötig")}${r.respond_by ? ` bis ${esc(deDate(r.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}</div>` : ""}
         ${r.refunded ? `<div class="text-slate-600">Erstattet: ${euro(r.refunded)}</div>` : r.refund_sent ? `<div class="text-slate-600">Erstattung an eBay geschickt.</div>` : r.open && r.estimated ? `<div class="text-slate-600">Voraussichtliche Erstattung: ${euro(r.estimated)}</div>` : ""}
-        ${r.rma ? `<div class="text-slate-600">eBay verlangt hier eine Rücksendenummer. Bitte bei eBay annehmen.</div>` : ""}
+        ${r.rma ? `<div class="text-slate-600">eBay verlangt hier eine Rücksendenummer.</div>` : ""}
         ${r.restocked ? `<div class="text-emerald-700">Ware ist wieder im Lager.</div>` : ""}
-        <div class="flex flex-wrap items-center gap-2 pt-1">${buttons}<button id="msg-open-${i}" onclick="toggleMessage(${i})" aria-expanded="false" class="text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button><a class="underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">${r.open ? "Ablehnen, Teilerstattung und mehr bei eBay" : "Bei eBay ansehen"}</a></div>
+        <div class="flex flex-wrap items-center gap-2 pt-1">${buttons}<button id="msg-open-${i}" onclick="toggleMessage(${i})" aria-expanded="false" class="text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button><a class="underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">Bei eBay ansehen</a></div>
+        ${missing.length ? `<div class="text-xs text-slate-500">eBay bietet für diese Rückgabe gerade nicht an: ${missing.join(", ")}.</div>` : ""}
+        <div id="act-box-${i}" class="hidden border-t border-slate-200 pt-3 space-y-2"></div>
         <div id="msg-box-${i}" class="hidden border-t border-slate-200 pt-3 space-y-2"></div>
     </div>`;
 }
@@ -407,28 +415,109 @@ async function saveMessages(button, reset) {
         say("Gespeichert.", false);
     } catch (e) { say(e instanceof TypeError ? "Keine Verbindung. Bitte noch einmal versuchen." : e.message, true); button.disabled = false; }
 }
-async function answerReturn(i, action, button) {
-    const r = RETURNS[i], body = { action };
+// --- answers that need an amount or a text: a small form in the card, then the question ---
+let FORM = {}; // per card: the open form and eBay's amounts for it
+let REASONS = {};
+const num = v => Number(v).toFixed(2).replace(".", ",");
+const parseAmount = v => /^\d{1,6}([.,]\d{1,2})?$/.test(v) ? Number(v.replace(",", ".")) : NaN;
+async function openForm(i, action, button) {
+    const r = RETURNS[i], box = document.getElementById("act-box-" + i);
+    if (FORM[i] && FORM[i].action === action && !box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
+    let p = null;
+    if (action === "refund" || action === "partial") {
+        button.disabled = true;
+        try { p = await api(`/ebay/returns/${r.account_id}/${r.id}/refund-preview`); }
+        catch (e) {
+            banner(e instanceof TypeError ? "Keine Verbindung. Bitte noch einmal versuchen." : e.message, true);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+            return;
+        } finally { button.disabled = false; }
+    }
+    FORM[i] = { action, p };
+    const cur = p && (p.currency === "EUR" ? "€" : esc(p.currency));
+    const area = (label, hint) => `<label class="block">${label}<textarea id="act-text-${i}" maxlength="1000" rows="3" placeholder="${hint}" class="mt-1 w-full border border-slate-300 rounded-lg p-2"></textarea></label>`;
+    const quick = (label, value) => `<button onclick="setAmount(${i}, ${value})" class="px-3 py-2 rounded border border-slate-300 bg-white">${label} (${num(value)})</button>`;
+    const amount = value => `<div class="flex flex-wrap items-center gap-2">
+            <label>Betrag <input id="act-amount-${i}" inputmode="decimal" value="${num(value)}" class="w-24 p-2 border border-slate-300 rounded text-right"> ${cur}</label>
+            ${[25, 50, 75].map(q => [q === 50 ? "Hälfte" : q + " %", Math.round(p.total * q) / 100])
+                .filter(([, v]) => v > 0 && (action === "partial" || v >= Number(p.min))).map(([t, v]) => quick(t, v)).join("")}
+            ${action === "refund" ? quick("Alles", Number(p.total)) : ""}
+        </div>`;
+    const forms = {
+        refund: () => `<b>Geld jetzt zurückzahlen</b>
+            <div class="text-slate-600">${p.items.map(x => `${esc(x.label)}: ${num(x.amount)} ${cur}`).join(" · ")}</div>
+            ${Number(p.min) < Number(p.total) ? `${amount(p.total)}
+                <p class="text-slate-600">eBay erlaubt ${num(p.min)} bis ${num(p.total)} ${cur}. Weniger als der volle Betrag ist nur in Ordnung, wenn die Ware benutzt oder beschädigt zurückkam.</p>
+                ${area("Grund für den Käufer (Pflicht, wenn du weniger zahlst)", "Zum Beispiel: Der Artikel kam beschädigt zurück.")}`
+            : `<input id="act-amount-${i}" type="hidden" value="${num(p.total)}"><p>Voller Betrag: <b>${num(p.total)} ${cur}</b>. Einen kleineren Betrag lässt eBay hier nicht zu.</p>`}`,
+        partial: () => `<b>Teilerstattung anbieten</b>
+            <p class="text-slate-600">Der Käufer behält die Ware und bekommt einen Teil des Geldes, wenn er zustimmt. Voller Betrag: ${num(p.total)} ${cur}.</p>
+            ${amount(Math.round(p.total * 50) / 100)}${area("Nachricht an den Käufer (optional)", "Auf Deutsch")}`,
+        decline: () => `<b>Rückgabe ablehnen</b>
+            <p class="text-amber-800">Achtung: Bei einem Widerruf, innerhalb deiner Rückgabefrist oder bei einem defekten Artikel darfst du normalerweise nicht ablehnen. eBay kann dann für den Käufer entscheiden.</p>
+            ${area("Grund für den Käufer (Pflicht)", "Auf Deutsch")}`,
+        rma: () => `<b>Rücksendenummer angeben</b>
+            <label class="block">Nummer <input id="act-text-${i}" maxlength="50" class="p-2 border border-slate-300 rounded"></label>`,
+        escalate: () => `<b>eBay einschalten</b><p class="text-slate-600">eBay prüft dann den Fall und entscheidet.</p>
+            <label class="block">Grund <select id="act-reason-${i}" class="p-2 border border-slate-300 rounded bg-white max-w-full"><option value="">Bitte wählen</option>${Object.entries(REASONS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
+            ${area("Was ist passiert? (optional)", "Auf Deutsch")}`,
+    };
+    const send = { refund: "Zurückzahlen", partial: "Angebot senden", decline: "Rückgabe ablehnen", rma: "Nummer senden", escalate: "eBay einschalten" };
+    box.innerHTML = `${forms[action]()}
+        <div class="flex flex-wrap gap-2"><button onclick="sendForm(${i}, this)" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">${send[action]}</button>
+        <button onclick="document.getElementById('act-box-${i}').classList.add('hidden')" class="px-3 py-2 underline text-slate-600">Abbrechen</button></div>
+        <p id="act-note-${i}" role="alert" class="text-red-600"></p>`;
+    box.classList.remove("hidden");
+}
+function setAmount(i, value) { document.getElementById("act-amount-" + i).value = num(value); }
+async function sendForm(i, button) {
+    const r = RETURNS[i], { action, p } = FORM[i], body = { action };
+    const say = text => { document.getElementById("act-note-" + i).innerText = text; };
+    const value = name => { const f = document.getElementById(`act-${name}-${i}`); return f ? f.value.trim() : ""; };
+    let question;
+    body.text = value("text");
+    if (p) {
+        const amount = parseAmount(value("amount")), full = Number(p.total), cur = p.currency === "EUR" ? "€" : p.currency;
+        if (!(amount > 0)) { say("Bitte einen Betrag wie 1,25 eingeben."); return; }
+        if (action === "partial" && amount >= full) { say(`Der Betrag muss kleiner sein als ${num(full)}.`); return; }
+        if (action === "refund" && (amount > full || amount < Number(p.min))) { say(`eBay erlaubt hier ${num(p.min)} bis ${num(full)}.`); return; }
+        if (action === "refund" && amount < full && !body.text) { say("Bitte dem Käufer sagen, warum er weniger bekommt."); return; }
+        body.amount = amount.toFixed(2);
+        body.total = p.total;
+        const early = r.actions.includes("approve") || r.actions.includes("received") ? "\n\nAchtung: Die Ware ist noch nicht als angekommen bestätigt. Wenn du jetzt erstattest, bekommst du sie vielleicht nicht zurück." : "";
+        question = action === "partial" ? `${r.buyer} eine Teilerstattung über ${num(amount)} ${cur} anbieten?\n\nDer Käufer behält die Ware. Wenn er zustimmt, bekommt er das Geld.`
+            : `${num(amount)} ${cur} ${amount < full ? `(von ${num(full)} ${cur}) ` : ""}an ${r.buyer} zurückzahlen?${early}\n\nDas lässt sich nicht zurücknehmen.`;
+    } else if (action === "decline") {
+        if (!body.text) { say("Bitte einen Grund eingeben."); return; }
+        question = `Rückgabe von ${r.buyer} ablehnen?\n\nDas lässt sich nicht zurücknehmen.`;
+    } else if (action === "rma") {
+        if (!body.text) { say("Bitte die Nummer eingeben."); return; }
+        question = `Rücksendenummer ${body.text} an ${r.buyer} senden? Eine noch offene Anfrage gilt damit als angenommen.`;
+    } else {
+        body.reason = value("reason");
+        if (!body.reason) { say("Bitte einen Grund wählen."); return; }
+        question = "eBay einschalten? Danach entscheidet eBay über den Fall. Das lässt sich nicht zurücknehmen.";
+    }
+    if (!confirm(question)) return;
+    say("");
+    await postAnswer(r, body, button);
+}
+async function postAnswer(r, body, button) {
     button.disabled = true;
     try {
-        if (action === "approve") {
-            if (!confirm(`Rückgabe von ${r.buyer} annehmen? Der Käufer darf die Ware dann zurückschicken. Das lässt sich nicht zurücknehmen.`)) return;
-        } else if (action === "received") {
-            if (!confirm("Ist die Ware bei dir angekommen? eBay erwartet danach die Erstattung.")) return;
-        } else {
-            const p = await api(`/ebay/returns/${r.account_id}/${r.id}/refund-preview`);
-            const money = v => Number(v).toFixed(2).replace(".", ",") + " " + (p.currency === "EUR" ? "€" : p.currency);
-            const early = r.actions.includes("approve") || r.actions.includes("received") ? "\n\nAchtung: Die Ware ist noch nicht als angekommen bestätigt. Wenn du jetzt erstattest, bekommst du sie vielleicht nicht zurück." : "";
-            if (!confirm(`${money(p.total)} an ${r.buyer} zurückzahlen?\n\n${p.items.map(x => `${x.label}: ${money(x.amount)}`).join("\n")}${early}\n\nDas lässt sich nicht zurücknehmen.`)) return;
-            body.amount = p.total;
-        }
         const done = await api(`/ebay/returns/${r.account_id}/${r.id}`, { method: "POST", body: JSON.stringify(body) });
         await open("cases");
         banner(done.message, false);
     } catch (e) {
         banner(e instanceof TypeError ? "Keine Verbindung. Bitte bei eBay prüfen, ob es geklappt hat." : e.message, true);
-        window.scrollTo({ top: 0, behavior: "smooth" });
     } finally { button.disabled = false; }
+    window.scrollTo({ top: 0, behavior: "smooth" });
+}
+async function answerReturn(i, action, button) {
+    const r = RETURNS[i];
+    if (!confirm(action === "approve" ? `Rückgabe von ${r.buyer} annehmen? Der Käufer darf die Ware dann zurückschicken. Das lässt sich nicht zurücknehmen.`
+        : "Ist die Ware bei dir angekommen? eBay erwartet danach die Erstattung.")) return;
+    await postAnswer(r, { action }, button);
 }
 async function restock(i, button) {
     const r = RETURNS[i];
@@ -457,7 +546,7 @@ function inquiryCard(q) {
 }
 async function showCases() {
     const [back, d] = await Promise.all([api("/ebay/returns"), api("/ebay/cases").catch(e => ({ items: [], errors: [e.message] }))]);
-    RETURNS = back.items; MESSAGES = back.messages; STAGES = back.stages; AI = back.ai_configured;
+    RETURNS = back.items; MESSAGES = back.messages; STAGES = back.stages; AI = back.ai_configured; REASONS = back.escalate_reasons; FORM = {};
     const label = { cancellation: "Stornierung", dispute: "Zahlungsstreit" };
     const inquiries = open => d.items.filter(c => c.type === "inquiry" && c.open === open);
     const others = d.items.filter(c => c.type !== "inquiry");
