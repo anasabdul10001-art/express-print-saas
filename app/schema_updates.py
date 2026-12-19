@@ -151,6 +151,7 @@ COLUMNS = {
         "auto_ack_text VARCHAR(1000)",
         "auto_ack_since TIMESTAMPTZ",
         "ai_chat_enabled BOOLEAN NOT NULL DEFAULT false",
+        "return_messages JSONB",
         "alert_email_enabled BOOLEAN NOT NULL DEFAULT true",
         "alert_email_sent_on DATE",
         "stock_sync_enabled BOOLEAN NOT NULL DEFAULT false",

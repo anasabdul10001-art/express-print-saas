@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy import Boolean, Column, Date, String, DateTime, DECIMAL, Integer, CheckConstraint, ForeignKey
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -92,6 +92,8 @@ class Tenant(Base):
     auto_ack_since = Column(DateTime(timezone=True), nullable=True)
     # eBay messages: translate an opened conversation and draft the answer without a click (ai_reply_service.assist).
     ai_chat_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    # The seller's own fixed messages about returns (return_message_service.py); null = the default texts.
+    return_messages = Column(JSONB(none_as_null=True), nullable=True)
     # The morning e-mail with the open alerts (alert_email_service.py); sent_on = the last day it went out.
     alert_email_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     alert_email_sent_on = Column(Date, nullable=True)
