@@ -1,18 +1,19 @@
 """eBay returns: the list, and the answers the seller can give from NettoDesk (ebay_return_service.py)."""
 
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Path
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
 from app.models.ebay_account import EbayAccount
+from app.models.tenant import Tenant
 from app.models.user import User
-from app.services import ebay_return_service
+from app.services import ai_reply_service, ebay_return_service, return_message_service
 
 router = APIRouter(prefix="/ebay/returns", tags=["ebay"])
 
@@ -40,7 +41,31 @@ def list_returns(current_user: User = Depends(get_current_user), db: Session = D
             items += [dict(r, account=name) for r in ebay_return_service.fetch(account, db)]
         except (ebay_return_service.ReturnError, ValueError, httpx.HTTPError) as exc:
             errors.append(f"{name}: {exc}")
-    return {"items": items, "errors": errors}
+    for item in items:
+        item["stage"] = return_message_service.stage(item.pop("status_code"), bool(item["refunded"] or item["refund_sent"]))
+    tenant = db.get(Tenant, current_user.tenant_id)
+    return {"items": items, "errors": errors, "messages": return_message_service.messages_for(tenant),
+            "stages": return_message_service.STAGES, "ai_configured": ai_reply_service.configured()}
+
+
+class MessageTemplate(BaseModel):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    stage: Literal[tuple(return_message_service.STAGES)]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=return_message_service.MAX_TEXT)]
+
+
+class MessageTemplatesIn(BaseModel):
+    messages: list[MessageTemplate] | None = Field(max_length=return_message_service.MAX_MESSAGES)  # null: the defaults again
+
+
+@router.put("/messages")
+def save_messages(body: MessageTemplatesIn, current_user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """The seller's fixed messages. Sends nothing."""
+    tenant = db.get(Tenant, current_user.tenant_id)
+    tenant.return_messages = None if body.messages is None else [m.model_dump() for m in body.messages]
+    db.commit()
+    return {"messages": return_message_service.messages_for(tenant)}
 
 
 @router.get("/{account_id}/{return_id}/refund-preview")
@@ -70,3 +95,19 @@ def answer_return(body: ActIn, account_id: UUID, return_id: str = ReturnId,
         raise HTTPException(status_code=409, detail=str(exc))
     except (ebay_return_service.ReturnError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
+
+
+class MessageIn(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=return_message_service.MAX_TEXT)]
+
+
+@router.post("/{account_id}/{return_id}/message")
+def send_message(body: MessageIn, account_id: UUID, return_id: str = ReturnId,
+                 current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Only called by the send button, after the seller confirmed."""
+    account = _account(db, current_user, account_id)
+    try:
+        return_message_service.send(account, return_id, body.text, db)
+    except (ebay_return_service.ReturnError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"sent": True}

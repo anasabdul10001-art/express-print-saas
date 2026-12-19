@@ -281,8 +281,131 @@ function returnCard(r, i) {
         ${r.refunded ? `<div class="text-slate-600">Erstattet: ${euro(r.refunded)}</div>` : r.refund_sent ? `<div class="text-slate-600">Erstattung an eBay geschickt.</div>` : r.open && r.estimated ? `<div class="text-slate-600">Voraussichtliche Erstattung: ${euro(r.estimated)}</div>` : ""}
         ${r.rma ? `<div class="text-slate-600">eBay verlangt hier eine Rücksendenummer. Bitte bei eBay annehmen.</div>` : ""}
         ${r.restocked ? `<div class="text-emerald-700">Ware ist wieder im Lager.</div>` : ""}
-        <div class="flex flex-wrap items-center gap-2 pt-1">${buttons}<a class="underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">${r.open ? "Ablehnen, Teilerstattung und mehr bei eBay" : "Bei eBay ansehen"}</a></div>
+        <div class="flex flex-wrap items-center gap-2 pt-1">${buttons}<button id="msg-open-${i}" onclick="toggleMessage(${i})" aria-expanded="false" class="text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button><a class="underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">${r.open ? "Ablehnen, Teilerstattung und mehr bei eBay" : "Bei eBay ansehen"}</a></div>
+        <div id="msg-box-${i}" class="hidden border-t border-slate-200 pt-3 space-y-2"></div>
     </div>`;
+}
+// --- fixed messages about a return: the fitting ones first, nothing is sent without a click and a question ---
+let MESSAGES = [], STAGES = {};
+const field = (name, i) => document.getElementById(`msg-${name}-${i}`);
+function toggleMessage(i) {
+    const box = field("box", i), show = box.classList.contains("hidden");
+    if (show && !box.innerHTML) box.innerHTML = messageBox(i);
+    box.classList.toggle("hidden", !show);
+    field("open", i).setAttribute("aria-expanded", show);
+}
+function messageBox(i) {
+    const stage = RETURNS[i].stage;
+    const choice = fits => MESSAGES.map((m, n) => (m.stage === stage) !== fits ? "" :
+        `<button onclick="pickMessage(${i}, ${n})" class="text-left px-3 py-2 rounded-lg border ${fits ? "border-orange-300 bg-orange-50 font-semibold" : "border-slate-300 bg-white"}">${esc(m.label)}</button>`).join("");
+    const fitting = choice(true), others = choice(false);
+    return `
+        ${fitting ? `<div class="font-semibold">Passend zum Status „${esc(STAGES[stage])}“</div><div class="flex flex-wrap gap-2">${fitting}</div>` : ""}
+        ${others ? `<details ${fitting ? "" : "open"}><summary class="cursor-pointer text-slate-600 py-1">${fitting ? "Andere Nachrichten" : "Nachricht auswählen"}</summary><div class="flex flex-wrap gap-2 pt-1">${others}</div></details>` : ""}
+        <textarea id="msg-text-${i}" aria-label="Nachricht an den Käufer" maxlength="1000" rows="7" oninput="messageChanged(${i})" placeholder="Oben eine Nachricht auswählen oder selbst schreiben" class="w-full border border-slate-300 rounded-lg p-2"></textarea>
+        <div id="msg-tr-${i}"></div>
+        <div class="flex flex-wrap items-center gap-2">
+            <button id="msg-send-${i}" onclick="sendMessage(${i})" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">An ${esc(RETURNS[i].buyer)} senden</button>
+            <button id="msg-translate-${i}" onclick="translateMessage(${i})" class="hidden border border-sky-300 text-sky-800 bg-white font-semibold px-3 py-2 rounded">Übersetzen (${esc(LANGS[LANG])})</button>
+            <a href="#return-messages" onclick="document.getElementById('return-messages').open = true" class="underline text-slate-600 py-2">Nachrichten bearbeiten</a>
+        </div>
+        <p id="msg-note-${i}" role="status" class="text-sm"></p>`;
+}
+function messageNote(i, text, isError) {
+    field("note", i).className = "text-sm " + (isError ? "text-red-600" : "text-emerald-700");
+    field("note", i).innerText = text;
+}
+function showMeaning(i, text) {
+    field("tr", i).innerHTML = text ? `<div class="p-2 rounded bg-sky-50 border border-sky-200"><div class="text-xs text-sky-700">Bedeutung – nur zum Verstehen, wird nicht gesendet</div>${translated(text, false)}</div>` : "";
+    field("translate", i).classList.toggle("hidden", !!text || !AI || !field("text", i).value.trim());
+}
+function pickMessage(i, n) {
+    const box = field("text", i), typed = box.value.trim();
+    if (typed && !MESSAGES.some(m => m.text === typed) && !confirm("Deinen geänderten Text ersetzen?")) return;
+    box.value = MESSAGES[n].text;
+    messageChanged(i);
+}
+function messageChanged(i) {
+    const text = field("text", i).value.trim(), known = MESSAGES.find(m => m.text === text);
+    messageNote(i, "", false);
+    showMeaning(i, LANG === "ar" && known ? known.ar : null);
+}
+async function translateMessage(i) {
+    const text = field("text", i).value.trim(), button = field("translate", i);
+    button.disabled = true;
+    try {
+        const d = await api("/ebay/translate", { method: "POST", body: JSON.stringify({ text, target: LANG, buyer_name: RETURNS[i].buyer }) });
+        if (field("text", i).value.trim() === text) showMeaning(i, d.translation);
+    } catch (e) { messageNote(i, "Die Übersetzung hat gerade nicht geklappt. Bitte noch einmal versuchen.", true); }
+    button.disabled = false;
+}
+async function sendMessage(i) {
+    const r = RETURNS[i], text = field("text", i).value.trim(), button = field("send", i);
+    if (!text) { messageNote(i, "Bitte zuerst eine Nachricht auswählen oder schreiben.", true); return; }
+    if (!confirm(`Diese Nachricht an ${r.buyer} senden?\n\n${text}`)) return;
+    button.disabled = true;
+    messageNote(i, "Wird gesendet …", false);
+    try {
+        await api(`/ebay/returns/${r.account_id}/${r.id}/message`, { method: "POST", body: JSON.stringify({ text }) });
+        field("text", i).value = "";
+        showMeaning(i, null);
+        messageNote(i, `Gesendet um ${new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.`, false);
+    } catch (e) {
+        messageNote(i, e instanceof TypeError ? "Keine Verbindung. Bitte bei eBay prüfen, ob die Nachricht angekommen ist." : e.message, true);
+    }
+    button.disabled = false;
+}
+const messageRow = m => `<div class="message-row bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+        <div class="flex flex-wrap gap-2">
+            <input data-f="label" aria-label="Name der Nachricht" maxlength="60" placeholder="Name der Nachricht" value="${esc(m.label)}" class="flex-1 min-w-[12rem] p-2 border border-slate-300 rounded">
+            <select data-f="stage" aria-label="Passt zum Status" class="p-2 border border-slate-300 rounded bg-white max-w-full">${Object.entries(STAGES).map(([k, v]) => `<option value="${k}" ${k === m.stage ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+            <button onclick="this.closest('.message-row').remove()" class="px-3 py-2 text-red-700 underline">Löschen</button>
+        </div>
+        <textarea data-f="text" aria-label="Text der Nachricht" maxlength="1000" rows="6" placeholder="Text auf Deutsch" class="w-full border border-slate-300 rounded-lg p-2">${esc(m.text)}</textarea>
+    </div>`;
+const messageEditor = () => `<details id="return-messages" class="text-sm">
+        <summary class="cursor-pointer text-slate-600 py-2">Feste Nachrichten für Rückgaben bearbeiten (${MESSAGES.length})</summary>
+        <div class="space-y-3 mt-2">
+            <p class="text-slate-600">Der Status entscheidet, bei welchen Rückgaben eine Nachricht zuerst vorgeschlagen wird. Gesendet wird nur, wenn du selbst auf Senden klickst.</p>
+            <div id="message-rows" class="space-y-3">${MESSAGES.map(messageRow).join("")}</div>
+            <div class="flex flex-wrap gap-2">
+                <button onclick="addMessage()" class="px-3 py-2 rounded bg-white border border-slate-300 font-semibold">+ Neue Nachricht</button>
+                <button onclick="saveMessages(this)" class="px-4 py-2 rounded bg-slate-900 text-white font-semibold">Speichern</button>
+                <button onclick="saveMessages(this, true)" class="px-3 py-2 underline text-slate-600">Standardtexte wiederherstellen</button>
+            </div>
+            <p id="message-note" role="status"></p>
+        </div>
+    </details>`;
+function addMessage() {
+    document.getElementById("message-rows").insertAdjacentHTML("beforeend", messageRow({ label: "", stage: "requested", text: "" }));
+    document.querySelector("#message-rows .message-row:last-child input").focus();
+}
+async function saveMessages(button, reset) {
+    const say = (text, isError) => {
+        const p = document.getElementById("message-note");
+        p.className = isError ? "text-red-600" : "text-emerald-700";
+        p.innerText = text;
+    };
+    const rows = [...document.querySelectorAll("#message-rows .message-row")].map(row =>
+        Object.fromEntries([...row.querySelectorAll("[data-f]")].map(f => [f.dataset.f, f.value.trim()])));
+    if (reset && !confirm("Alle eigenen Nachrichten löschen und die Standardtexte wiederherstellen?")) return;
+    if (!reset && rows.some(m => !m.label || !m.text)) { say("Jede Nachricht braucht einen Namen und einen Text.", true); return; }
+    if (!reset && rows.length > 30) { say("Es sind höchstens 30 Nachrichten möglich.", true); return; }
+    button.disabled = true;
+    try {
+        MESSAGES = (await api("/ebay/returns/messages", { method: "PUT", body: JSON.stringify({ messages: reset ? null : rows }) })).messages;
+        document.getElementById("return-messages").outerHTML = messageEditor();
+        document.getElementById("return-messages").open = true;
+        RETURNS.forEach((r, i) => { // the choices above; a text that is being written stays
+            const box = field("box", i);
+            if (!box.innerHTML) return;
+            const typed = field("text", i).value;
+            box.innerHTML = messageBox(i);
+            field("text", i).value = typed;
+            messageChanged(i);
+        });
+        say("Gespeichert.", false);
+    } catch (e) { say(e instanceof TypeError ? "Keine Verbindung. Bitte noch einmal versuchen." : e.message, true); button.disabled = false; }
 }
 async function answerReturn(i, action, button) {
     const r = RETURNS[i], body = { action };
@@ -334,7 +457,7 @@ function inquiryCard(q) {
 }
 async function showCases() {
     const [back, d] = await Promise.all([api("/ebay/returns"), api("/ebay/cases").catch(e => ({ items: [], errors: [e.message] }))]);
-    RETURNS = back.items;
+    RETURNS = back.items; MESSAGES = back.messages; STAGES = back.stages; AI = back.ai_configured;
     const label = { cancellation: "Stornierung", dispute: "Zahlungsstreit" };
     const inquiries = open => d.items.filter(c => c.type === "inquiry" && c.open === open);
     const others = d.items.filter(c => c.type !== "inquiry");
@@ -344,6 +467,7 @@ async function showCases() {
         <h2 class="text-lg font-bold">Offene Rückgaben</h2>
         ${cards(true) ? numbered(cards(true)) : back.errors.length ? "" : "<p class='text-slate-600'>Keine offenen Rückgaben.</p>"}
         ${closed ? `<details id="closed-returns"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Rückgaben der letzten 90 Tage (${closed})</summary><div class="mt-2">${numbered(cards(false))}</div></details>` : ""}
+        ${messageEditor()}
         <h2 class="text-lg font-bold pt-4">Artikel nicht erhalten</h2>
         ${inquiries(true).length ? numbered(inquiries(true).map(inquiryCard).join("")) : d.errors.length ? "" : "<p class='text-slate-600'>Keine offenen Anfragen.</p>"}
         ${inquiries(false).length ? `<details id="closed-inquiries"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Anfragen der letzten 90 Tage (${inquiries(false).length})</summary><div class="mt-2">${numbered(inquiries(false).map(inquiryCard).join(""))}</div></details>` : ""}

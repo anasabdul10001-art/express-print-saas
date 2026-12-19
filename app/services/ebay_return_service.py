@@ -218,7 +218,7 @@ def fetch(account: EbayAccount, db: Session) -> list[dict]:
         refunded = _money(refund.get("actualRefundAmount"))
         out.append({
             "id": return_id, "account_id": str(account.id), "open": is_open,
-            "status": STATUSES.get(status, status), "buyer": member.get("buyerLoginName"),
+            "status": STATUSES.get(status, status), "status_code": status, "buyer": member.get("buyerLoginName"),
             "reason": REASONS.get(created.get("reason"), created.get("reason")),
             "comment": (created.get("comments") or {}).get("content"),
             "date": filed.isoformat() if filed else None, "item_id": item.get("itemId"), "quantity": quantity,
