@@ -5,7 +5,9 @@ AddMemberMessageRTQ - only when the seller presses send. Notices from eBay itsel
 separately: they carry no question.
 """
 
+import logging
 import re
+import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from xml.sax.saxutils import escape
 
@@ -14,7 +16,9 @@ from sqlalchemy.orm import Session
 
 from app.models.auto_ack import EbayAutoAck
 from app.models.ebay_account import EbayAccount
-from app.services import auto_ack_service, ebay_extras_service, ebay_oauth_service
+from app.services import auto_ack_service, ebay_extras_service, ebay_markets, ebay_oauth_service
+
+log = logging.getLogger(__name__)
 
 NS = ebay_extras_service.NS
 _t = ebay_extras_service._t
@@ -145,6 +149,29 @@ def inbox(account: EbayAccount, db: Session, ack_text: str, now: datetime | None
     return {"chats": ebay_extras_service.newest_first(chats), "errors": errors,
             "notices": [{"subject": n["subject"], "date": n["date"], "account": account.ebay_user_id or "eBay"}
                         for n in notices]}
+
+
+HOME_LANGUAGE = "de"
+_SITE_LANGUAGES = {m["site"]: m["language"] for m in ebay_markets.MARKETS.values()}
+_item_language: dict[str, str] = {}  # item number -> language; a listing never moves to another site
+
+
+def site_language(account: EbayAccount, db: Session, item_id: str | None) -> str:
+    """The language of the eBay site the item is listed on, so the answer is written in it. German when
+    the conversation has no item or eBay does not say."""
+    if not item_id:
+        return HOME_LANGUAGE
+    if item_id not in _item_language:
+        try:
+            token = ebay_oauth_service.get_valid_access_token(account, db)
+            root = ebay_extras_service._trading(account, token, "GetItem", f"<ItemID>{escape(item_id)}</ItemID>")
+        except (ValueError, httpx.HTTPError, ET.ParseError) as exc:
+            log.info("chat: site of item %s unknown: %s", item_id, exc)
+            return HOME_LANGUAGE
+        if len(_item_language) >= 5000:
+            _item_language.clear()
+        _item_language[item_id] = _SITE_LANGUAGES.get(_t(root, "e:Item/e:Site"), HOME_LANGUAGE)
+    return _item_language[item_id]
 
 
 def reply(account: EbayAccount, db: Session, message_id: str, text: str) -> None:

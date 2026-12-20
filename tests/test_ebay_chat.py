@@ -11,7 +11,7 @@ import httpx
 from app.database import SessionLocal
 from app.models.auto_ack import EbayAutoAck
 from app.models.ebay_account import EbayAccount
-from app.services import ai_reply_service, auto_ack_service, ebay_extras_service
+from app.services import ai_reply_service, auto_ack_service, buyer_chat_service, ebay_extras_service
 
 XMLNS = 'xmlns="urn:ebay:apis:eBLBaseComponents"'
 
@@ -155,7 +155,7 @@ class _Resp:
 def test_assist_translates_every_message_and_drafts_the_answer(register, client, monkeypatch):
     headers, _ = register()
     body = {"messages": [{"mine": False, "text": "Ich bin Anna, max@x.de"}, {"mine": True, "text": "Hallo"},
-                         {"mine": False, "text": "Wo ist mein Paket?"}], "partner": "Anna"}
+                         {"mine": False, "text": "Wo ist mein Paket?"}], "partner": "Anna", "target": "ar"}
     assert client.post("/ebay/chats/assist", headers=headers, json=body).status_code == 503  # not switched on
     for name, value in (("groq_api_key", "g"), ("openrouter_api_key", "o"), ("ai_reply_enabled", True)):
         monkeypatch.setattr(ai_reply_service.settings, name, value)
@@ -184,3 +184,59 @@ def test_assist_translates_every_message_and_drafts_the_answer(register, client,
     assert only["reply"] is None and '"antwort"' not in seen[-1][1]["messages"][0]["content"]
     assert "Verkäufer" in seen[-1][1]["messages"][1]["content"]
     assert client.post("/ebay/chats/assist", headers=headers, json=dict(body, messages=body["messages"] * 3)).status_code == 422
+
+
+def _ai(monkeypatch, answer):
+    """The AI service answers with this; returns the instructions it was given."""
+    for name, value in (("groq_api_key", "g"), ("openrouter_api_key", ""), ("ai_reply_enabled", True)):
+        monkeypatch.setattr(ai_reply_service.settings, name, value)
+    seen = []
+
+    def fake_post(url, **k):
+        seen.append(k["json"]["messages"][0]["content"])
+        return _Resp(json.dumps(answer))
+
+    monkeypatch.setattr(ai_reply_service.httpx, "post", fake_post)
+    return seen
+
+
+def test_nothing_is_translated_unless_a_language_is_chosen(register, client, monkeypatch):
+    headers, _ = register()
+    seen = _ai(monkeypatch, {"antwort": "Guten Tag, gern."})
+    body = {"messages": [{"mine": False, "text": "Wo ist mein Paket?"}]}
+    out = client.post("/ebay/chats/assist", headers=headers, json=body).json()
+    assert out["reply"] == "Guten Tag, gern." and out["translations"] == [] and out["reply_translation"] is None
+    assert out["reply_language"] == "de" and "Deutsch" in seen[0]
+    assert "uebersetz" not in seen[0] and "{" not in seen[0] and "None" not in seen[0]
+    # neither a language nor a draft: there is nothing to send to the AI service
+    assert client.post("/ebay/chats/assist", headers=headers, json=dict(body, draft=False)).status_code == 422
+    assert client.post("/ebay/chats/assist", headers=headers, json=dict(body, target="xx")).status_code == 503
+    assert len(seen) == 1
+
+
+def test_the_answer_is_written_in_the_language_of_the_ebay_site(register, client, monkeypatch):
+    headers, _, account_id = _connect(register, client, monkeypatch)
+    monkeypatch.setattr(buyer_chat_service, "_item_language", {})
+    seen, asked = _ai(monkeypatch, {"antwort": "Hello, sure."}), []
+    sites = {"1": "US", "2": "France", "3": "Germany", "4": "Sweden", "5": None}
+
+    def trading(account, token, call, body):
+        item = re.search(r"<ItemID>(\d+)</ItemID>", body)[1]
+        asked.append((call, item))
+        if item == "6":
+            raise ValueError("item gone")
+        site = f"<Site>{sites[item]}</Site>" if sites[item] else ""
+        return ET.fromstring(f"<R {XMLNS}><Item>{site}</Item></R>")
+
+    monkeypatch.setattr(ebay_extras_service, "_trading", trading)
+
+    def language(item, use=headers, **extra):
+        body = {"messages": [{"mine": False, "text": "Hi"}], "account_id": str(account_id), "item_id": item, **extra}
+        return client.post("/ebay/chats/assist", headers=use, json=body).json()["reply_language"]
+
+    assert [language(i) for i in ("1", "2", "3", "4", "5", "6", None)] == ["en", "fr", "de", "de", "de", "de", "de"]
+    assert "Englisch" in seen[0] and "Kind regards" in seen[0] and "Viele Grüße" not in seen[0]
+    assert language("1") == "en" and asked.count(("GetItem", "1")) == 1  # asked once per item
+    other, _ = register()
+    assert language("2", use=other) == "de"  # another shop's account is not used
+    assert {m["language"] for m in buyer_chat_service.ebay_markets.MARKETS.values()} <= set(ai_reply_service.REPLY_LANGUAGES)

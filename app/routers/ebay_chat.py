@@ -82,18 +82,30 @@ class ChatLine(BaseModel):
 
 class AssistIn(BaseModel):
     messages: list[ChatLine] = Field(min_length=1, max_length=ai_reply_service.CHAT_LINES)  # oldest first
-    target: str = "ar"
+    target: str | None = None  # the language the seller reads in; null = no translation
     partner: str | None = None  # only used to mask the name, never sent
     own_purchase: bool = False
     draft: bool = True
+    account_id: UUID | None = None  # with item_id: which eBay site, so which language the answer needs
+    item_id: str | None = Field(None, pattern=r"^\d{1,20}$")
 
 
 @router.post("/assist")
-def assist(body: AssistIn, current_user: User = Depends(get_current_user)):
-    """Translates the conversation for the seller and drafts the German answer with its translation.
-    Sends nothing to eBay; only the masked message texts go to the AI service."""
+def assist(body: AssistIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What the seller asked for: the conversation translated, an answer drafted, or both. The answer is in
+    the language of the eBay site. Sends nothing to the buyer; only the masked texts go to the AI service."""
+    if not body.target and not body.draft:
+        raise HTTPException(status_code=422, detail="Bitte eine Sprache wählen oder einen Vorschlag anfordern.")
+    language = buyer_chat_service.HOME_LANGUAGE
+    if body.draft and body.account_id and ai_reply_service.configured():
+        account = db.query(EbayAccount).filter(EbayAccount.id == body.account_id,
+                                               EbayAccount.tenant_id == current_user.tenant_id,
+                                               EbayAccount.status == "CONNECTED").first()
+        if account:
+            language = buyer_chat_service.site_language(account, db, body.item_id)
     try:
         return ai_reply_service.assist([m.model_dump() for m in body.messages], body.target,
-                                       [body.partner] if body.partner else None, body.own_purchase, body.draft)
+                                       [body.partner] if body.partner else None, body.own_purchase, body.draft,
+                                       language)
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
