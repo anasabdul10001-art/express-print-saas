@@ -19,7 +19,7 @@ from app.models.product import Product
 from app.models.stock_movement import StockMovement
 from app.models.user import User
 from app.services import ebay_cancel_service, ebay_quantity_push, order_money
-from app.schemas.order import OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, PackedUpdate, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate
+from app.schemas.order import LabelCostUpdate, OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, PackedUpdate, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate
 router = APIRouter(prefix="/orders", tags=["orders"])
 def _is_manual(order: Order) -> bool:
     """Typed in by the seller, not imported. The account links alone are not enough: they are
@@ -98,6 +98,8 @@ def _serialize_order(order: Order) -> OrderOut:
         total_profit=total_profit if profit_known else None,
         ebay_fees=order_money.fees(order),
         shipping_label_cost=order.shipping_label_cost,
+        own_label_cost=order.own_label_cost,
+        label_price_missing=order_money.label_price_missing(order),
         stamp_cost=order_money.stamp(order) or None,
         ordered_at=order.ordered_at or order.created_at,
         refund_amount=order.refund_amount,
@@ -314,6 +316,21 @@ def set_packed(payload: PackedUpdate, current_user: User = Depends(get_current_u
             order.packed_at = None
     db.commit()
     return {"updated": len(orders), "packed": payload.packed}
+
+
+@router.patch("/{order_id}/label-cost", response_model=OrderOut)
+def update_label_cost(order_id: uuid.UUID, payload: LabelCostUpdate,
+                      current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What a label bought outside eBay and NettoDesk cost; empty takes the amount off again."""
+    order = db.query(Order).filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    order.own_label_cost = payload.cost
+    if payload.cost is not None:
+        order.label_price_open = False
+    db.commit()
+    db.refresh(order)
+    return _serialize_order(order)
 
 
 @router.patch("/{order_id}/refund", response_model=OrderOut)

@@ -14,8 +14,8 @@ from app.models.print_agent import PrintAgent
 from app.models.print_job import PrintJob
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.schemas.dhl import DhlAccountConnect, DhlAccountOut
-from app.services import dhl_service, dhl_test_service, label_paper_service
+from app.schemas.dhl import DhlAccountConnect, DhlAccountOut, LabelPrices
+from app.services import dhl_service, dhl_test_service, label_paper_service, label_price_service
 
 router = APIRouter(prefix="/dhl", tags=["dhl"])
 
@@ -79,6 +79,19 @@ def connect_dhl(
     db.commit()
     db.refresh(account)
     return account
+
+
+@router.get("/label-prices", response_model=LabelPrices)
+def get_label_prices(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return label_price_service.settings_of(db.get(Tenant, current_user.tenant_id))
+
+
+@router.put("/label-prices", response_model=LabelPrices)
+def set_label_prices(payload: LabelPrices, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Counts for labels printed from now on; orders that already have a price keep it."""
+    db.get(Tenant, current_user.tenant_id).label_prices = payload.model_dump(mode="json")
+    db.commit()
+    return payload
 
 
 MAX_LABEL_BYTES = 2 * 1024 * 1024

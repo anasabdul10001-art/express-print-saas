@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
-    <title data-i18n="title.home">NettoDesk — Dein eBay-Gewinn, klar und aufgeräumt</title>
-    <meta name="description" content="NettoDesk bringt Bestellungen, Lager, Versand und Buchhaltungs-Unterlagen an einen Ort – und zeigt dir für jede Bestellung, was netto bleibt." data-i18n-content="home.heroSubtitle" />
+    <title data-i18n="title.home">NettoDesk — Verkauft ist nicht verdient. Dein eBay-Gewinn je Bestellung</title>
+    <meta name="description" content="NettoDesk zeigt kleinen eBay-Händlern in Deutschland den echten Gewinn je Bestellung — nach eBay-Gebühren, Versand und Einkaufspreis. Mit Versandetiketten, Rechnungen, DATEV-Export und Konkurrenz-Beobachtung. Kostenlos starten, keine Kreditkarte nötig." data-i18n-content="home.metaDescription" />
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="assets/nettodesk.js?v=3"></script>
     <script src="cookie-notice.js"></script>
@@ -37,7 +37,7 @@
                     <button type="button" data-lang-btn="en" class="px-1 sm:px-1.5 py-1 rounded hover:bg-white transition">EN</button>
                 </div>
                 <a href="login.html" class="text-sm font-semibold hover:text-brand-deep transition" data-i18n="home.ctaLogin">Anmelden</a>
-                <a href="register.html" class="hidden sm:inline-block bg-brand hover:bg-brand-hover text-ink text-sm font-bold py-2 px-4 rounded-lg transition" data-i18n="home.ctaStart">Kostenlos testen</a>
+                <a href="register.html" class="hidden sm:inline-block bg-brand hover:bg-brand-hover text-ink text-sm font-bold py-2 px-4 rounded-lg transition" data-i18n="home.ctaStart">Kostenlos starten</a>
             </div>
         </div>
     </nav>
@@ -45,19 +45,19 @@
     <header class="bg-cream">
         <div class="max-w-6xl mx-auto px-5 sm:px-6 pt-12 pb-16 sm:pb-24 grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
             <div>
-                <span class="inline-block bg-brand-soft text-brand-deep text-xs font-bold px-3 py-1.5 rounded-full mb-5" data-i18n="home.badge">Für gewerbliche eBay-Verkäufer</span>
-                <h1 class="text-4xl sm:text-5xl font-extrabold leading-tight tracking-tight" data-i18n="home.heroTitle">Dein eBay-Gewinn, klar und aufgeräumt.</h1>
-                <p class="text-lg text-slate-600 mt-5 max-w-lg" data-i18n="home.heroSubtitle">NettoDesk bringt Bestellungen, Lager, Versand und Buchhaltungs-Unterlagen an einen Ort – und zeigt dir für jede Bestellung, was netto bleibt.</p>
+                <span class="inline-block bg-brand-soft text-brand-deep text-xs font-bold px-3 py-1.5 rounded-full mb-5" data-i18n="home.eyebrow">Für kleine gewerbliche eBay-Händler in Deutschland</span>
+                <h1 class="text-4xl sm:text-5xl font-extrabold leading-tight tracking-tight" data-i18n="home.heroTitle">Verkauft ist nicht verdient.</h1>
+                <p class="text-lg text-slate-600 mt-5 max-w-lg" data-i18n="home.heroSubtitle">Die eBay-Auszahlung ist nicht dein Gewinn. NettoDesk rechnet jede Bestellung automatisch durch — eBay-Gebühren, Versandetikett, Einkaufspreis und Erstattungen — und zeigt dir auf den Cent, was netto bleibt.</p>
                 <div class="flex flex-wrap items-center gap-3 mt-8">
-                    <a href="register.html" class="bg-brand hover:bg-brand-hover text-ink font-bold px-6 py-3 rounded-xl transition shadow-lg shadow-brand/30" data-i18n="home.ctaStart">Kostenlos testen</a>
-                    <a href="#features" class="bg-white border border-line hover:border-brand font-semibold px-6 py-3 rounded-xl transition" data-i18n="home.ctaFeatures">Funktionen ansehen</a>
+                    <a href="register.html" class="bg-brand hover:bg-brand-hover text-ink font-bold px-6 py-3 rounded-xl transition shadow-lg shadow-brand/30" data-i18n="home.ctaStart">Kostenlos starten</a>
+                    <a href="#problem" class="bg-white border border-line hover:border-brand font-semibold px-6 py-3 rounded-xl transition" data-i18n="home.ctaHow">So funktioniert's</a>
                 </div>
-                <p class="text-slate-500 text-sm mt-4" data-i18n="home.noCreditCard" data-signup-only>Zum Start keine Kreditkarte nötig</p>
+                <p class="text-slate-500 text-sm mt-4" data-i18n="home.microcopy" data-signup-only>Kostenloser Plan · Keine Kreditkarte nötig · Monatlich kündbar</p>
             </div>
 
             <div class="bg-white rounded-3xl border border-line shadow-2xl shadow-brand/10 p-6 sm:p-8 w-full max-w-md mx-auto">
                 <div class="flex items-center justify-between gap-3">
-                    <p class="font-bold" data-i18n="home.cardTitle">So wird eine Bestellung gerechnet</p>
+                    <p class="font-bold" data-i18n="home.cardTitle">Eine Bestellung, ehrlich durchgerechnet</p>
                     <span class="text-[11px] font-bold bg-cream text-slate-600 px-2 py-1 rounded-full whitespace-nowrap" data-i18n="home.cardExample">Beispielzahlen</span>
                 </div>
                 <dl class="mt-5 text-sm divide-y divide-line">
@@ -70,90 +70,93 @@
                     <span class="font-semibold" data-i18n="home.cardNet">Netto aus dieser Bestellung</span>
                     <span class="text-2xl font-extrabold text-brand whitespace-nowrap" data-eur="9.20">9,20 €</span>
                 </div>
-                <p class="text-xs text-slate-500 mt-3" data-i18n="home.cardNote">Vor allgemeinen Ausgaben und Steuern. Dafür müssen deine Einkaufspreise hinterlegt sein.</p>
+                <p class="text-xs text-slate-500 mt-3" data-i18n="home.cardNote">Beispielzahlen. Deine echten Gebühren hängen von Kategorie und Verkäuferstatus ab — NettoDesk übernimmt sie aus deinen tatsächlichen Bestellungen. Bei eBay gekaufte Etiketten übernimmt NettoDesk von selbst. Preise aus deinem eigenen DHL-Vertrag trägst du einmal ein, bei hochgeladenen PDFs gibst du den Preis an.</p>
             </div>
         </div>
     </header>
 
     <main>
-        <section id="features" class="max-w-6xl mx-auto px-5 sm:px-6 py-16 sm:py-24">
-            <div class="max-w-2xl">
-                <h2 class="text-3xl font-extrabold" data-i18n="home.featuresTitle">Was NettoDesk für dich erledigt</h2>
-                <p class="text-slate-600 mt-3" data-i18n="home.featuresSubtitle">Klare Zahlen, weniger Handarbeit und Ordnung im Lager.</p>
+        <section id="problem" class="max-w-6xl mx-auto px-5 sm:px-6 py-16 sm:py-24">
+            <div class="max-w-3xl">
+                <h2 class="text-3xl font-extrabold" data-i18n="home.problemTitle">Wo ist das Geld geblieben?</h2>
+                <p class="text-slate-600 mt-3" data-i18n="home.problemText">Du verkaufst für 24,90 € — und am Monatsende fragst du dich, wo das Geld geblieben ist. Zwischen Verkaufsprovision, Fixgebühr, Versandkosten, Einkaufspreis und der einen Retoure, die alles aufgefressen hat, verliert man schnell den Überblick. Excel hilft nur, wenn du jede Bestellung von Hand einträgst. Machst du das?</p>
             </div>
-
-            <div class="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <article class="rounded-3xl border-2 border-brand p-7">
-                    <p class="text-brand-deep text-sm font-bold" data-i18n="home.group1Label">Klarer Gewinn</p>
-                    <h3 class="text-xl font-bold mt-2" data-i18n="home.group1Title">Sieh, was netto bleibt</h3>
-                    <ul class="mt-5 space-y-4 text-sm text-slate-700">
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group1Item1">Ergebnis je Bestellung nach eBay-Gebühren, Versandetikett, Wareneinsatz und Erstattungen</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group1Item2">Gewinnverlauf als Diagramm</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group1Item3">Ausgaben mit Belegen erfassen</span></li>
-                    </ul>
-                </article>
-                <article class="rounded-3xl border border-line p-7">
-                    <p class="text-brand-deep text-sm font-bold" data-i18n="home.group2Label">Weniger Handarbeit</p>
-                    <h3 class="text-xl font-bold mt-2" data-i18n="home.group2Title">Versand und Unterlagen</h3>
-                    <ul class="mt-5 space-y-4 text-sm text-slate-700">
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group2Item1">eBay-Bestellungen automatisch importieren</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group2Item2">Versandetiketten per Klick über den Print-Agent drucken: mit eigenem DHL-Geschäftskundenkonto oder als hochgeladenes PDF</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group2Item3">Rechnungen als PDF und als E-Rechnungs-XML (EN 16931)</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group2Item4">ZIP-Export mit Buchungsliste (CSV) und gespeicherten Belegen für Steuerberatung oder Ablage</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group2Item5">DATEV-Datei für den Steuerberater (Buchungsstapel, SKR03)</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group2Item6">Käufer automatisch positiv bewerten, sobald die Bestellung versendet ist</span></li>
-                    </ul>
-                </article>
-                <article class="rounded-3xl border border-line p-7">
-                    <p class="text-brand-deep text-sm font-bold" data-i18n="home.group3Label">Ordnung im Lager</p>
-                    <h3 class="text-xl font-bold mt-2" data-i18n="home.group3Title">Bestand und Einkauf</h3>
-                    <ul class="mt-5 space-y-4 text-sm text-slate-700">
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group3Item1">Bestand, Regalplatz und Einkaufspreis je Produkt</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group3Item2">Einkäufe erfassen und Lagerbewegungen nachvollziehen</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group3Item3">Marktrecherche: aktive eBay-Angebote, Preise und geschätzte Verkaufszahlen, soweit eBay sie liefert</span></li>
-                    </ul>
-                </article>
-                <article class="rounded-3xl border border-line p-7">
-                    <p class="text-brand-deep text-sm font-bold" data-i18n="home.group4Label">Konkurrenz im Blick</p>
-                    <h3 class="text-xl font-bold mt-2" data-i18n="home.group4Title">Beobachten und Alarme</h3>
-                    <ul class="mt-5 space-y-4 text-sm text-slate-700">
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group4Item1">Händler beobachten: was jedes Angebot eines eBay-Händlers täglich verkauft</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group4Item2">Produkte beobachten, mit Alarm bei jeder Preisänderung</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group4Item3">Alarm, wenn ein beobachteter Händler plötzlich viel verkauft</span></li>
-                        <li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span data-i18n="home.group4Item4">Jeden Morgen alle Hinweise per E-Mail</span></li>
-                    </ul>
-                </article>
-            </div>
-            <p class="text-xs text-slate-500 mt-6" data-i18n="home.taxNote">Die Auswertungen helfen bei der Vorbereitung. Sie ersetzen keine Steuerberatung.</p>
+            <ul class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
+                <li class="rounded-2xl border border-line p-6">
+                    <h3 class="font-bold" data-i18n="home.problem1Title">Manche Artikel verdienen Geld. Andere kosten dich welches.</h3>
+                    <p class="text-sm text-slate-600 mt-2" data-i18n="home.problem1Text">Ohne Rechnung je Bestellung siehst du den Unterschied nicht.</p>
+                </li>
+                <li class="rounded-2xl border border-line p-6">
+                    <h3 class="font-bold" data-i18n="home.problem2Title">Versand frisst Marge.</h3>
+                    <p class="text-sm text-slate-600 mt-2" data-i18n="home.problem2Text">Was der Käufer für den Versand zahlt und was das Etikett dich kostet, sind zwei verschiedene Zahlen.</p>
+                </li>
+                <li class="rounded-2xl border border-line p-6">
+                    <h3 class="font-bold" data-i18n="home.problem3Title">Am Monatsende wartet der Papierkram.</h3>
+                    <p class="text-sm text-slate-600 mt-2" data-i18n="home.problem3Text">Rechnungen, Belege, Buchungsliste für die Steuerberatung — alles von Hand zusammensuchen.</p>
+                </li>
+            </ul>
         </section>
 
         <section class="bg-cream border-y border-line py-16 sm:py-20">
             <div class="max-w-6xl mx-auto px-5 sm:px-6">
-                <h2 class="text-3xl font-extrabold text-center" data-i18n="home.stepsTitle">In drei Schritten startklar</h2>
+                <h2 class="text-3xl font-extrabold text-center" data-i18n="home.stepsTitle">In drei Schritten zu ehrlichen Zahlen</h2>
                 <ol class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
                     <li class="bg-white rounded-2xl border border-line p-6">
                         <span class="inline-flex w-9 h-9 items-center justify-center rounded-xl bg-ink text-white font-bold">1</span>
                         <h3 class="font-bold mt-4" data-i18n="home.step1Title">eBay verbinden</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.step1Desc">Du meldest dich direkt bei eBay an und erlaubst den Zugriff.</p>
+                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.step1Desc">Du meldest dich direkt bei eBay an und erlaubst den Zugriff. Dein eBay-Passwort gibst du nicht bei NettoDesk ein.</p>
                     </li>
                     <li class="bg-white rounded-2xl border border-line p-6">
                         <span class="inline-flex w-9 h-9 items-center justify-center rounded-xl bg-ink text-white font-bold">2</span>
                         <h3 class="font-bold mt-4" data-i18n="home.step2Title">Einkaufspreise eintragen</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.step2Desc">Damit der Wareneinsatz in die Berechnung einfließt.</p>
+                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.step2Desc">Einmal je Produkt, damit der Wareneinsatz in jede Berechnung einfließt.</p>
                     </li>
                     <li class="bg-white rounded-2xl border border-line p-6">
                         <span class="inline-flex w-9 h-9 items-center justify-center rounded-xl bg-brand text-ink font-bold">3</span>
-                        <h3 class="font-bold mt-4" data-i18n="home.step3Title">Überblick behalten</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.step3Desc">Bestellungen, Bestand und Ergebnis an einem Ort ansehen.</p>
+                        <h3 class="font-bold mt-4" data-i18n="home.step3Title">Gewinn sehen</h3>
+                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.step3Desc">Bestellungen, Bestand und Ergebnis an einem Ort. Ab jetzt weißt du bei jeder Bestellung, was übrig bleibt.</p>
                     </li>
                 </ol>
             </div>
         </section>
 
+        <section id="features" class="max-w-6xl mx-auto px-5 sm:px-6 py-16 sm:py-24">
+            <h2 class="text-3xl font-extrabold" data-i18n="home.featuresTitle">Alles, was nach dem Verkauf kommt — an einem Ort</h2>
+            <div class="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <article class="rounded-3xl border-2 border-brand lg:col-span-2 p-7">
+                    <h3 class="text-xl font-bold" data-i18n="home.feature1Title">Sieh, was netto bleibt</h3>
+                    <p class="text-sm text-slate-700 leading-relaxed mt-3" data-i18n="home.feature1Text">Ergebnis je Bestellung nach eBay-Gebühren, Versandetikett, Wareneinsatz und Erstattungen. Dazu Gewinnverlauf als Diagramm und Ausgaben mit Belegen — damit du erkennst, welche Artikel sich lohnen und welche du streichen solltest.</p>
+                </article>
+                <article class="rounded-3xl border border-line p-7">
+                    <h3 class="text-xl font-bold" data-i18n="home.feature2Title">Versand ohne Hin und Her</h3>
+                    <p class="text-sm text-slate-700 leading-relaxed mt-3" data-i18n="home.feature2Text">eBay-Bestellungen werden automatisch importiert. Versandetiketten druckst du per Klick über den Print-Agent — mit deinem eigenen DHL-Geschäftskundenkonto oder als hochgeladenes PDF. Käufer werden nach dem Versand auf Wunsch automatisch positiv bewertet.</p>
+                </article>
+                <article class="rounded-3xl border border-line p-7">
+                    <h3 class="text-xl font-bold" data-i18n="home.feature3Title">Unterlagen, die deine Steuerberatung versteht</h3>
+                    <p class="text-sm text-slate-700 leading-relaxed mt-3" data-i18n="home.feature3Text">Rechnungen als PDF und als E-Rechnungs-XML (EN 16931). ZIP-Export mit Buchungsliste (CSV) und gespeicherten Belegen. DATEV-Datei (Buchungsstapel, SKR03) für den Steuerberater. Die Auswertungen helfen bei der Vorbereitung — sie ersetzen keine Steuerberatung.</p>
+                </article>
+                <article class="rounded-3xl border border-line p-7">
+                    <h3 class="text-xl font-bold" data-i18n="home.feature4Title">Lager im Griff</h3>
+                    <p class="text-sm text-slate-700 leading-relaxed mt-3" data-i18n="home.feature4Text">Bestand, Regalplatz und Einkaufspreis je Produkt. Einkäufe erfassen, Lagerbewegungen nachvollziehen — statt zu raten, was noch im Regal liegt.</p>
+                </article>
+                <article class="rounded-3xl border border-line p-7">
+                    <h3 class="text-xl font-bold" data-i18n="home.feature5Title">Konkurrenz im Blick</h3>
+                    <p class="text-sm text-slate-700 leading-relaxed mt-3" data-i18n="home.feature5Text">Beobachte Händler und Produkte auf eBay: Was verkauft ein Händler täglich? Alarm bei Preisänderungen und wenn ein beobachteter Händler plötzlich viel verkauft. Jeden Morgen alle Hinweise per E-Mail. Marktrecherche mit aktiven Angeboten, Preisen und geschätzten Verkaufszahlen, soweit eBay sie liefert.</p>
+                </article>
+            </div>
+        </section>
+
+        <section class="bg-cream border-y border-line py-16 sm:py-20">
+            <div class="max-w-3xl mx-auto px-5 sm:px-6 text-center">
+                <h2 class="text-3xl font-extrabold" data-i18n="home.focusTitle">Gebaut für eBay. Nicht für alles.</h2>
+                <p class="text-slate-600 mt-3" data-i18n="home.focusText">Große Warenwirtschafts-Systeme können alles — und fühlen sich auch so an. NettoDesk macht eine Sache richtig gut: den Alltag kleiner eBay-Händler in Deutschland. Kein wochenlanges Einrichten, keine Module, die du nie brauchst. Verbinden, Einkaufspreise eintragen, ehrliche Zahlen sehen.</p>
+            </div>
+        </section>
+
         <section id="plans" class="max-w-6xl mx-auto px-5 sm:px-6 py-16 sm:py-24">
             <div class="text-center max-w-2xl mx-auto mb-12">
-                <h2 class="text-3xl font-extrabold" data-i18n="home.pricingTitle">Pläne und Preise</h2>
-                <p class="text-slate-600 mt-3" data-i18n="home.pricingSubtitle">Wähle den Plan, der zu deinem Bestellvolumen passt.</p>
+                <h2 class="text-3xl font-extrabold" data-i18n="home.pricingTitle">Ehrliche Preise, monatlich kündbar</h2>
+                <p class="text-slate-600 mt-3" data-i18n="home.pricingSubtitle">Starte kostenlos und wachse in den Plan, der zu deinem Bestellvolumen passt. Alle Preise ohne Umsatzsteuer gemäß § 19 UStG. Angebot nur für Unternehmer.</p>
             </div>
             <div id="pricing-loading" class="text-center text-slate-400 py-8" data-i18n="home.pricingLoading">Preise werden geladen...</div>
             <div id="pricing-error" class="hidden text-center text-slate-600 py-8"><span data-i18n="home.pricingError">Preise konnten gerade nicht geladen werden.</span> <a href="pricing.html" class="text-brand-deep font-bold hover:underline" data-i18n="home.pricingRetry">Erneut versuchen</a></div>
@@ -162,11 +165,40 @@
             <p class="text-center text-slate-500 text-xs mt-3" data-i18n="home.pricingNote">Angebot nur für Unternehmer. Alle Preise ohne Umsatzsteuer gemäß § 19 UStG.</p>
         </section>
 
+        <section id="faq" class="bg-cream border-t border-line py-16 sm:py-20">
+            <div class="max-w-3xl mx-auto px-5 sm:px-6">
+                <h2 class="text-3xl font-extrabold text-center" data-i18n="home.faqTitle">Häufige Fragen</h2>
+                <div class="mt-10 space-y-4">
+                    <div class="bg-white rounded-2xl border border-line p-6">
+                        <h3 class="font-bold" data-i18n="home.faq1Q">Ist NettoDesk auch für Kleinunternehmer geeignet?</h3>
+                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.faq1A">Ja. NettoDesk ist für kleine gewerbliche Händler gemacht — auch mit Kleinunternehmerregelung nach § 19 UStG.</p>
+                    </div>
+                    <div class="bg-white rounded-2xl border border-line p-6">
+                        <h3 class="font-bold" data-i18n="home.faq2Q">Was brauche ich zum Starten?</h3>
+                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.faq2A">Ein eBay-Verkäuferkonto und deine Einkaufspreise. Du verbindest eBay direkt bei eBay, trägst die Einkaufspreise ein und siehst ab dann das Ergebnis je Bestellung.</p>
+                    </div>
+                    <div class="bg-white rounded-2xl border border-line p-6">
+                        <h3 class="font-bold" data-i18n="home.faq3Q">Warum reicht ein Gebührenrechner nicht?</h3>
+                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.faq3A">Ein Rechner schätzt eine einzelne Bestellung mit angenommenen Gebühren. NettoDesk rechnet mit deinen echten Bestellungen, deinen echten Gebühren, deinem Versand und deinen Einkaufspreisen — für jede Bestellung, automatisch.</p>
+                    </div>
+                    <div class="bg-white rounded-2xl border border-line p-6">
+                        <h3 class="font-bold" data-i18n="home.faq4Q">Ersetzt NettoDesk meine Steuerberatung?</h3>
+                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.faq4A">Nein. NettoDesk bereitet deine Zahlen und Unterlagen sauber vor (Rechnungen, Buchungsliste, DATEV-Datei), damit deine Steuerberatung damit arbeiten kann.</p>
+                    </div>
+                    <div class="bg-white rounded-2xl border border-line p-6">
+                        <h3 class="font-bold" data-i18n="home.faq5Q">Kann ich jederzeit kündigen?</h3>
+                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.faq5A">Ja, die Pläne sind monatlich kündbar. Der kostenlose Plan braucht keine Kreditkarte.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <section class="bg-ink py-16">
             <div class="max-w-3xl mx-auto px-6 text-center">
-                <h2 class="text-3xl font-extrabold text-white" data-i18n="home.ctaBannerTitle">Bring Klarheit in deinen eBay-Shop.</h2>
-                <p class="text-white/70 mt-3" data-i18n="home.ctaBannerSubtitle" data-signup-only>Erstelle dein Konto und teste NettoDesk.</p>
-                <a href="register.html" class="inline-block bg-brand hover:bg-brand-hover text-ink font-bold px-7 py-3 rounded-xl transition mt-7" data-i18n="home.ctaBannerButton">Konto erstellen</a>
+                <h2 class="text-3xl font-extrabold text-white" data-i18n="home.ctaBannerTitle">Hör auf zu raten. Sieh deine echten Zahlen.</h2>
+                <p class="text-white/70 mt-3" data-i18n="home.ctaBannerSubtitle" data-signup-only>Erstelle dein Konto, verbinde eBay und sieh dir deine erste ehrlich durchgerechnete Bestellung an.</p>
+                <a href="register.html" class="inline-block bg-brand hover:bg-brand-hover text-ink font-bold px-7 py-3 rounded-xl transition mt-7" data-i18n="home.ctaStart">Kostenlos starten</a>
+                <p class="text-white/70 text-sm mt-4" data-i18n="home.microcopy" data-signup-only>Kostenloser Plan · Keine Kreditkarte nötig · Monatlich kündbar</p>
             </div>
         </section>
     </main>

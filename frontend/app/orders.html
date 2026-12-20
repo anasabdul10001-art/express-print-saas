@@ -663,6 +663,29 @@
             } catch (err) { showBanner(t("orders.serverErrorReload"), true); button.disabled = false; }
         }
 
+        // A price set in the settings is suggested for every uploaded label PDF.
+        let PDF_LABEL_PRICE = "";
+        const labelPrices = fetch(`${API_URL}/dhl/label-prices`, { headers: authHeaders() }).then(r => r.ok ? r.json() : {})
+            .then(p => {
+                PDF_LABEL_PRICE = p.pdf ?? "";
+                document.querySelectorAll("[data-label-cost]").forEach(i => { if (!i.value) i.value = PDF_LABEL_PRICE; });
+            }).catch(() => {});
+
+        async function saveLabelCost(orderId) {
+            const value = document.getElementById("lp-" + orderId).value;
+            try {
+                const response = await fetch(`${API_URL}/orders/${orderId}/label-cost`, {
+                    method: "PATCH", headers: { ...authHeaders(), "Content-Type": "application/json" },
+                    body: JSON.stringify({ cost: value === "" ? null : value }),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json();
+                if (!response.ok) { showBanner(apiError(data, "Etikettkosten nicht gespeichert."), true); return; }
+                showBanner("Etikettkosten gespeichert.", false);
+                loadOrders();
+            } catch (err) { showBanner("Serverfehler, bitte erneut versuchen.", true); }
+        }
+
         async function uploadLabel(orderId, input) {
             const file = input.files[0];
             if (!file) return;
@@ -670,6 +693,8 @@
             form.append("file", file);
             const tracking = document.getElementById(`trk-${orderId}`);
             if (tracking && tracking.value.trim()) form.append("tracking_number", tracking.value.trim());
+            const cost = document.getElementById(`lc-${orderId}`);
+            if (cost && cost.value !== "") form.append("label_cost", cost.value);
             try {
                 const response = await fetch(`${API_URL}/print-jobs/order/${orderId}/upload-label`, {
                     method: "POST", headers: authHeaders(), body: form,
@@ -1177,6 +1202,8 @@ async function markAll() {
                                     </button>
                                 ` : ""}
                                 ${order.status !== "shipped" && !isClosed(order) && !Internetmarke.isActive() ? `
+                                    <label class="ml-2 text-xs text-slate-600" title="Was hat das Etikett gekostet? Leer lassen, wenn du es bei eBay gekauft hast – eBay meldet den Preis selbst.">PDF-Etikettpreis (€)
+                                        <input id="lc-${order.id}" data-label-cost type="number" step="0.01" min="0" max="1000" value="${PDF_LABEL_PRICE}" placeholder="leer bei eBay" class="p-1 text-xs rounded border border-slate-300 w-24"></label>
                                     <label class="ml-2 cursor-pointer bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold py-1 px-3 rounded transition">
                                         Etikett-PDF hochladen &amp; drucken
                                         <input type="file" accept="application/pdf" class="hidden" onchange='uploadLabel(${JSON.stringify(order.id)}, this)'>
@@ -1197,6 +1224,8 @@ async function markAll() {
                                 <div class="text-brand-deep font-bold">${euro(total)}</div>
                                 ${order.ebay_fees !== null && order.ebay_fees !== undefined ? `<div class="text-xs text-slate-500">${t("orders.ebayFees")} −${euro(order.ebay_fees)}</div>` : ""}
                                 ${order.shipping_label_cost ? `<div class="text-xs text-slate-500">Etikett −${euro(order.shipping_label_cost)}</div>` : ""}
+                                ${order.own_label_cost ? `<div class="text-xs text-slate-500">Eigenes Etikett −${euro(order.own_label_cost)}</div>` : ""}
+                                ${order.label_price_missing ? `<div class="text-xs font-semibold text-amber-700">Etikettpreis noch offen – Gewinn ist zu hoch</div>` : ""}
                                 ${order.stamp_cost ? `<div class="text-xs text-slate-500">Briefmarke −${euro(order.stamp_cost)}</div>` : ""}
                                 <div class="text-xs ${order.total_profit >= 0 ? "text-emerald-600" : "text-red-600"}">${t("orders.profit")} ${euro(order.total_profit)}</div>
                                 ${order.refund_amount ? `<div class="text-xs font-semibold text-amber-700">Erstattet −${euro(order.refund_amount)}${order.item_returned_to_stock ? " (Ware zurück)" : " (Ware nicht zurück)"}</div>` : ""}
@@ -1220,6 +1249,14 @@ async function markAll() {
                                     <summary class="cursor-pointer hover:text-slate-800">Geld zurückzahlen (ganz oder teilweise)</summary>
                                     <div id="pb-${order.id}" class="mt-1 space-y-2 text-left max-w-xs ml-auto"></div>
                                 </details>` : ""}
+                                <details class="text-xs text-slate-500 mt-1" ${order.label_price_missing ? "open" : ""}>
+                                    <summary class="cursor-pointer hover:text-slate-800">Etikettkosten eintragen</summary>
+                                    <div class="mt-1 space-y-1 text-left">
+                                        <label class="block">Eigenes Etikett (€) <input id="lp-${order.id}" type="number" step="0.01" min="0" max="1000" value="${order.own_label_cost ?? ""}" class="p-1 rounded border border-slate-300 w-24"></label>
+                                        <p>Nur für Etiketten aus deinem DHL-Vertrag oder von anderen Anbietern. Bei eBay gekaufte Etiketten trägt NettoDesk selbst ein.</p>
+                                        <button type="button" onclick='saveLabelCost(${JSON.stringify(order.id)})' class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold py-1 px-3 rounded transition">Speichern</button>
+                                    </div>
+                                </details>
                                 <details class="text-xs text-slate-500 mt-1">
                                     <summary class="cursor-pointer hover:text-slate-800">Rückgabe / Erstattung (nur Buchhaltung)</summary>
                                     <div class="mt-1 space-y-1 text-left">

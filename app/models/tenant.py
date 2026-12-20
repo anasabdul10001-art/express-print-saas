@@ -99,6 +99,8 @@ class Tenant(Base):
     ai_chat_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
     # The seller's own fixed messages about returns (return_message_service.py); null = the default texts.
     return_messages = Column(JSONB(none_as_null=True), nullable=True)
+    # What labels cost that are not bought through eBay or NettoDesk (see label_price_service).
+    label_prices = Column(JSONB(none_as_null=True), nullable=True)
     # The morning e-mail with the open alerts (alert_email_service.py); sent_on = the last day it went out.
     alert_email_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     alert_email_sent_on = Column(Date, nullable=True)

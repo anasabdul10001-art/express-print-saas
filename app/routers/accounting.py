@@ -11,7 +11,7 @@ Definitions (management view, not a tax return):
                  shipping + packaging) * quantity; 0 for a refunded order
                  whose item came back to stock (nothing was lost)
 - expenses     = manually entered costs (electricity, internet, ...) by date
-- shipping_labels = label costs bought through eBay (Finances API) plus the Deutsche
+- shipping_labels = labels of the own DHL contract or uploaded PDFs, label costs bought through eBay (Finances API) plus the Deutsche
                  Post stamps bought through NettoDesk: with their order; a stamp kept
                  for a later order (or whose order is gone) on the day it was bought
 - net_profit   = revenue - refunds - ebay_fees - goods_cost - return_shipping - shipping_labels - expenses
@@ -125,7 +125,7 @@ def summary(
     buckets: dict[str, dict] = defaultdict(_blank)
     labels: dict[str, str] = {}
     totals = _blank()
-    missing_cost = missing_fees = refunded_orders = 0
+    missing_cost = missing_fees = missing_labels = refunded_orders = 0
 
     def add(day: date, field: str, amount, orders_inc: int = 0):
         key, label = _period_key(day, group_by)
@@ -145,6 +145,8 @@ def summary(
             missing_cost += 1
         if order.ebay_fees is None:
             missing_fees += 1
+        if order_money.label_price_missing(order):
+            missing_labels += 1
         refund = order_money.refund(order)
         add(day, "revenue", revenue, 1)
         add(day, "refunds", refund)
@@ -200,6 +202,7 @@ def summary(
             **finish(totals),
             "orders_missing_cost": missing_cost,
             "orders_missing_fees": missing_fees,
+            "orders_missing_label_price": missing_labels,
             "orders_refunded": refunded_orders,
         },
         "vat_mode": tenant_mode,

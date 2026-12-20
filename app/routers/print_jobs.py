@@ -14,7 +14,7 @@ from app.models.print_job import PrintJob
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.print_job import PrintJobStatusUpdate, TestPrintJobCreate
-from app.services import dhl_service, label_paper_service, plan_limit, stamp_ship_service
+from app.services import dhl_service, label_paper_service, label_price_service, plan_limit, stamp_ship_service
 from app.services.dhl_service import DhlShipmentError
 
 router = APIRouter(prefix="/print-jobs", tags=["print-jobs"])
@@ -183,6 +183,7 @@ def trigger_print_for_order(
             label_pdf_data = result.label_pdf
         label_pdf_url = f"{str(request.base_url).rstrip('/')}/print-jobs/{job_id}/label"
         order.tracking_number = result.tracking_number
+        label_price_service.book(order, label_price_service.dhl_price(tenant, weight_kg))
 
     job = PrintJob(
         id=job_id,
@@ -209,6 +210,7 @@ async def upload_label_for_order(
     request: Request,
     file: UploadFile = File(...),
     tracking_number: str | None = Form(None),
+    label_cost: Decimal | None = Form(None, ge=0, le=1000, decimal_places=2),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -242,6 +244,7 @@ async def upload_label_for_order(
     ))
     if tracking_number and tracking_number.strip():
         order.tracking_number = tracking_number.strip()
+    label_price_service.book(order, label_cost)
     order.status = "ready_to_print"
     db.commit()
     return {"id": str(job_id), "status": "pending", "order_id": str(order.id)}

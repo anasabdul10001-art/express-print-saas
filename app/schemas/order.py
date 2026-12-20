@@ -62,6 +62,8 @@ class OrderOut(BaseModel):
     # When the sale happened (eBay creation date, else import time); the list is newest first.
     ordered_at: datetime | None = None
     shipping_label_cost: Decimal | None = None
+    own_label_cost: Decimal | None = None
+    label_price_missing: bool = False
     # Deutsche Post stamp bought through NettoDesk (counted in total_profit like the eBay label).
     stamp_cost: Decimal | None = None
     # Return handling (see models/order.py).
@@ -95,6 +97,10 @@ class ProfitHistoryPoint(BaseModel):
 class PackedUpdate(BaseModel):
     order_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=500)
     packed: bool = True
+
+
+class LabelCostUpdate(BaseModel):
+    cost: Decimal | None = Field(..., ge=0, le=1000, decimal_places=2)
 
 
 class RefundUpdate(BaseModel):

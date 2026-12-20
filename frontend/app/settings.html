@@ -320,6 +320,18 @@
                 <p class="text-slate-500 text-xs mt-1" data-i18n="settings.labelPaperHint">Einmal passend zum Papier im Drucker wählen. Neue DHL-Etiketten werden automatisch darauf zugeschnitten.</p>
                 <p id="label-paper-result" class="text-xs mt-1" aria-live="polite"></p>
             </div>
+            <div id="label-prices" class="text-sm border border-slate-200 rounded-lg p-4 space-y-3">
+                <p class="font-semibold">Was kosten dich deine Etiketten?</p>
+                <p class="text-slate-500 text-xs">DHL meldet den Preis nicht mit dem Etikett. Trage die Preise aus deinem Vertrag einmal ein, dann zieht NettoDesk sie bei jeder Bestellung ab. Es zählt das Paketgewicht, das an DHL gemeldet wird. Preise mit allen Zuschlägen (z. B. Energie, Maut) eintragen – als Kleinunternehmer brutto, sonst netto.</p>
+                <div id="label-tiers" class="space-y-2"></div>
+                <button type="button" onclick="addLabelTier()" class="underline">+ Gewicht hinzufügen</button>
+                <label class="block">Fester Preis für hochgeladene Etikett-PDFs (€, freiwillig)
+                    <input id="label-pdf-price" type="number" step="0.01" min="0" max="1000" class="block mt-1 p-2 border border-slate-300 rounded w-32"></label>
+                <p class="text-slate-500 text-xs">Wird beim Hochladen vorgeschlagen und lässt sich dort ändern. Leer lassen, wenn du deine Etiketten bei eBay kaufst.</p>
+                <p class="text-amber-800 text-xs">Die DHL-Rechnung für diese Etiketten dann nicht zusätzlich als Ausgabe erfassen – sonst zählt der Versand doppelt. Neue Preise gelten ab dem nächsten Etikett.</p>
+                <button type="button" onclick="saveLabelPrices()" class="bg-slate-900 hover:bg-slate-800 text-white font-semibold py-2 px-4 rounded">Etikettpreise speichern</button>
+                <p id="label-prices-result" class="text-xs" aria-live="polite"></p>
+            </div>
             <div id="dhl-test" class="hidden border-2 border-amber-400 bg-amber-50 rounded-lg p-4 space-y-3 text-sm">
                 <p class="font-bold text-amber-900">TESTUMGEBUNG – wird nicht für deine Bestellungen verwendet.</p>
                 <p class="text-amber-900">Das Testetikett geht an eine erfundene Adresse, liest und ändert keine Bestellung und ist nicht versandfähig. Echte DHL-Etiketten gibt es erst mit dem freigeschalteten Produktivzugang.</p>
@@ -917,6 +929,45 @@
             document.getElementById("dhl-test-result").textContent = "";
         }
         loadLabelPaper();
+
+        function addLabelTier(tier = {}) {
+            const row = document.createElement("div");
+            row.className = "flex flex-wrap items-center gap-2";
+            row.innerHTML = `<label>bis <input data-kg type="number" step="0.001" min="0.001" max="31.5" class="p-2 border border-slate-300 rounded w-24"> kg</label>
+                <label>= <input data-price type="number" step="0.01" min="0" max="1000" class="p-2 border border-slate-300 rounded w-24"> €</label>
+                <button type="button" class="text-red-700 underline text-xs">Entfernen</button>`;
+            row.querySelector("[data-kg]").value = tier.max_kg === undefined ? "" : Number(tier.max_kg);
+            row.querySelector("[data-price]").value = tier.price ?? "";
+            row.querySelector("button").onclick = () => row.remove();
+            document.getElementById("label-tiers").append(row);
+        }
+        function showLabelPrices(prices) {
+            document.getElementById("label-tiers").innerHTML = "";
+            (prices.dhl.length ? prices.dhl : [{ max_kg: 2 }, { max_kg: 5 }, { max_kg: 10 }]).forEach(addLabelTier);
+            document.getElementById("label-pdf-price").value = prices.pdf ?? "";
+        }
+        async function loadLabelPrices() {
+            const response = await fetch(`${API_URL}/dhl/label-prices`, { headers: authHeaders() });
+            if (response.ok) showLabelPrices(await response.json());
+        }
+        async function saveLabelPrices() {
+            const result = document.getElementById("label-prices-result");
+            const rows = [...document.querySelectorAll("#label-tiers > div")].map(r => ({
+                max_kg: r.querySelector("[data-kg]").value, price: r.querySelector("[data-price]").value }));
+            const done = (text, failed) => { result.textContent = text; result.className = "text-xs " + (failed ? "text-red-700" : "text-emerald-700"); showToast(text, failed); };
+            // A weight without a price is an unused suggestion; a price without a weight is a mistake.
+            if (rows.some(r => r.price !== "" && r.max_kg === "")) { done("Bitte zu jedem Preis ein Gewicht eintragen.", true); return; }
+            try {
+                const response = await fetch(`${API_URL}/dhl/label-prices`, {
+                    method: "PUT", headers: { "Content-Type": "application/json", ...authHeaders() },
+                    body: JSON.stringify({ dhl: rows.filter(r => r.price !== ""), pdf: document.getElementById("label-pdf-price").value || null }),
+                });
+                if (!response.ok) { done("Nicht gespeichert: Gewicht bis 31,5 kg, Preise mit höchstens zwei Nachkommastellen, jedes Gewicht nur einmal.", true); return; }
+                showLabelPrices(await response.json());
+                done("Etikettpreise gespeichert.", false);
+            } catch (e) { done("Serverfehler, bitte erneut versuchen.", true); }
+        }
+        loadLabelPrices();
         function showDhlTest() {
             const sandbox = !!dhlStatus && dhlStatus.environment === "SANDBOX";
             document.getElementById("dhl-test").classList.toggle("hidden", !sandbox);

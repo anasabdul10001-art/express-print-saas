@@ -2,7 +2,8 @@
 
 - revenue : what the buyer paid according to eBay (items - discount + shipping); falls back to
             the item prices for manual orders / orders imported before this was stored.
-- labels  : shipping label bought through eBay, plus the Deutsche Post stamp bought through NettoDesk.
+- labels  : shipping label bought through eBay, the Deutsche Post stamp bought through NettoDesk, and
+            a label of the seller's own DHL contract or an uploaded PDF.
 - fees    : eBay fees; a FULLY refunded order gets its fees back from eBay, so they count as 0.
 - refund  : money paid back to the buyer.
 - goods   : cost of the goods; not a loss when the item came back to stock after a refund.
@@ -38,9 +39,19 @@ def stamp(order) -> Decimal:
     return Decimal(cents) / 100
 
 
+def own_label(order) -> Decimal:
+    """A label bought outside eBay and NettoDesk: own DHL contract or uploaded PDF."""
+    return order.own_label_cost or ZERO
+
+
+def label_price_missing(order) -> bool:
+    """A label was printed whose price is not known yet. eBay reports its own labels a little later."""
+    return bool(order.label_price_open) and order.own_label_cost is None and order.shipping_label_cost is None
+
+
 def labels(order) -> Decimal:
-    """All postage of the order: eBay label and NettoDesk stamp; kept even if refunded."""
-    return ebay_label(order) + stamp(order)
+    """All postage of the order; kept even if refunded."""
+    return ebay_label(order) + stamp(order) + own_label(order)
 
 
 def refund(order) -> Decimal:
