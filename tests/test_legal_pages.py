@@ -72,7 +72,7 @@ def test_no_default_page_carries_the_old_mistakes(client, slug, operator):
 def test_the_legal_pages_are_complete_once_the_operator_is_set(client, operator):
     for slug in ("impressum", "contact", "policies", "withdrawal", "cookies", "status"):
         content = _page(client, slug)
-        assert "{{" not in content and "[PLATZHALTER" not in content and "[wird noch" not in content, slug
+        assert "{{" not in content and "[PLATZHALTER" not in content and "TODO:" not in content, slug
     impressum = _page(client, "impressum")
     assert "Max &lt;Muster&gt;" in impressum and "Weg 1" in impressum and "§ 5 DDG" in impressum
     assert "Telefon" not in impressum and "Umsatzsteuer-Identifikationsnummer" not in impressum
@@ -86,7 +86,7 @@ def test_optional_lines_appear_when_set_and_missing_details_are_visible(client, 
     content = _page(client, "impressum")
     assert "Telefon: 012 345" in content and "DE000" in content
     monkeypatch.setattr(settings, "operator_name", "")
-    assert "[wird noch ergänzt]" in _page(client, "impressum")
+    assert "TODO: operator name" in _page(client, "impressum")
     assert client.get("/legal/operator").json()["name"] == ""
 
 

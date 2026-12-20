@@ -133,7 +133,7 @@ window.alertTarget = function (name, list, onClear) {
             const main = document.querySelector("main");
             if (!main) return;
             const english = root.lang === "en";
-            const plan = String(tenant.plan_name || "").replace(/[&<>"']/g, "");
+            const plan = String((window.planName || String)(tenant.plan_name || "")).replace(/[&<>"']/g, "");
             main.innerHTML = `
                 <div class="max-w-xl mx-auto mt-10 bg-white border border-slate-200 rounded-xl p-8 text-center space-y-4">
                     <h2 class="text-xl font-bold">${english ? "Accounting is not part of your plan" : "Buchhaltung ist in deinem Plan nicht enthalten"}</h2>

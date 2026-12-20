@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" data-content-lang="de">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -9,7 +9,8 @@
     <script src="assets/nettodesk.js?v=3"></script>
     <script src="site-logo.js"></script>
     <script src="cookie-notice.js"></script>
-    <script src="operator.js" defer></script>
+    <script src="translations.js"></script>
+    <script src="i18n.js"></script>
 </head>
 <body class="bg-white text-slate-900 min-h-screen">
     <nav class="bg-white border-b border-slate-200 px-6 py-4">
@@ -17,16 +18,17 @@
             <img class="brand-logo" src="assets/nettodesk-logo.svg" alt="NettoDesk" style="height:26px;width:auto" />
         </a>
     </nav>
+    <!-- include:german-only -->
 
     <main class="max-w-3xl mx-auto p-6 py-12 space-y-6 text-slate-600 text-sm leading-relaxed">
         <h1 class="text-3xl font-bold text-slate-900">Datenschutzerklärung</h1>
         <section class="space-y-2">
             <h2 class="text-lg font-bold text-slate-900">1. Verantwortlicher</h2>
             <p>
-                <span data-operator="name">[wird noch ergänzt]</span><br>
-                <span data-operator="street">[wird noch ergänzt]</span><br>
-                <span data-operator="city">[wird noch ergänzt]</span><br>
-                E-Mail: <span data-operator="email">[wird noch ergänzt]</span>
+                {{operator_name}}<br>
+                {{operator_street}}<br>
+                {{operator_city}}<br>
+                E-Mail: {{operator_email}}
             </p>
             <p>Hast du bei einem Händler eingekauft, der NettoDesk nutzt, wende dich bitte an diesen Händler: Er ist für deine Daten verantwortlich.</p>
         </section>
@@ -109,16 +111,17 @@
 
         <section class="space-y-2">
             <h2 class="text-lg font-bold text-slate-900">6. Deine Rechte</h2>
-            <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit (Art. 15 bis 18 und 20 DSGVO). Beruht eine Verarbeitung auf unserem berechtigten Interesse, kannst du ihr widersprechen (Art. 21 DSGVO). Eine Einwilligung kannst du jederzeit mit Wirkung für die Zukunft widerrufen. Deine Kontodaten kannst du in den Einstellungen selbst als Datei herunterladen. Wende dich im Übrigen an <span data-operator="email">[wird noch ergänzt]</span>.</p>
+            <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung und Datenübertragbarkeit (Art. 15 bis 18 und 20 DSGVO). Beruht eine Verarbeitung auf unserem berechtigten Interesse, kannst du ihr widersprechen (Art. 21 DSGVO). Eine Einwilligung kannst du jederzeit mit Wirkung für die Zukunft widerrufen. Deine Kontodaten kannst du in den Einstellungen selbst als Datei herunterladen. Wende dich im Übrigen an {{operator_email}}.</p>
             <p>Du hast außerdem das Recht, dich bei einer Datenschutz-Aufsichtsbehörde zu beschweren (Art. 77 DSGVO), insbesondere an deinem Wohnort, deinem Arbeitsplatz oder am Ort des mutmaßlichen Verstoßes.</p>
         </section>
 
         <section class="space-y-2">
             <h2 class="text-lg font-bold text-slate-900">7. Kontakt</h2>
-            <p>Bei Fragen zum Datenschutz erreichst du uns unter: <span data-operator="email">[wird noch ergänzt]</span></p>
+            <p>Bei Fragen zum Datenschutz erreichst du uns unter: {{operator_email}}</p>
         </section>
 
         <p class="text-slate-400 text-xs">Stand: 16.12.2026</p>
     </main>
+    <!-- include:footer -->
 </body>
 </html>

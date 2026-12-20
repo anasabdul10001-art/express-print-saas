@@ -26,8 +26,45 @@
         return currentLang;
     };
 
+    const LOCALES = { de: "de-DE", en: "en-IE" };
+
+    window.formatNumber = function (value) {
+        return new Intl.NumberFormat(LOCALES[currentLang]).format(value);
+    };
+    window.formatMoney = function (amount, currency) {
+        try {
+            return new Intl.NumberFormat(LOCALES[currentLang], { style: "currency", currency: currency || "EUR" }).format(amount);
+        } catch (err) {
+            return `${Number(amount).toFixed(2)} ${currency}`;
+        }
+    };
+
+    // A text with a count: "key.one" / "key.other" by the plural rules of the
+    // language, "key.unlimited" when there is no count. {n} is the number.
+    window.tn = function (key, count) {
+        if (count === null || count === undefined) return t(`${key}.unlimited`);
+        const form = new Intl.PluralRules(currentLang).select(Number(count)) === "one" ? "one" : "other";
+        return t(`${key}.${form}`).replace("{n}", window.formatNumber(count));
+    };
+
+    // Plan names are stored once (admin panel); names without a translation stay as they are.
+    window.planName = function (name) {
+        const key = `plan.name.${name}`;
+        const text = t(key);
+        return text === key ? name : text;
+    };
+
     function applyTranslations() {
-        document.documentElement.lang = currentLang;
+        // Pages that exist in one language only (data-content-lang) keep that language;
+        // the parts around the text (data-ui-lang, the footer) follow the visitor's choice.
+        const contentLang = document.documentElement.getAttribute("data-content-lang");
+        document.documentElement.lang = contentLang || currentLang;
+        document.querySelectorAll("[data-ui-lang]").forEach((el) => {
+            el.lang = currentLang;
+        });
+        document.querySelectorAll("[data-german-only]").forEach((el) => {
+            el.hidden = currentLang === "de";
+        });
 
         document.querySelectorAll("[data-i18n]").forEach((el) => {
             // A key missing from the loaded texts keeps the wording written in the page.
@@ -40,10 +77,14 @@
         document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
             el.setAttribute("placeholder", t(el.getAttribute("data-i18n-placeholder")));
         });
+        document.querySelectorAll("[data-i18n-content]").forEach((el) => {
+            el.setAttribute("content", t(el.getAttribute("data-i18n-content")));
+        });
         document.querySelectorAll("[data-lang-btn]").forEach((btn) => {
             const active = btn.getAttribute("data-lang-btn") === currentLang;
             btn.classList.toggle("text-brand-deep", active);
             btn.classList.toggle("text-slate-400", !active);
+            btn.setAttribute("aria-pressed", String(active));
         });
 
         // Lets a page's own script re-render dynamic content (e.g. the

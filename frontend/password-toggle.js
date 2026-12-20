@@ -14,14 +14,20 @@
         var btn = document.createElement("button");
         btn.type = "button";
         btn.tabIndex = -1;
-        btn.setAttribute("aria-label", "Passwort anzeigen");
+        function label() {
+            var english = window.getLang && window.getLang() === "en";
+            var hidden = input.type === "password";
+            btn.setAttribute("aria-label", english ? (hidden ? "Show password" : "Hide password") : (hidden ? "Passwort anzeigen" : "Passwort verbergen"));
+        }
+        label();
+        document.addEventListener("langchange", label);
         btn.innerHTML = EYE;
         btn.style.cssText = "position:absolute;top:0;bottom:0;right:0;width:2.5rem;display:flex;align-items:center;justify-content:center;color:#64748b;background:none;border:0;cursor:pointer";
         btn.onclick = function () {
             var show = input.type === "password";
             input.type = show ? "text" : "password";
             btn.innerHTML = show ? EYE_OFF : EYE;
-            btn.setAttribute("aria-label", show ? "Passwort verbergen" : "Passwort anzeigen");
+            label();
         };
         wrap.appendChild(btn);
     }
