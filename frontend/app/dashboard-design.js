@@ -31,6 +31,8 @@
             agentNone: "Kein Print-Agent eingerichtet",
             agentSeen: (name, when) => `${name} · zuletzt gesehen ${when}`,
             chartSub: days => `Letzte ${days} Tage · alle Plattformen`,
+            hints: "Hinweise", orders: "Bestellungen", vsPrev: "vs. vorheriger Zeitraum",
+            newAlerts: n => n === 1 ? "1 neu" : `${n} neu`, allRead: "Alle gelesen",
             plan: name => `${name}-Plan`,
         },
         en: {
@@ -53,6 +55,8 @@
             agentNone: "No print agent set up",
             agentSeen: (name, when) => `${name} · last seen ${when}`,
             chartSub: days => `Last ${days} days · all platforms`,
+            hints: "Alerts", orders: "Orders", vsPrev: "vs. previous period",
+            newAlerts: n => n === 1 ? "1 new" : `${n} new`, allRead: "All read",
             plan: name => `${name} plan`,
         },
     };
@@ -66,7 +70,7 @@
             if (typeof value === "string") el.textContent = value;
         });
         const search = byId("nd-search");
-        if (search) search.placeholder = english() ? "Search product or order …" : "Produkt oder Bestellung suchen …";
+        if (search) search.placeholder = english() ? "Search products & orders …" : "Produkte & Bestellungen suchen …";
     }
 
     function displayName() {
@@ -130,6 +134,11 @@
         if (badge) {
             badge.hidden = !summary.open_orders;
             badge.textContent = summary.open_orders || "";
+        }
+        const od = byId("compare-orders-today");
+        if (od && summary.orders_yesterday !== undefined) {
+            const d = Number(summary.orders_today) - Number(summary.orders_yesterday);
+            od.innerHTML = `<b>${d >= 0 ? "+" : ""}${d}</b> ${english() ? "vs. yesterday" : "vs. gestern"}`;
         }
         bars("nd-bars-open", [70, 62, 80, 58, 66, 52, Math.min(100, 30 + (summary.open_orders || 0) * 4)]);
         bars("nd-bars-stock", [88, 84, 90, 82, 86, 80, 84]);
@@ -229,8 +238,8 @@
             period.dispatchEvent(new Event("change", { bubbles: true }));
             sync();
         });
-        if (metric) metric.addEventListener("change", sync);
-        if (period) period.addEventListener("change", sync);
+        if (metric) metric.addEventListener("change", () => { sync(); loadChartTotal(); });
+        if (period) period.addEventListener("change", () => { sync(); loadChartTotal(); });
         sync();
     }
 
@@ -276,6 +285,63 @@
             .then(renderSparkline).catch(() => {});
     }
 
+    async function loadChartTotal() {
+        const total = byId("nd-chart-total"), delta = byId("nd-chart-delta");
+        const metric = byId("chart-metric"), period = byId("chart-period");
+        if (!total || !metric || !period) return;
+        const days = { "7d": 7, "1m": 30, "3m": 90 }[period.value] || 30;
+        const key = metric.value === "orders" ? "orders" : metric.value;
+        const end = new Date(), start = new Date(end.getTime() - (days * 2 - 1) * 86400000);
+        const iso = d => d.toISOString().slice(0, 10);
+        try {
+            const points = await api(`/orders/profit-history?start=${iso(start)}&end=${iso(end)}&group=day`);
+            const cur = points.slice(-days).reduce((sum, p) => sum + Number(p[key] || 0), 0);
+            const prev = points.slice(0, Math.max(points.length - days, 0))
+                .reduce((sum, p) => sum + Number(p[key] || 0), 0);
+            total.textContent = key === "orders" ? String(Math.round(cur)) : money(cur);
+            if (delta) {
+                const pct = prev ? (cur - prev) / Math.abs(prev) * 100 : 0;
+                delta.textContent = prev ? `${pct >= 0 ? "+" : ""}${pct.toFixed(1).replace(".", ",")} %` : "";
+                delta.classList.toggle("down", pct < 0);
+            }
+        } catch (err) { /* chart itself still renders */ }
+    }
+
+    function decorateAlerts() {
+        const bell = document.querySelector("#nd-bell-slot [data-alert-bell]")
+            || document.querySelector("[data-alert-bell]");
+        const badge = bell && bell.querySelector("span");
+        const count = badge && !badge.classList.contains("hidden")
+            ? parseInt(badge.textContent, 10) || 0 : 0;
+        const dot = byId("nd-nav-hint-dot");
+        if (dot) dot.hidden = !count;
+        const panel = byId("alert-panel");
+        const head = panel && panel.querySelector("h2");
+        if (head) {
+            let pill = head.querySelector(".nd-notif-count");
+            if (!pill) {
+                pill = document.createElement("span");
+                pill.className = "nd-notif-count";
+                head.appendChild(pill);
+            }
+            const label = count ? tr().newAlerts(count) : tr().allRead;
+            if (pill.textContent !== label) pill.textContent = label;
+        }
+    }
+
+    function wireHints() {
+        const link = byId("nd-nav-hints");
+        if (link) link.addEventListener("click", event => {
+            event.preventDefault();
+            const bell = document.querySelector("#nd-bell-slot [data-alert-bell]")
+                || document.querySelector("[data-alert-bell]");
+            if (bell) bell.click();
+        });
+        decorateAlerts();
+        new MutationObserver(decorateAlerts).observe(document.body,
+            { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"] });
+    }
+
     function init() {
         applyText();
         renderGreeting();
@@ -283,6 +349,8 @@
         placeBell();
         wireSearch();
         wireChartControls();
+        wireHints();
+        loadChartTotal();
         loadSummary();
         loadAgent();
         loadPlan();
@@ -290,7 +358,7 @@
         ["sidebar-user-name", "ebay-accounts", "shopify-accounts", "amazon-accounts"]
             .forEach(id => { const el = byId(id); if (el) observer.observe(el, { childList: true, characterData: true, subtree: true }); });
         document.addEventListener("langchange", () => {
-            applyText(); renderGreeting(); renderPlatforms(); renderSummary(); loadAgent(); loadPlan();
+            applyText(); renderGreeting(); renderPlatforms(); renderSummary(); loadAgent(); loadPlan(); loadChartTotal(); decorateAlerts();
         });
         document.addEventListener("datachanged", loadSummary);
         let tries = 0;
