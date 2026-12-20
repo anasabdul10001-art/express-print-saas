@@ -549,7 +549,7 @@
                 document.getElementById("field-default-width").value = data.default_package_width_cm ?? "";
                 document.getElementById("field-default-height").value = data.default_package_height_cm ?? "";
 
-                document.getElementById("subscription-plan-name").innerText = data.plan_name || t("settings.subscriptionNoPlan");
+                document.getElementById("subscription-plan-name").innerText = data.plan_name ? planName(data.plan_name) : t("settings.subscriptionNoPlan");
 
                 const statusLine = document.getElementById("subscription-status-line");
                 if (data.subscription_status) {

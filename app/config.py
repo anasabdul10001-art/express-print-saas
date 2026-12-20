@@ -1,4 +1,8 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
+# Marks a legal detail that is still missing (see operator_* below)
+OPERATOR_TODO = "TODO:"
+
+
 class Settings(BaseSettings):
     database_url: str
     secret_key: str
@@ -118,12 +122,14 @@ class Settings(BaseSettings):
     # legal pages and contracts for offering NettoDesk to others are complete.
     registration_open: bool = False
     # --- Who runs this installation (shown on Impressum, privacy page, terms) ---
-    # Set on the server; deliberately not part of the public repository.
-    operator_name: str = ""
-    operator_street: str = ""
-    operator_city: str = ""  # postcode and town
+    # The one place for the legal identity; every page takes it from here. Enter it on the server
+    # (Render: Environment) as OPERATOR_NAME, OPERATOR_STREET, OPERATOR_CITY, OPERATOR_EMAIL ... -
+    # not in this file, the repository is public. Check with: python scripts/check_legal_identity.py
+    operator_name: str = f"{OPERATOR_TODO} operator name"
+    operator_street: str = f"{OPERATOR_TODO} operator street and house number"
+    operator_city: str = f"{OPERATOR_TODO} operator postcode and town"
     operator_country: str = "Deutschland"
-    operator_email: str = ""  # empty: the address already on the stored Impressum
+    operator_email: str = f"{OPERATOR_TODO} operator e-mail address"  # missing: the address already on the stored Impressum
     operator_phone: str = ""
     operator_vat_id: str = ""
     # § 19 UStG: no VAT on the subscription invoices and prices. Set to false when VAT-liable.

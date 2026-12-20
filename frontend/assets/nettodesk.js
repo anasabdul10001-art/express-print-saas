@@ -69,8 +69,12 @@ tailwind.config = {
         const button = document.createElement("button");
         button.id = "nd-to-top";
         button.type = "button";
-        button.setAttribute("aria-label", "Nach oben");
-        button.title = "Nach oben";
+        const label = () => {
+            button.title = window.getLang && getLang() === "en" ? "Back to top" : "Nach oben";
+            button.setAttribute("aria-label", button.title);
+        };
+        label();
+        document.addEventListener("langchange", label);
         button.textContent = "\u2191";
         button.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:9999;width:44px;height:44px;border-radius:50%;"
             + "border:0;background:#F48050;color:#fff;font-size:22px;line-height:1;cursor:pointer;display:none;"

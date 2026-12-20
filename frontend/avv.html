@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" data-content-lang="de">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,14 +8,16 @@
     <script src="assets/nettodesk.js?v=3"></script>
     <script src="site-logo.js"></script>
     <script src="cookie-notice.js"></script>
-    <script src="operator.js" defer></script>
+    <script src="translations.js"></script>
+    <script src="i18n.js"></script>
 </head>
 <body class="bg-white text-slate-900 min-h-screen">
 <nav class="bg-white border-b border-slate-200 px-6 py-4"><a href="index.html" class="font-bold text-brand-deep">NettoDesk</a></nav>
+    <!-- include:german-only -->
 <main class="max-w-3xl mx-auto p-6 py-12 space-y-6 text-slate-600 text-sm leading-relaxed [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-slate-900 [&_ul]:list-disc [&_ul]:pl-5 [&_section]:space-y-2">
     <h1 class="text-3xl font-bold text-slate-900">Vertrag zur Auftragsverarbeitung (Art. 28 DSGVO)</h1>
-    <p>zwischen dem Kunden („Verantwortlicher“) und <span data-operator="name">[wird noch ergänzt]</span>,
-        <span data-operator="street">[wird noch ergänzt]</span>, <span data-operator="city">[wird noch ergänzt]</span>
+    <p>zwischen dem Kunden („Verantwortlicher“) und {{operator_name}},
+        {{operator_street}}, {{operator_city}}
         („Auftragsverarbeiter“). Er ist Bestandteil des Nutzungsvertrags (<a class="underline" href="policies.html">AGB</a>)
         und wird mit der Registrierung in elektronischer Form geschlossen. Fassung vom 16.12.2026.</p>
 
@@ -97,5 +99,6 @@
             <li>Automatisierte Tests vor Änderungen an der Software.</li>
         </ul></section>
 </main>
+    <!-- include:footer -->
 </body>
 </html>

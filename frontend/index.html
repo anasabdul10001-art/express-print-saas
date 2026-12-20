@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
-    <title>NettoDesk — Dein eBay-Gewinn, klar und aufgeräumt</title>
+    <title data-i18n="title.home">NettoDesk — Dein eBay-Gewinn, klar und aufgeräumt</title>
+    <meta name="description" content="NettoDesk bringt Bestellungen, Lager, Versand und Buchhaltungs-Unterlagen an einen Ort – und zeigt dir für jede Bestellung, was netto bleibt." data-i18n-content="home.heroSubtitle" />
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="assets/nettodesk.js?v=3"></script>
     <script src="cookie-notice.js"></script>
@@ -60,14 +61,14 @@
                     <span class="text-[11px] font-bold bg-cream text-slate-600 px-2 py-1 rounded-full whitespace-nowrap" data-i18n="home.cardExample">Beispielzahlen</span>
                 </div>
                 <dl class="mt-5 text-sm divide-y divide-line">
-                    <div class="flex justify-between gap-3 py-3"><dt data-i18n="home.cardRevenue">Käufer hat bezahlt</dt><dd class="font-semibold whitespace-nowrap">24,90 €</dd></div>
-                    <div class="flex justify-between gap-3 py-3 text-slate-600"><dt data-i18n="home.cardFees">eBay-Gebühren</dt><dd class="whitespace-nowrap">− 3,11 €</dd></div>
-                    <div class="flex justify-between gap-3 py-3 text-slate-600"><dt data-i18n="home.cardLabel">Versandetikett</dt><dd class="whitespace-nowrap">− 4,19 €</dd></div>
-                    <div class="flex justify-between gap-3 py-3 text-slate-600"><dt data-i18n="home.cardGoods">Wareneinsatz</dt><dd class="whitespace-nowrap">− 8,40 €</dd></div>
+                    <div class="flex justify-between gap-3 py-3"><dt data-i18n="home.cardRevenue">Käufer hat bezahlt</dt><dd class="font-semibold whitespace-nowrap" data-eur="24.90">24,90 €</dd></div>
+                    <div class="flex justify-between gap-3 py-3 text-slate-600"><dt data-i18n="home.cardFees">eBay-Gebühren</dt><dd class="whitespace-nowrap" data-eur="-3.11">− 3,11 €</dd></div>
+                    <div class="flex justify-between gap-3 py-3 text-slate-600"><dt data-i18n="home.cardLabel">Versandetikett</dt><dd class="whitespace-nowrap" data-eur="-4.19">− 4,19 €</dd></div>
+                    <div class="flex justify-between gap-3 py-3 text-slate-600"><dt data-i18n="home.cardGoods">Wareneinsatz</dt><dd class="whitespace-nowrap" data-eur="-8.40">− 8,40 €</dd></div>
                 </dl>
                 <div class="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-ink text-white px-5 py-4">
                     <span class="font-semibold" data-i18n="home.cardNet">Netto aus dieser Bestellung</span>
-                    <span class="text-2xl font-extrabold text-brand whitespace-nowrap">9,20 €</span>
+                    <span class="text-2xl font-extrabold text-brand whitespace-nowrap" data-eur="9.20">9,20 €</span>
                 </div>
                 <p class="text-xs text-slate-500 mt-3" data-i18n="home.cardNote">Vor allgemeinen Ausgaben und Steuern. Dafür müssen deine Einkaufspreise hinterlegt sein.</p>
             </div>
@@ -170,64 +171,34 @@
         </section>
     </main>
 
-    <footer class="bg-cream">
-        <div class="max-w-6xl mx-auto px-5 sm:px-6 py-10">
-            <div class="flex flex-col lg:flex-row items-center justify-between gap-6">
-                <a href="index.html" class="shrink-0"><img src="assets/nettodesk-logo.svg" alt="NettoDesk" class="h-7 w-auto" /></a>
-                <div class="flex items-center gap-x-4 gap-y-2 flex-wrap justify-center text-xs font-semibold text-slate-600">
-                    <a href="about.html" class="hover:text-brand-deep" data-i18n="home.footerAbout">Über uns</a>
-                    <a href="faq.html" class="hover:text-brand-deep" data-i18n="home.footerFaq">FAQ</a>
-                    <a href="policies.html" class="hover:text-brand-deep" data-i18n="home.footerPolicies">AGB</a>
-                    <a href="withdrawal.html" class="hover:text-brand-deep" data-i18n="home.footerWithdrawal">Widerrufsrecht</a>
-                    <a href="contact.html" class="hover:text-brand-deep" data-i18n="home.footerContact">Kontakt</a>
-                    <a href="privacy.html" class="hover:text-brand-deep" data-i18n="home.footerPrivacy">Datenschutz</a>
-                    <a href="avv.html" class="hover:text-brand-deep" data-i18n="home.footerAvv">Auftragsverarbeitung</a>
-                    <a href="impressum.html" class="hover:text-brand-deep" data-i18n="home.footerImpressum">Impressum</a>
-                    <a href="cookies.html" class="hover:text-brand-deep" data-i18n="home.footerCookies">Cookie-Hinweis</a>
-                    <a href="help.html" class="hover:text-brand-deep" data-i18n="home.footerHelp">Hilfe-Center</a>
-                    <a href="status.html" class="hover:text-brand-deep" data-i18n="home.footerStatus">Systemstatus</a>
-                    <a href="changelog.html" class="hover:text-brand-deep" data-i18n="home.footerChangelog">Änderungsprotokoll</a>
-                    <a href="integrations.html" class="hover:text-brand-deep" data-i18n="home.footerIntegrations">Integrationen</a>
-                    <a href="partners.html" class="hover:text-brand-deep" data-i18n="home.footerPartners">Partnerprogramm</a>
-                </div>
-            </div>
-            <p class="text-slate-500 text-xs text-center mt-8" data-i18n="home.ebayNote">NettoDesk ist kein Angebot von eBay. eBay ist eine Marke der eBay Inc.</p>
-            <p class="text-slate-500 text-xs text-center mt-2" id="footer-copyright"></p>
-        </div>
-    </footer>
+    <!-- include:footer -->
 
     <script>
-        function setCopyright() {
-            document.getElementById("footer-copyright").innerText = `© ${new Date().getFullYear()} NettoDesk. ${t("home.footerRights")}`;
+        function renderExampleAmounts() {
+            document.querySelectorAll("[data-eur]").forEach(el => {
+                const value = Number(el.dataset.eur);
+                el.textContent = (value < 0 ? "− " : "") + formatMoney(Math.abs(value), "EUR");
+            });
         }
-        setCopyright();
+        renderExampleAmounts();
 
         function esc(value) {
             return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
         }
 
-        function formatPrice(value, currency) {
-            try {
-                return new Intl.NumberFormat(getLang() === "en" ? "en-IE" : "de-DE", { style: "currency", currency: currency || "EUR" }).format(value);
-            } catch (err) {
-                return `${value.toFixed(2)} ${esc(currency)}`;
-            }
-        }
-
         // Plans, prices and limits come from the admin panel - nothing is hard-coded here.
         function renderPricingCard(plan) {
             const price = plan.price_monthly === null || plan.price_monthly === undefined ? null : Number(plan.price_monthly);
-            const amount = price === null ? t("pricing.contact") : price === 0 ? t("pricing.free") : formatPrice(price, plan.currency);
-            const limit = (value, label) => `${value === null || value === undefined ? t("pricing.unlimited") : esc(value)} ${label}`;
-            const lines = [limit(plan.order_limit, t("pricing.limitOrders")), ...(plan.features || []).map(esc)];
+            const amount = price === null ? t("pricing.contact") : price === 0 ? t("pricing.free") : esc(formatMoney(price, plan.currency));
+            const lines = [tn("pricing.limitOrders", plan.order_limit), ...(plan.features || []).map(esc)];
             const highlight = plan.is_recommended;
             return `
                 <div class="relative w-full sm:w-80 bg-white rounded-3xl p-7 flex flex-col ${highlight ? "border-2 border-brand shadow-xl shadow-brand/10" : "border border-line"}">
                     ${highlight ? `<span class="absolute -top-3 left-1/2 -translate-x-1/2 bg-ink text-white text-xs font-bold px-3 py-1 rounded-full">${t("pricing.recommended")}</span>` : ""}
-                    <h3 class="text-lg font-bold">${esc(plan.name)}</h3>
+                    <h3 class="text-lg font-bold">${esc(planName(plan.name))}</h3>
                     <p class="text-slate-500 text-sm mt-1 min-h-[2.5rem]">${esc(plan.description)}</p>
                     <p class="mt-3"><span class="text-3xl font-extrabold">${amount}</span>${price ? `<span class="text-slate-400 text-sm ml-1">${t("pricing.perMonth")}</span>` : ""}</p>
-                    <p class="text-emerald-700 text-sm font-semibold mt-1 min-h-[1.25rem]">${plan.trial_days ? `${esc(plan.trial_days)} ${t("pricing.trialDays")}` : ""}</p>
+                    <p class="text-emerald-700 text-sm font-semibold mt-1 min-h-[1.25rem]">${plan.trial_days ? tn("pricing.trialDays", plan.trial_days) : ""}</p>
                     <ul class="mt-5 mb-7 space-y-3 text-sm text-slate-700 flex-1">
                         ${lines.map(line => `<li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span>${line}</span></li>`).join("")}
                     </ul>
@@ -262,7 +233,7 @@
             }
         }
 
-        document.addEventListener("langchange", () => { setCopyright(); renderPricingGrid(); });
+        document.addEventListener("langchange", () => { renderExampleAmounts(); renderPricingGrid(); });
         loadPricingTeaser();
     </script>
 </body>

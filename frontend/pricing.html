@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
-    <title>Preise — NettoDesk</title>
+    <title data-i18n="title.pricing">Preise — NettoDesk</title>
+    <meta name="description" content="Wähle den Plan, der zu deinem Versandvolumen passt. Monatlich kündbar." data-i18n-content="pricing.subtitle" />
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="assets/nettodesk.js?v=3"></script>
     <script src="cookie-notice.js"></script>
@@ -60,6 +61,8 @@
         </p>
     </main>
 
+    <!-- include:footer -->
+
     <script>
         const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
 
@@ -71,22 +74,7 @@
             if (amount === 0) {
                 return { amount: t("pricing.free"), suffix: "" };
             }
-            let text;
-            try {
-                text = new Intl.NumberFormat(getLang() === "en" ? "en-IE" : "de-DE", { style: "currency", currency: plan.currency || "EUR" }).format(amount);
-            } catch (err) {
-                text = `${amount.toFixed(2)} ${plan.currency}`;
-            }
-            return { amount: text, suffix: t("pricing.perMonth") };
-        }
-
-        function limitLine(value, label) {
-            const text = value === null || value === undefined ? `${t("pricing.unlimited")} ${label}` : `${value} ${label}`;
-            return `
-                <li class="flex items-start gap-3">
-                    <span class="mt-0.5 flex-shrink-0 w-5 h-5 rounded-full bg-brand-soft text-brand-deep flex items-center justify-center text-xs">✓</span>
-                    <span class="text-sm text-slate-600">${text}</span>
-                </li>`;
+            return { amount: formatMoney(amount, plan.currency), suffix: t("pricing.perMonth") };
         }
 
         function featureLine(feature) {
@@ -99,12 +87,11 @@
 
         function renderPlan(plan) {
             const price = formatPrice(plan);
-            const watch = (value, label) => featureLine(value === null || value === undefined ? label : `${value} ${label}`);
             const limits = [
-                limitLine(plan.order_limit, t("pricing.limitOrders")),
-                plan.seller_watch_limit === 0 ? "" : watch(plan.seller_watch_limit, t("pricing.limitSellers")),
-                plan.item_watch_limit === 0 ? "" : watch(plan.item_watch_limit, t("pricing.limitItems")),
-                plan.tracked_search_limit === 0 ? "" : limitLine(plan.tracked_search_limit, t("pricing.limitSearches")),
+                featureLine(tn("pricing.limitOrders", plan.order_limit)),
+                plan.seller_watch_limit === 0 ? "" : featureLine(tn("pricing.limitSellers", plan.seller_watch_limit)),
+                plan.item_watch_limit === 0 ? "" : featureLine(tn("pricing.limitItems", plan.item_watch_limit)),
+                plan.tracked_search_limit === 0 ? "" : featureLine(tn("pricing.limitSearches", plan.tracked_search_limit)),
                 plan.accounting_enabled === false
                     ? `<li class="flex items-start gap-3"><span class="mt-0.5 flex-shrink-0 w-5 h-5 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center text-xs">–</span><span class="text-sm text-slate-400">${t("pricing.accountingNo")}</span></li>`
                     : featureLine(t("pricing.accountingYes")),
@@ -120,13 +107,13 @@
             return `
                 <div class="w-full sm:w-80 bg-white rounded-3xl p-8 flex flex-col ${cardClasses}">
                     ${highlight ? `<span class="absolute -top-3 left-1/2 -translate-x-1/2 bg-ink text-white text-xs font-semibold px-3 py-1 rounded-full">${t("pricing.recommended")}</span>` : ""}
-                    <h3 class="text-lg font-bold">${plan.name}</h3>
+                    <h3 class="text-lg font-bold">${planName(plan.name)}</h3>
                     <p class="text-slate-500 text-sm mt-1 min-h-[2.5rem]">${plan.description || ""}</p>
                     <div class="mt-4 mb-2">
                         <span class="text-3xl font-bold">${price.amount}</span>
                         ${price.suffix ? `<span class="text-slate-400 text-sm ml-1">${price.suffix}</span>` : ""}
                     </div>
-                    ${plan.trial_days ? `<p class="text-emerald-600 text-sm font-semibold mb-4">${plan.trial_days} ${t("pricing.trialDays")}</p>` : '<div class="mb-4"></div>'}
+                    ${plan.trial_days ? `<p class="text-emerald-600 text-sm font-semibold mb-4">${tn("pricing.trialDays", plan.trial_days)}</p>` : '<div class="mb-4"></div>'}
                     <ul class="space-y-3 flex-1">
                         ${limits}
                         ${features}

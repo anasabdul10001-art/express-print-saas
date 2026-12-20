@@ -1,4 +1,7 @@
+import logging
+
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -12,7 +15,7 @@ from app.core.rate_limit import limiter
 from app.core.sentry import init_sentry
 from app import schema_updates
 from app.database import SessionLocal
-from app.services import site_page_fixes
+from app.services import operator_service, public_pages, site_page_fixes
 from app import models  # noqa: F401 - import registers all models with Base, needed for schema_updates below
 from app.routers import account_data, accounting, admin, affiliate_portal, alerts, amazon, amazon_listing, auth, billing, dhl, ebay, ebay_auto_ack, ebay_chat, ebay_create_listing, ebay_feedback, ebay_offers, ebay_returns, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, stock_sync, tenants, uploads, ustva
 
@@ -54,6 +57,10 @@ app.add_middleware(
 # Wrong passages in the public pages stored in the database (see the service).
 with SessionLocal() as _session:
     site_page_fixes.apply(_session)
+    _missing = operator_service.missing(operator_service.details(_session))
+if _missing:
+    logging.getLogger("uvicorn.error").warning(
+        "LEGAL IDENTITY INCOMPLETE - do not take customers yet. Missing: %s", ", ".join(_missing))
 
 app.include_router(auth.router)
 app.include_router(tenants.router)
@@ -106,20 +113,27 @@ def health_check():
 # Serves the frontend (index.html, login.html, app/dashboard.html, app/ebay.html)
 # from the same service, at the same domain, so the API and the UI share one
 # Render deployment. Mounted last so it never shadows the API routes above.
-class _RevalidatingStaticFiles(StaticFiles):
+class _FrontendFiles(StaticFiles):
     """Makes browsers re-check pages and scripts on every visit (a cheap 304 when unchanged).
 
     Without it a browser may keep an old translations.js after a release while it loads the
     new HTML, and new texts then show as their raw keys.
+
+    The public pages are completed first: footer, operator, stored texts (services/public_pages.py).
     """
 
     async def get_response(self, path, scope):
-        response = await super().get_response(path, scope)
+        page = "index.html" if path == "." else path
+        if scope["method"] in ("GET", "HEAD") and public_pages.is_public_page(page):
+            seen = dict(scope["headers"]).get(b"if-none-match", b"").decode("latin-1")
+            response = await run_in_threadpool(public_pages.response, page, seen)
+        else:
+            response = await super().get_response(path, scope)
         response.headers.setdefault("Cache-Control", "no-cache")
         return response
 
 
-app.mount("/", _RevalidatingStaticFiles(directory="frontend", html=True), name="frontend")
+app.mount("/", _FrontendFiles(directory="frontend", html=True), name="frontend")
 
 from app.services import auto_sync, background_jobs, channel_stock_service, retention_service, seller_watch_service  # noqa: E402
 
