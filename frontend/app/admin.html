@@ -61,6 +61,10 @@
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
                     <span data-i18n="nav.admin">Admin</span>
                 </a>
+                <a href="admin-customers.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <span data-i18n="nav.adminCustomers">Kunden</span>
+                </a>
         </nav>
         <a href="settings.html" class="flex items-center gap-3 mx-3 mb-1 p-2 rounded-lg hover:bg-slate-50 transition">
             <span class="flex-shrink-0 w-9 h-9 rounded-full bg-slate-100 overflow-hidden flex items-center justify-center">
@@ -138,6 +142,10 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
                 <span data-i18n="nav.admin">Admin</span>
             </a>
+            <a href="admin-customers.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span data-i18n="nav.adminCustomers">Kunden</span>
+            </a>
             <button onclick="logout(true)" class="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
                 <span data-i18n="nav.logout">Abmelden</span>
@@ -157,6 +165,15 @@
             <h2 class="text-2xl font-bold" data-i18n="admin.title">Plattform-Administration</h2>
             <p class="text-slate-500 text-sm mt-1" data-i18n="admin.subtitle">Nur für dich als Plattform-Betreiber sichtbar - nicht für deine Händler.</p>
         </div>
+
+        <!-- Customers: a page of their own -->
+        <a href="admin-customers.html" class="flex items-center justify-between gap-4 bg-white border border-slate-200 p-6 rounded-xl shadow-sm hover:border-brand transition">
+            <span>
+                <span class="block text-lg font-bold" data-i18n="adminCustomers.title">Kunden</span>
+                <span class="block text-slate-500 text-sm mt-1" data-i18n="adminCustomers.subtitle">Alle registrierten Nutzer: Plan, Preis, Berechtigungen, Daten und Passwort.</span>
+            </span>
+            <span class="text-brand-deep font-semibold text-sm whitespace-nowrap" data-i18n="adminCustomers.open">Öffnen</span>
+        </a>
 
         <!-- Logo -->
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
@@ -488,6 +505,8 @@
             banner.className = `p-3 rounded text-sm text-center ${isError ? "bg-red-50 text-red-700 border border-red-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200"}`;
             setTimeout(() => banner.classList.add("hidden"), 4000);
         }
+
+        function esc(s) { const d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
 
         function euro(value, currency) {
             if (value === null || value === undefined) return "—";
@@ -976,7 +995,7 @@
 
                 const select = document.getElementById("payment-tenant-select");
                 select.innerHTML = `<option value="" data-i18n="admin.confirmPaymentSelectPlaceholder">${t("admin.confirmPaymentSelectPlaceholder")}</option>` +
-                    allTenants.map(tn => `<option value="${tn.id}">${tn.company_name} (${tn.owner_email || "—"})</option>`).join("");
+                    allTenants.map(tn => `<option value="${tn.id}">${esc(tn.company_name)} (${esc(tn.owner_email || "—")})</option>`).join("");
             } catch (err) {
                 // Non-critical - the admin can still fill in a tenant later once this loads.
             }

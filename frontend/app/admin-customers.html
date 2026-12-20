@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+    <title>Kunden — NettoDesk</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="../assets/nettodesk.js?v=3"></script>
+    <script src="trial-guard.js"></script>
+    <script src="layout.js"></script>
+    <script src="../site-logo.js"></script>
+    <script src="../translations.js"></script>
+    <script src="../i18n.js"></script>
+    <script src="../list-numbers.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+    <div class="flex min-h-screen">
+    <aside class="hidden md:flex md:flex-col md:w-60 bg-white border-r border-slate-200 flex-shrink-0">
+        <a href="dashboard.html" class="flex items-center gap-2 p-5 border-b border-slate-100">
+            <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:28px;width:auto" />
+        </a>
+        <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
+                <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                    <span data-i18n="nav.dashboard">Dashboard</span>
+                </a>
+                <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+                    <span data-i18n="nav.products">Produkte</span>
+                </a>
+                <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>
+                    <span data-i18n="nav.orders">Bestellungen</span>
+                </a>
+                <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
+                    <span data-i18n="nav.expenses">Ausgaben</span>
+                </a>
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
+                <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                    <span data-i18n="nav.marketResearch">Marktrecherche</span>
+                </a>
+                <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                    <span data-i18n="nav.labelPrint">Etikett drucken</span>
+                </a>
+                <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                    <span data-i18n="nav.printAgents">Print-Agents</span>
+                </a>
+                <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 hover:text-brand-deep transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <span data-i18n="nav.settings">Einstellungen</span>
+                </a>
+                <a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+                    <span data-i18n="nav.admin">Admin</span>
+                </a>
+                <a href="admin-customers.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <span data-i18n="nav.adminCustomers">Kunden</span>
+                </a>
+        </nav>
+        <a href="settings.html" class="flex items-center gap-3 mx-3 mb-1 p-2 rounded-lg hover:bg-slate-50 transition">
+            <span class="flex-shrink-0 w-9 h-9 rounded-full bg-slate-100 overflow-hidden flex items-center justify-center">
+                <img id="sidebar-avatar-img" class="hidden w-full h-full object-cover" alt="">
+                <span id="sidebar-avatar-initial" class="text-slate-400 text-sm font-bold">?</span>
+            </span>
+            <span class="min-w-0 flex-1">
+                <span id="sidebar-user-name" class="block text-sm font-semibold text-slate-900 truncate">—</span>
+                <span id="sidebar-user-email" class="block text-xs text-slate-400 truncate">—</span>
+            </span>
+        </a>
+        <div class="p-3 border-t border-slate-100">
+            <button onclick="logout(true)" class="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm text-slate-500 hover:bg-slate-50 hover:text-slate-900 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                <span data-i18n="nav.logout">Abmelden</span>
+            </button>
+        </div>
+    </aside>
+
+    <div class="flex-1 min-w-0">
+        <header class="md:hidden bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between sticky top-0 z-10">
+            <a href="dashboard.html" class="flex items-center gap-2">
+                <img class="brand-logo" src="../assets/nettodesk-logo.svg" alt="NettoDesk" style="height:24px;width:auto" />
+            </a>
+            <div class="flex items-center gap-3">
+                <div class="flex items-center gap-1 text-xs font-semibold">
+                    <button type="button" data-lang-btn="de" class="px-1.5 py-1 rounded hover:bg-slate-100 transition">DE</button>
+                    <span class="text-slate-300">|</span>
+                    <button type="button" data-lang-btn="en" class="px-1.5 py-1 rounded hover:bg-slate-100 transition">EN</button>
+                </div>
+                <button onclick="toggleMobileMenu()" class="p-2 -mr-2 text-slate-600" aria-label="Menü öffnen">
+                    <svg id="menu-icon-open" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                    <svg id="menu-icon-close" class="hidden" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+                </button>
+            </div>
+        </header>
+        <div id="mobile-menu" class="hidden md:hidden bg-white border-b border-slate-200 p-3 space-y-1">
+            <a href="dashboard.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+                <span data-i18n="nav.dashboard">Dashboard</span>
+            </a>
+            <a href="products.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg>
+                <span data-i18n="nav.products">Produkte</span>
+            </a>
+            <a href="orders.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h6"/></svg>
+                <span data-i18n="nav.orders">Bestellungen</span>
+            </a>
+            <a href="expenses.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/><path d="M12 1v22"/></svg>
+                <span data-i18n="nav.expenses">Ausgaben</span>
+            </a>
+                <a href="accounting.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M8 16v-5"/><path d="M13 16V8"/><path d="M18 16v-8"/></svg>
+                    <span data-i18n="nav.accounting">Buchhaltung</span>
+                </a>
+            <a href="market-research.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <span data-i18n="nav.marketResearch">Marktrecherche</span>
+            </a>
+            <a href="label-print.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg>
+                <span data-i18n="nav.labelPrint">Etikett drucken</span>
+            </a>
+            <a href="print-agents.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                <span data-i18n="nav.printAgents">Print-Agents</span>
+            </a>
+            <a href="settings.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span data-i18n="nav.settings">Einstellungen</span>
+            </a>
+            <a href="admin.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+                <span data-i18n="nav.admin">Admin</span>
+            </a>
+            <a href="admin-customers.html" class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-semibold bg-brand-soft text-brand-deep">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                <span data-i18n="nav.adminCustomers">Kunden</span>
+            </a>
+            <button onclick="logout(true)" class="flex items-center gap-3 w-full px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-600 hover:bg-slate-50 transition">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                <span data-i18n="nav.logout">Abmelden</span>
+            </button>
+        </div>
+
+        <div class="hidden md:flex justify-end items-center gap-1 px-6 pt-4 text-xs font-semibold">
+            <button type="button" data-lang-btn="de" class="px-1.5 py-1 rounded hover:bg-slate-100 transition">DE</button>
+            <span class="text-slate-300">|</span>
+            <button type="button" data-lang-btn="en" class="px-1.5 py-1 rounded hover:bg-slate-100 transition">EN</button>
+        </div>
+
+    <main class="max-w-6xl mx-auto p-6 space-y-6">
+        <div id="banner" class="hidden p-3 rounded text-sm text-center"></div>
+
+        <!-- List -->
+        <section id="list-view" class="space-y-5">
+            <div>
+                <h2 class="text-2xl font-bold" data-i18n="adminCustomers.title">Kunden</h2>
+                <p class="text-slate-500 text-sm mt-1" data-i18n="adminCustomers.subtitle">Alle registrierten Nutzer: Plan, Preis, Berechtigungen, Daten und Passwort.</p>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-3">
+                <input type="search" id="search" placeholder="Name, E-Mail oder Firma suchen" data-i18n-placeholder="adminCustomers.search" aria-label="Suche" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none sm:max-w-sm">
+                <select id="sort" aria-label="Sortierung" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none sm:max-w-[12rem]">
+                    <option value="newest" data-i18n="adminCustomers.sortNewest">Neueste zuerst</option>
+                    <option value="oldest" data-i18n="adminCustomers.sortOldest">Älteste zuerst</option>
+                    <option value="name" data-i18n="adminCustomers.sortName">Name A–Z</option>
+                </select>
+            </div>
+            <div id="state-filter" class="flex flex-wrap gap-2"></div>
+            <p id="list-message" class="text-slate-500 text-sm" data-i18n="adminCustomers.loading">Wird geladen...</p>
+
+            <div id="table-box" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+                <table data-numbered="table" class="w-full text-sm">
+                    <thead class="text-left text-xs text-slate-500 border-b border-slate-200">
+                        <tr>
+                            <th class="px-3 py-3 font-semibold" data-i18n="adminCustomers.colCustomer">Kunde</th>
+                            <th class="px-3 py-3 font-semibold" data-i18n="adminCustomers.colRegistered">Registriert am</th>
+                            <th class="px-3 py-3 font-semibold" data-i18n="adminCustomers.colPlan">Plan</th>
+                            <th class="px-3 py-3 font-semibold" data-i18n="adminCustomers.colPrice">Preis / Monat</th>
+                            <th class="px-3 py-3 font-semibold" data-i18n="adminCustomers.colAccess">Zugang bis</th>
+                            <th class="px-3 py-3 font-semibold" data-i18n="adminCustomers.colState">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="rows"></tbody>
+                </table>
+            </div>
+            <div id="cards" class="lg:hidden space-y-3"></div>
+        </section>
+
+        <!-- One customer -->
+        <section id="detail-view" class="hidden space-y-6">
+            <button type="button" onclick="showList()" class="text-brand-deep font-semibold text-sm hover:underline">← <span data-i18n="adminCustomers.back">Alle Kunden</span></button>
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <h2 id="d-title" class="text-2xl font-bold [overflow-wrap:anywhere]"></h2>
+                    <p id="d-sub" class="text-slate-500 text-sm mt-1 [overflow-wrap:anywhere]"></p>
+                </div>
+                <span id="d-state"></span>
+            </div>
+            <p id="d-admin" class="hidden bg-slate-100 text-slate-600 rounded-lg p-4 text-sm" data-i18n="adminCustomers.adminAccount">Das ist ein Admin-Konto. Es wird hier nur angezeigt, nicht geändert.</p>
+
+            <div id="d-edit" class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            <form id="plan-form" class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+                <div>
+                    <h3 class="text-lg font-bold" data-i18n="adminCustomers.planTitle">Plan und Preis</h3>
+                    <p class="text-slate-500 text-sm mt-1" data-i18n="adminCustomers.planDesc">Gilt sofort nach dem Speichern und nur für diesen Kunden.</p>
+                </div>
+                <p id="stripe-note" class="hidden bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-3 text-sm" data-i18n="adminCustomers.stripeNote">Für diesen Kunden läuft ein Abo über Stripe, das weiter abbucht. Beende es zuerst in Stripe, dann kannst du hier Plan und Preis ändern.</p>
+                <fieldset id="plan-fields" class="space-y-4 disabled:opacity-50">
+                    <div>
+                        <label for="f-plan" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.colPlan">Plan</label>
+                        <select id="f-plan" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"></select>
+                    </div>
+                    <div role="radiogroup" aria-labelledby="price-label">
+                        <p id="price-label" class="text-xs text-slate-500" data-i18n="adminCustomers.colPrice">Preis / Monat</p>
+                        <label class="flex items-center gap-3 text-sm min-h-[2.5rem]">
+                            <input type="radio" name="price-mode" value="plan" class="accent-brand w-4 h-4">
+                            <span data-i18n="adminCustomers.priceNormal">Normaler Preis</span> <span id="normal-price" class="text-slate-500"></span>
+                        </label>
+                        <label class="flex items-center gap-3 text-sm min-h-[2.5rem]">
+                            <input type="radio" name="price-mode" value="free" class="accent-brand w-4 h-4">
+                            <span data-i18n="adminCustomers.priceFree">Kostenlos</span>
+                        </label>
+                        <label class="flex items-center gap-3 text-sm min-h-[2.5rem]">
+                            <input type="radio" name="price-mode" value="custom" class="accent-brand w-4 h-4">
+                            <span data-i18n="adminCustomers.priceCustom">Eigener Preis (€)</span> <input type="number" step="0.01" min="0.01" id="f-price" aria-label="Eigener Preis (€)" class="w-28 px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:outline-none disabled:bg-slate-50">
+                        </label>
+                    </div>
+                    <div>
+                        <label for="f-until" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.accessUntil">Zugang bis einschließlich (leer = ohne Ende)</label>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input type="date" id="f-until" class="px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:outline-none">
+                            <button type="button" data-months="1" class="px-3 py-2 rounded-lg border border-slate-300 text-sm hover:bg-slate-50" data-i18n="adminCustomers.month1">1 Monat</button>
+                            <button type="button" data-months="3" class="px-3 py-2 rounded-lg border border-slate-300 text-sm hover:bg-slate-50" data-i18n="adminCustomers.month3">3 Monate</button>
+                            <button type="button" data-months="12" class="px-3 py-2 rounded-lg border border-slate-300 text-sm hover:bg-slate-50" data-i18n="adminCustomers.month12">1 Jahr</button>
+                            <button type="button" data-months="0" class="px-3 py-2 rounded-lg border border-slate-300 text-sm hover:bg-slate-50" data-i18n="adminCustomers.noEnd">Ohne Ende</button>
+                        </div>
+                    </div>
+                    <p id="plan-summary" class="bg-brand-soft text-ink rounded-lg p-3 text-sm" aria-live="polite"></p>
+                    <button type="submit" class="bg-brand hover:bg-brand-hover text-ink font-semibold text-sm py-2 px-4 rounded-lg transition disabled:opacity-50" data-i18n="adminCustomers.savePlan">Plan speichern</button>
+                </fieldset>
+            </form>
+
+            <form id="permissions-form" class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+                <div>
+                    <h3 class="text-lg font-bold" data-i18n="adminCustomers.permissionsTitle">Berechtigungen</h3>
+                    <p class="text-slate-500 text-sm mt-1" data-i18n="adminCustomers.permissionsDesc">Standard ist, was der Plan enthält. Hier gibst du diesem Kunden mehr oder weniger. Wechselt er selbst in einen anderen Plan, gilt wieder der Plan.</p>
+                </div>
+                <div id="permission-rows" class="divide-y divide-slate-100"></div>
+                <button type="submit" class="bg-brand hover:bg-brand-hover text-ink font-semibold text-sm py-2 px-4 rounded-lg transition disabled:opacity-50" data-i18n="adminCustomers.savePermissions">Berechtigungen speichern</button>
+            </form>
+
+            <form id="data-form" class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+                <h3 class="text-lg font-bold" data-i18n="adminCustomers.dataTitle">Kundendaten</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="f-name" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.name">Name</label>
+                        <input type="text" id="f-name" maxlength="255" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="f-email" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.email">E-Mail (Anmeldung)</label>
+                        <input type="email" id="f-email" required class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="f-company" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.company">Firma</label>
+                        <input type="text" id="f-company" required maxlength="255" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="f-country" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.country">Land (z. B. DE)</label>
+                        <input type="text" id="f-country" required pattern="[A-Za-z]{2}" maxlength="2" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                    </div>
+                </div>
+                <p class="text-sm font-semibold pt-2" data-i18n="adminCustomers.billingTitle">Rechnungsadresse</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label for="f-billing_name" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.billingName">Name oder Firma</label>
+                        <input type="text" id="f-billing_name" maxlength="255" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="f-billing_street" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.street">Straße und Hausnummer</label>
+                        <input type="text" id="f-billing_street" maxlength="255" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="f-billing_zip" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.zip">Postleitzahl</label>
+                        <input type="text" id="f-billing_zip" maxlength="20" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="f-billing_city" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.city">Ort</label>
+                        <input type="text" id="f-billing_city" maxlength="100" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="f-billing_vat_id" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.vatId">USt-IdNr. (optional)</label>
+                        <input type="text" id="f-billing_vat_id" maxlength="30" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                    </div>
+                </div>
+                <div>
+                    <label for="f-note" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.note">Notiz (nur für dich sichtbar)</label>
+                    <textarea id="f-note" rows="3" maxlength="2000" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none"></textarea>
+                </div>
+                <button type="submit" class="bg-brand hover:bg-brand-hover text-ink font-semibold text-sm py-2 px-4 rounded-lg transition disabled:opacity-50" data-i18n="adminCustomers.saveData">Daten speichern</button>
+            </form>
+
+            <div class="space-y-6">
+                <form id="password-form" class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+                    <div>
+                        <h3 class="text-lg font-bold" data-i18n="adminCustomers.passwordTitle">Passwort</h3>
+                        <p class="text-slate-500 text-sm mt-1" data-i18n="adminCustomers.passwordDesc">Der Kunde bekommt keine E-Mail darüber: Gib ihm das neue Passwort selbst weiter. Das alte gilt dann nicht mehr.</p>
+                    </div>
+                    <div>
+                        <label for="f-password" class="block text-xs text-slate-500 mb-1" data-i18n="adminCustomers.newPassword">Neues Passwort (mindestens 8 Zeichen)</label>
+                        <div class="flex gap-2">
+                            <input type="text" id="f-password" required minlength="8" maxlength="72" autocomplete="off" spellcheck="false" translate="no" class="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none font-mono notranslate">
+                            <button type="button" onclick="suggestPassword()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold py-2 px-4 rounded-lg transition disabled:opacity-50" data-i18n="adminCustomers.suggest">Vorschlagen</button>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="submit" class="bg-brand hover:bg-brand-hover text-ink font-semibold text-sm py-2 px-4 rounded-lg transition disabled:opacity-50" data-i18n="adminCustomers.setPassword">Passwort ändern</button>
+                        <button type="button" id="link-button" onclick="sendPasswordLink()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold py-2 px-4 rounded-lg transition disabled:opacity-50" data-i18n="adminCustomers.sendLink">Stattdessen Link per E-Mail senden</button>
+                    </div>
+                </form>
+
+                <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+                    <div>
+                        <h3 class="text-lg font-bold" data-i18n="adminCustomers.blockTitle">Konto sperren</h3>
+                        <p class="text-slate-500 text-sm mt-1" data-i18n="adminCustomers.blockDesc">Ein gesperrter Kunde kann sich nicht mehr anmelden. Seine Daten bleiben erhalten, ein laufendes Abo wird nicht gekündigt.</p>
+                    </div>
+                    <button type="button" id="block-button" onclick="toggleBlocked()"></button>
+                </div>
+            </div>
+            </div>
+        </section>
+    </main>
+    </div>
+    </div>
+
+    <script>
+        const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
+        const token = localStorage.getItem("access_token");
+        if (!token) window.location.href = "../login.html";
+
+        const el = id => document.getElementById(id);
+        const tx = key => t(`adminCustomers.${key}`);
+        const fill = (key, values) => Object.entries(values).reduce((text, [k, v]) => text.replaceAll(`{${k}}`, v), tx(key));
+        // Customers choose their names themselves, so everything from the server goes through esc().
+        function esc(s) { const d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML.replaceAll('"', "&quot;"); }
+
+        function toggleMobileMenu() {
+            el("mobile-menu").classList.toggle("hidden");
+            el("menu-icon-open").classList.toggle("hidden");
+            el("menu-icon-close").classList.toggle("hidden");
+        }
+        function logout(toHome) {
+            localStorage.removeItem("access_token");
+            window.location.href = toHome ? "../index.html" : "../login.html";
+        }
+        function showBanner(text, isError) {
+            const banner = el("banner");
+            banner.innerText = text;
+            banner.className = `p-3 rounded text-sm text-center ${isError ? "bg-red-50 text-red-700 border border-red-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200"}`;
+            setTimeout(() => banner.classList.add("hidden"), 4000);
+        }
+
+        // The answer's JSON; throws an Error with the server's own message.
+        async function api(path, method = "GET", body) {
+            let response;
+            try {
+                response = await fetch(`${API_URL}${path}`, {
+                    method,
+                    headers: { "Authorization": `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+                    body: body ? JSON.stringify(body) : undefined,
+                });
+            } catch (err) { throw new Error(t("admin.serverError")); }
+            if (response.status === 401) { logout(); throw new Error(t("admin.serverError")); }
+            const data = response.status === 204 ? null : await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error((data && typeof data.detail === "string" && data.detail) || t("admin.saveFailed"));
+            return data;
+        }
+
+        const locale = () => window.getLang() === "en" ? "en-GB" : "de-DE";
+        const euro = (value, currency) => value === null || value === undefined ? tx("contact")
+            : Number(value).toLocaleString(locale(), { style: "currency", currency: currency || "EUR" });
+        const two = { day: "2-digit", month: "2-digit", year: "numeric" };
+        const stamp = iso => new Date(iso).toLocaleDateString(locale(), { ...two, timeZone: "Europe/Berlin" });
+        const day = iso => new Date(`${iso}T12:00:00`).toLocaleDateString(locale(), two);
+
+        const STATES = {
+            paid: "bg-emerald-50 text-emerald-700", free: "bg-sky-50 text-sky-700", open: "bg-slate-100 text-slate-700",
+            trial: "bg-violet-50 text-violet-700", unpaid: "bg-amber-50 text-amber-800", expired: "bg-amber-50 text-amber-800",
+            blocked: "bg-red-50 text-red-700", admin: "bg-slate-800 text-white",
+        };
+        const badge = state => `<span class="inline-block px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${STATES[state]}">${tx(`state_${state}`)}</span>`;
+        const priceText = c => c.plan_id === null ? "—" : Number(c.price) === 0 && c.price !== null ? tx("free") : euro(c.price, c.currency);
+        const priceHtml = c => esc(priceText(c)) + (c.is_special_price && Number(c.price) !== Number(c.plan_price)
+            ? `<span class="block text-xs text-slate-500">${tx("insteadOf")} ${esc(euro(c.plan_price, c.currency))}</span>` : "");
+        const planText = c => c.plan_name || tx("noPlan");
+        const accessText = c => c.access_until ? day(c.access_until) : tx("unlimitedTime");
+        const nameOf = c => c.full_name || c.company_name;
+
+        // ---- list ----
+        let customers = null;
+        let plans = [];
+        let stateFilter = "all";
+
+        function renderList() {
+            if (!customers) return;
+            const counts = {};
+            customers.forEach(c => { counts[c.state] = (counts[c.state] || 0) + 1; });
+            if (stateFilter !== "all" && !counts[stateFilter]) stateFilter = "all";
+            el("state-filter").innerHTML = ["all", ...Object.keys(STATES).filter(s => counts[s])].map(s => `
+                <button type="button" data-state="${s}" aria-pressed="${s === stateFilter}" class="px-3 py-1.5 rounded-full text-sm font-semibold border transition ${s === stateFilter ? "bg-brand text-ink border-brand" : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50"}">${s === "all" ? tx("all") : tx(`state_${s}`)} <span>${s === "all" ? customers.length : counts[s]}</span></button>`).join("");
+
+            const words = el("search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            const found = customers.filter(c => (stateFilter === "all" || c.state === stateFilter)
+                && words.every(w => `${c.full_name || ""} ${c.email} ${c.company_name}`.toLowerCase().includes(w)));
+            const byDate = (a, b) => new Date(b.registered_at) - new Date(a.registered_at);
+            const sort = el("sort").value;
+            found.sort(sort === "name" ? (a, b) => nameOf(a).localeCompare(nameOf(b), "de") : sort === "oldest" ? (a, b) => byDate(b, a) : byDate);
+
+            el("list-message").classList.toggle("hidden", found.length > 0);
+            el("list-message").removeAttribute("data-i18n");
+            el("list-message").textContent = tx("noMatch");
+            el("table-box").classList.toggle("lg:block", found.length > 0);
+            el("rows").innerHTML = found.map(c => `
+                <tr data-id="${c.id}" class="border-b border-slate-100 last:border-0 hover:bg-slate-50 cursor-pointer">
+                    <td class="px-3 py-3 min-w-[13rem] [overflow-wrap:anywhere]"><button type="button" class="block text-left font-semibold text-brand-deep hover:underline">${esc(nameOf(c))}</button>
+                        <span class="block text-slate-500">${esc(c.email)}</span>
+                        ${c.full_name ? `<span class="block text-slate-500 text-xs">${esc(c.company_name)}</span>` : ""}</td>
+                    <td class="px-3 py-3 whitespace-nowrap">${stamp(c.registered_at)}</td>
+                    <td class="px-3 py-3">${esc(planText(c))}</td>
+                    <td class="px-3 py-3 whitespace-nowrap">${priceHtml(c)}</td>
+                    <td class="px-3 py-3 whitespace-nowrap">${accessText(c)}</td>
+                    <td class="px-3 py-3">${badge(c.state)}</td>
+                </tr>`).join("");
+            el("cards").innerHTML = found.map(c => `
+                <button type="button" data-id="${c.id}" class="block w-full text-left bg-white border border-slate-200 rounded-xl shadow-sm p-4">
+                    <span class="flex items-start justify-between gap-3"><span class="font-semibold min-w-0 [overflow-wrap:anywhere]">${esc(nameOf(c))}</span>${badge(c.state)}</span>
+                    <span class="block text-slate-500 text-sm [overflow-wrap:anywhere]">${esc(c.email)}</span>
+                    <span class="block text-sm mt-2">${esc(planText(c))} · ${esc(priceText(c))}</span>
+                    <span class="block text-slate-500 text-xs mt-1">${tx("colRegistered")} ${stamp(c.registered_at)} · ${tx("colAccess")}: ${accessText(c)}</span>
+                </button>`).join("");
+        }
+
+        async function loadList() {
+            try {
+                [customers, plans] = await Promise.all([api("/admin/customers"), api("/admin/plans")]);
+                renderList();
+            } catch (err) {
+                el("list-message").removeAttribute("data-i18n");
+                el("list-message").textContent = tx("loadError");
+            }
+        }
+
+        // ---- one customer ----
+        let current = null;
+
+        function showView(detail) {
+            el("list-view").classList.toggle("hidden", detail);
+            el("detail-view").classList.toggle("hidden", !detail);
+            window.scrollTo(0, 0);
+        }
+        function showList() {
+            current = null;
+            if (new URLSearchParams(location.search).has("id")) history.pushState(null, "", location.pathname);
+            showView(false);
+            loadList();
+        }
+        async function openCustomer(id, push = true) {
+            try {
+                const data = await api(`/admin/customers/${encodeURIComponent(id)}`);
+                if (push) history.pushState(null, "", `?id=${encodeURIComponent(id)}`);
+                fillAll(data);
+                showView(true);
+            } catch (err) { showBanner(err.message, true); }
+        }
+
+        const LIMITS = ["order_limit", "seller_watch_limit", "item_watch_limit", "tracked_search_limit", "accounting_enabled"];
+        const MAY_BE_UNLIMITED = ["order_limit", "tracked_search_limit"];
+
+        function fillAll(data) {
+            current = data;
+            fillHeader();
+            fillPlan();
+            fillPermissions();
+            fillData();
+            el("f-password").value = "";
+        }
+
+        function fillHeader() {
+            const c = current;
+            el("d-title").textContent = nameOf(c);
+            el("d-sub").textContent = [c.email, c.company_name, `${tx("registered")} ${stamp(c.registered_at)}`,
+                c.paid_until && ["paid", "unpaid"].includes(c.state) ? `${tx("paidUntil")} ${day(c.paid_until)}` : ""].filter(Boolean).join(" · ");
+            el("d-state").innerHTML = badge(c.state);
+            el("d-admin").classList.toggle("hidden", c.state !== "admin");
+            el("d-edit").classList.toggle("hidden", c.state === "admin");
+            const blocked = c.state === "blocked";
+            el("block-button").textContent = tx(blocked ? "unblock" : "block");
+            el("block-button").className = `text-sm font-semibold py-2 px-4 rounded-lg transition border disabled:opacity-50 ${blocked ? "border-slate-300 hover:bg-slate-50" : "border-red-300 text-red-700 hover:bg-red-50"}`;
+        }
+
+        const chosenPlan = () => plans.find(p => p.id === el("f-plan").value) || null;
+        const priceMode = () => document.querySelector('input[name="price-mode"]:checked').value;
+
+        function fillPlanOptions(selected) {
+            el("f-plan").innerHTML = `<option value="">${tx("noPlan")}</option>` + plans.map(p =>
+                `<option value="${p.id}">${esc(p.name)} (${esc(euro(p.price_monthly, p.currency))})${p.is_active ? "" : ` – ${t("admin.inactiveBadge")}`}</option>`).join("");
+            el("f-plan").value = selected || "";
+        }
+        function fillPlan() {
+            const c = current;
+            fillPlanOptions(c.plan_id);
+            const mode = !c.is_special_price ? "plan" : Number(c.price) === 0 ? "free" : "custom";
+            document.querySelector(`input[name="price-mode"][value="${mode}"]`).checked = true;
+            el("f-price").value = mode === "custom" ? Number(c.price).toFixed(2) : "";
+            el("f-until").value = c.access_until || "";
+            el("stripe-note").classList.toggle("hidden", !c.stripe_running);
+            el("plan-fields").disabled = c.stripe_running;
+            renderPlanSummary();
+        }
+        // Says in one sentence what saving would mean for the customer.
+        function renderPlanSummary() {
+            const plan = chosenPlan();
+            document.querySelectorAll('input[name="price-mode"]').forEach(r => { if (r.value !== "plan") r.disabled = !plan; });
+            if (!plan) document.querySelector('input[name="price-mode"][value="plan"]').checked = true;
+            el("normal-price").textContent = plan ? `(${euro(plan.price_monthly, plan.currency)})` : "";
+            const mode = priceMode(), until = el("f-until").value, own = el("f-price").value;
+            el("f-price").disabled = mode !== "custom";
+            const normal = plan ? euro(plan.price_monthly, plan.currency) : "";
+            const values = { plan: plan ? plan.name : "", date: until ? day(until) : "", normal,
+                             price: mode === "custom" ? euro(own || 0, plan && plan.currency) : normal };
+            const zero = plan && plan.price_monthly !== null && Number(plan.price_monthly) === 0;
+            const key = !plan ? (until ? "sumNoPlanUntil" : "sumNoPlan")
+                : mode === "custom" && !(Number(own) > 0) ? "sumMissingPrice"
+                : mode === "free" ? (until ? "sumFreeUntil" : "sumFree")
+                : mode === "plan" && zero && !until ? "sumZero"
+                : until ? "sumPriceUntil" : "sumPrice";
+            el("plan-summary").textContent = fill(key, values);
+            el("plan-summary").classList.toggle("hidden", current.stripe_running);  // the note above says what applies
+        }
+
+        function fillPermissions() {
+            const INPUT = "px-3 py-2 rounded-lg bg-white border border-slate-300 text-sm focus:border-brand focus:outline-none";
+            el("permission-rows").innerHTML = LIMITS.map(key => {
+                const p = current.permissions[key];
+                const yesNo = key === "accounting_enabled";
+                const planValue = yesNo ? tx(p.plan === false ? "notIncluded" : "included")
+                    : p.plan !== null ? p.plan : MAY_BE_UNLIMITED.includes(key) ? tx("unlimited") : tx("general");
+                const mode = !p.own ? "plan" : yesNo ? (p.value ? "yes" : "no") : p.value === null ? "unlimited" : "number";
+                const options = [["plan", `${tx("asPlan")} (${planValue})`],
+                    ...(yesNo ? [["yes", tx("included")], ["no", tx("notIncluded")]]
+                        : [["number", tx("ownNumber")], ...(MAY_BE_UNLIMITED.includes(key) ? [["unlimited", tx("unlimited")]] : [])])];
+                return `<div class="py-3 flex flex-wrap items-center justify-between gap-2" data-limit="${key}">
+                    <div class="text-sm"><label for="perm-${key}" class="font-semibold">${tx(`perm_${key}`)}</label>
+                        ${p.used === null ? "" : `<span class="block text-xs text-slate-500">${fill("inUse", { used: p.used })}</span>`}</div>
+                    <div class="flex gap-2">
+                        <select id="perm-${key}" class="${INPUT}">${options.map(([v, label]) => `<option value="${v}" ${v === mode ? "selected" : ""}>${esc(label)}</option>`).join("")}</select>
+                        ${yesNo ? "" : `<input type="number" min="0" step="1" required aria-label="${tx(`perm_${key}`)}: ${tx("ownNumber")}" value="${mode === "number" ? p.value : ""}" class="w-24 ${INPUT} ${mode === "number" ? "" : "hidden"}" ${mode === "number" ? "" : "disabled"}>`}
+                    </div></div>`;
+            }).join("");
+        }
+
+        const BILLING = ["billing_name", "billing_street", "billing_zip", "billing_city", "billing_vat_id"];
+        function fillData() {
+            el("f-name").value = current.full_name || "";
+            el("f-email").value = current.email;
+            el("f-company").value = current.company_name;
+            el("f-country").value = current.country_code;
+            el("f-note").value = current.admin_note || "";
+            BILLING.forEach(key => { el(`f-${key}`).value = current.billing[key] || ""; });
+        }
+
+        // Saves one part; only that part is filled again, so typing in another form is not lost.
+        async function save(button, path, method, body, message, refill) {
+            const id = current.id;
+            button.disabled = true;
+            try {
+                const data = await api(`/admin/customers/${id}${path}`, method, body);
+                if (data && current && current.id === id) { current = data; fillHeader(); if (refill) refill(); }
+                showBanner(tx(message), false);
+            } catch (err) {
+                showBanner(err.message, true);
+            } finally { button.disabled = false; }
+        }
+
+        el("plan-form").addEventListener("submit", event => {
+            event.preventDefault();
+            const mode = priceMode();
+            save(event.submitter, "/plan", "PUT", {
+                plan_id: el("f-plan").value || null, price_mode: mode,
+                custom_price: mode === "custom" && el("f-price").value ? el("f-price").value : null,
+                access_until: el("f-until").value || null,
+            }, "planSaved", () => { fillPlan(); fillPermissions(); });
+        });
+        el("permissions-form").addEventListener("submit", event => {
+            event.preventDefault();
+            const body = {};
+            document.querySelectorAll("[data-limit]").forEach(row => {
+                const mode = row.querySelector("select").value;
+                if (mode === "plan") return;
+                body[row.dataset.limit] = mode === "yes" ? true : mode === "no" ? false
+                    : mode === "unlimited" ? null : Number(row.querySelector("input").value);
+            });
+            save(event.submitter, "/permissions", "PUT", body, "permissionsSaved", fillPermissions);
+        });
+        el("data-form").addEventListener("submit", event => {
+            event.preventDefault();
+            const email = el("f-email").value.trim();
+            if (email !== current.email && !confirm(fill("confirmEmail", { email }))) return;
+            const billing = { billing_country: current.billing.billing_country || "DE" };
+            BILLING.forEach(key => { billing[key] = el(`f-${key}`).value.trim(); });
+            save(event.submitter, "", "PATCH", {
+                full_name: el("f-name").value.trim(), email, company_name: el("f-company").value.trim(),
+                country_code: el("f-country").value.trim().toUpperCase(), admin_note: el("f-note").value.trim(), billing,
+            }, "dataSaved", fillData);
+        });
+        // The password stays in the box after saving, so it can still be copied for the customer.
+        el("password-form").addEventListener("submit", event => {
+            event.preventDefault();
+            if (!confirm(fill("confirmPassword", { email: current.email }))) return;
+            save(event.submitter, "/password", "POST", { new_password: el("f-password").value }, "passwordSaved");
+        });
+        function suggestPassword() {
+            const letters = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789";  // without l, 1, I, O, 0
+            const limit = 256 - 256 % letters.length;
+            let text = "";
+            while (text.length < 14) {
+                const [n] = crypto.getRandomValues(new Uint8Array(1));
+                if (n < limit) text += letters[n % letters.length];
+            }
+            el("f-password").value = text;
+        }
+        function sendPasswordLink() {
+            if (confirm(fill("confirmLink", { email: current.email }))) save(el("link-button"), "/password-link", "POST", undefined, "linkSent");
+        }
+        function toggleBlocked() {
+            const blocked = current.state === "blocked";
+            if (!blocked && !confirm(fill("confirmBlock", { email: current.email }))) return;
+            save(el("block-button"), "/active", "PUT", { active: blocked }, blocked ? "unblocked" : "blocked");
+        }
+
+        el("plan-form").addEventListener("input", renderPlanSummary);
+        document.querySelectorAll("[data-months]").forEach(button => button.addEventListener("click", () => {
+            const months = Number(button.dataset.months);
+            const date = new Date();
+            const dayOfMonth = date.getDate();
+            date.setMonth(date.getMonth() + months);
+            if (date.getDate() !== dayOfMonth) date.setDate(0);  // 31 January + 1 month = end of February
+            const pad = n => String(n).padStart(2, "0");
+            el("f-until").value = months ? `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}` : "";
+            renderPlanSummary();
+        }));
+        el("permission-rows").addEventListener("change", event => {
+            if (event.target.tagName !== "SELECT") return;
+            const input = event.target.parentElement.querySelector("input");
+            if (!input) return;
+            const own = event.target.value === "number";
+            input.disabled = !own;
+            input.classList.toggle("hidden", !own);
+            if (own) input.focus();
+        });
+        el("state-filter").addEventListener("click", event => {
+            const button = event.target.closest("[data-state]");
+            if (button) { stateFilter = button.dataset.state; renderList(); }
+        });
+        el("search").addEventListener("input", renderList);
+        el("sort").addEventListener("change", renderList);
+        [el("rows"), el("cards")].forEach(list => list.addEventListener("click", event => {
+            const row = event.target.closest("[data-id]");
+            if (row) openCustomer(row.dataset.id);
+        }));
+
+        function openFromAddress() {
+            const id = new URLSearchParams(location.search).get("id");
+            if (id) openCustomer(id, false); else { current = null; showView(false); }
+        }
+        window.addEventListener("popstate", () => { openFromAddress(); loadList(); });
+        document.addEventListener("langchange", () => {
+            renderList();
+            if (!current) return;
+            fillHeader();
+            fillPlanOptions(el("f-plan").value);
+            renderPlanSummary();
+            fillPermissions();
+        });
+
+        (async function start() {
+            try {
+                const me = await api("/auth/me");
+                if (!me.is_superadmin) { window.location.href = "dashboard.html"; return; }
+                el("sidebar-user-name").innerText = me.full_name || me.email;
+                el("sidebar-user-email").innerText = me.email;
+                if (me.avatar_url) {
+                    el("sidebar-avatar-img").src = me.avatar_url;
+                    el("sidebar-avatar-img").classList.remove("hidden");
+                    el("sidebar-avatar-initial").classList.add("hidden");
+                } else el("sidebar-avatar-initial").innerText = (me.full_name || me.email).trim().charAt(0).toUpperCase();
+            } catch (err) { showBanner(err.message, true); return; }
+            await loadList();
+            openFromAddress();
+        })();
+    </script>
+    <script src="toast.js"></script>
+</body>
+</html>

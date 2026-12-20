@@ -52,14 +52,15 @@ from app.models.plan import Plan
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.routers.admin import _get_or_create_settings
-from app.schemas.admin import InvoiceOut
-from app.schemas.billing import CheckoutSessionOut, CheckoutSessionRequest, PortalSessionOut
+from app.schemas.admin import InvoiceOut, PlanOut
+from app.schemas.billing import CheckoutSessionOut, CheckoutSessionRequest, MyOfferOut, PortalSessionOut
 from app.schemas.tenant import BillingProfile, BillingProfileOut
 from app.services.billing_service import (
     BILLING_COUNTRIES, BILLING_REQUIRED, billing_profile_complete, deliver_invoice, invoice_vat_rate,
     issue_invoice, month_period, require_invoice_data, stored_pdf, subscription_description, today, welcome_once,
 )
 from app.services import paypal_service
+from app.services.customer_deal import price_for, special_price, start_plan, stripe_running
 from app.services.paypal_service import PaypalError
 from app.services.sales_invoice_service import InvoiceError, pdf_text
 
@@ -76,12 +77,15 @@ def payment_methods_ready():
 
 
 def _plan_and_tenant_for_payment(db: Session, plan_id, current_user: User) -> tuple[Plan, Tenant]:
-    plan = db.query(Plan).filter(Plan.id == plan_id, Plan.is_active == True).first()  # noqa: E712
-    if not plan:
-        raise HTTPException(status_code=404, detail="Plan nicht gefunden")
-    if not plan.stripe_price_id_monthly and not (plan.price_monthly and plan.price_monthly > 0):
-        raise HTTPException(status_code=400, detail="Für diesen Plan ist noch kein Preis hinterlegt.")
     tenant = db.query(Tenant).filter(Tenant.id == current_user.tenant_id).first()
+    plan = db.query(Plan).filter(Plan.id == plan_id).first()
+    # A plan hidden from the pricing page can still be paid for by a customer who was put on it.
+    if not plan or not (plan.is_active or plan.id == tenant.plan_id):
+        raise HTTPException(status_code=404, detail="Plan nicht gefunden")
+    if special_price(tenant, plan) == 0:
+        raise HTTPException(status_code=400, detail="Dieser Plan ist für dich kostenlos freigeschaltet.")
+    if not plan.stripe_price_id_monthly and not (price_for(tenant, plan) or 0) > 0:
+        raise HTTPException(status_code=400, detail="Für diesen Plan ist noch kein Preis hinterlegt.")
     # Without both sides' details no valid invoice could be issued after the payment.
     try:
         require_invoice_data(tenant, _get_or_create_settings(db))
@@ -91,6 +95,18 @@ def _plan_and_tenant_for_payment(db: Session, plan_id, current_user: User) -> tu
                                                         "ausfüllen (derzeit nur Anschriften in Deutschland).")
         raise HTTPException(status_code=503, detail="Die Buchung ist gerade noch nicht möglich.")
     return plan, tenant
+
+
+@router.get("/my-offer", response_model=MyOfferOut)
+def my_offer(
+    current_user: User = Depends(get_current_user_ignoring_trial),
+    db: Session = Depends(get_db),
+):
+    """The account's plan at the price this customer pays, for the plans page. Also answers after the access ended."""
+    tenant = db.query(Tenant).filter(Tenant.id == current_user.tenant_id).first()
+    plan = db.query(Plan).filter(Plan.id == tenant.plan_id).first() if tenant.plan_id else None
+    return MyOfferOut(plan=PlanOut.model_validate(plan) if plan else None, price_monthly=price_for(tenant, plan),
+                      is_special=special_price(tenant, plan) is not None, access_until=tenant.trial_ends_at)
 
 
 @router.post("/free-plan")
@@ -110,7 +126,7 @@ def choose_free_plan(
     if tenant.subscription_status == "active" and tenant.stripe_subscription_id:
         raise HTTPException(status_code=409, detail="Du hast ein laufendes Abo. Bitte kündige es zuerst unter "
                                                     "Einstellungen → Abo verwalten.")
-    tenant.plan_id = plan.id
+    start_plan(tenant, plan.id)
     tenant.trial_ends_at = None
     db.commit()
     return {"plan_name": plan.name}
@@ -140,12 +156,12 @@ def create_checkout_session(
         tenant.stripe_customer_id = customer.id
         db.commit()
 
-    if plan.stripe_price_id_monthly:
+    if plan.stripe_price_id_monthly and special_price(tenant, plan) is None:
         line_item = {"price": plan.stripe_price_id_monthly, "quantity": 1}
     else:  # like Dalilacom: no Stripe Price has to be made for each plan
         line_item = {"quantity": 1, "price_data": {
             "currency": (plan.currency or "EUR").lower(),
-            "unit_amount": int((plan.price_monthly * 100).to_integral_value()),
+            "unit_amount": int((price_for(tenant, plan) * 100).to_integral_value()),
             "recurring": {"interval": "month"},
             "product_data": {"name": f"NettoDesk - {plan.name}"},
         }}
@@ -212,13 +228,8 @@ def get_billing_profile(
     return _profile_out(tenant)
 
 
-@router.put("/profile", response_model=BillingProfileOut)
-def save_billing_profile(
-    payload: BillingProfile,
-    current_user: User = Depends(get_current_user_ignoring_trial),
-    db: Session = Depends(get_db),
-):
-    """Used on invoices issued from now on; issued invoices stay unchanged."""
+def checked_billing_profile(payload: BillingProfile) -> dict:
+    """The invoice address, cleaned; 400 if an invoice could not be issued with it."""
     values = {key: (value or "").strip() for key, value in payload.model_dump().items()}
     values["billing_country"] = values["billing_country"].upper()
     if not all(values[key] for key in BILLING_REQUIRED):
@@ -232,7 +243,17 @@ def save_billing_profile(
             pdf_text(value)
     except InvoiceError as err:
         raise HTTPException(status_code=400, detail=f"{err} Bitte in lateinischen Buchstaben schreiben.")
+    return values
 
+
+@router.put("/profile", response_model=BillingProfileOut)
+def save_billing_profile(
+    payload: BillingProfile,
+    current_user: User = Depends(get_current_user_ignoring_trial),
+    db: Session = Depends(get_db),
+):
+    """Used on invoices issued from now on; issued invoices stay unchanged."""
+    values = checked_billing_profile(payload)
     tenant = db.query(Tenant).filter(Tenant.id == current_user.tenant_id).first()
     for key, value in values.items():
         setattr(tenant, key, value or None)
@@ -293,7 +314,7 @@ def _handle_checkout_completed(db: Session, session: dict) -> None:
     plan_id = _uuid(metadata.get("plan_id"))
     plan = db.query(Plan).filter(Plan.id == plan_id).first() if plan_id else None
     if plan:
-        tenant.plan_id = plan.id
+        start_plan(tenant, plan.id)
     # SEPA and other delayed methods finish checkout before the money arrives:
     # then invoice.paid starts the subscription.
     if session.get("payment_status") in ("paid", "no_payment_required"):
@@ -472,13 +493,14 @@ def create_paypal_order(
 ):
     _require_paypal_configured()
     plan, tenant = _plan_and_tenant_for_payment(db, payload.plan_id, current_user)
-    if not (plan.price_monthly and plan.price_monthly > 0):
+    price = price_for(tenant, plan)
+    if not (price and price > 0):
         raise HTTPException(status_code=400, detail="Für diesen Plan ist noch kein Preis hinterlegt.")
-    if tenant.has_stripe_subscription and tenant.subscription_status in ("active", "trialing", "past_due", "incomplete"):
+    if stripe_running(tenant):
         raise HTTPException(status_code=409, detail="Für dieses Konto läuft bereits ein Abo über Stripe. "
                                                     "Bitte dort verwalten oder zuerst kündigen.")
 
-    payment = PaypalPayment(tenant_id=tenant.id, plan_id=plan.id, amount=plan.price_monthly,
+    payment = PaypalPayment(tenant_id=tenant.id, plan_id=plan.id, amount=price,
                             currency=(plan.currency or "EUR").upper())
     db.add(payment)
     db.commit()
@@ -551,7 +573,7 @@ def settle_paypal_order(db: Session, order_id: str) -> str:
         payment.status = "paid"
         payment.capture_id = capture.get("id")
         payment.paid_at = datetime.now(timezone.utc)
-        tenant.plan_id = payment.plan_id
+        start_plan(tenant, payment.plan_id)
         tenant.subscription_status = "active"
         tenant.trial_ends_at = None
         tenant.current_period_end = datetime.combine(end + timedelta(days=1), datetime.min.time(), BERLIN)

@@ -19,7 +19,7 @@ def _with_plan_name(db: Session, tenant: Tenant) -> TenantOut:
     plan = db.query(Plan).filter(Plan.id == tenant.plan_id).first() if tenant.plan_id else None
     out = TenantOut.model_validate(tenant)
     out.plan_name = plan.name if plan else None
-    out.order_limit = plan.order_limit if plan else None
+    out.order_limit = plan_limit.order_limit(db, tenant.id)[0]
     out.orders_used = plan_limit.used_this_month(db, tenant.id)
     found = plan_features.limits(db, tenant.id)
     out.seller_watch_limit = found["seller_watch_limit"]

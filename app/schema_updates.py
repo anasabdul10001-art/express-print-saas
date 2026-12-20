@@ -157,6 +157,9 @@ COLUMNS = {
         "stock_sync_enabled BOOLEAN NOT NULL DEFAULT false",
         "stock_sync_at TIMESTAMPTZ",
         "stock_sync_error VARCHAR(500)",
+        "custom_price_monthly DECIMAL(10,2)",
+        "plan_overrides JSONB",
+        "admin_note VARCHAR(2000)",
     ],
     "site_settings": [
         "logo_height INTEGER",

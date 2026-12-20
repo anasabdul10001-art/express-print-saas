@@ -56,7 +56,8 @@ SECRET_MARKS = ("password", "_encrypted", "_hash", "signing_jwe", "token")
 
 def _public_columns(table):
     return [c for c in table.columns
-            if not isinstance(c.type, LargeBinary) and not any(mark in c.name for mark in SECRET_MARKS)]
+            if not isinstance(c.type, LargeBinary) and not any(mark in c.name for mark in SECRET_MARKS)
+            and c.name != "admin_note"]  # the operator's own note
 
 
 def collect(db: Session, tenant_id) -> dict:
