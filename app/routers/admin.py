@@ -45,6 +45,7 @@ from app.routers.plans import DEFAULT_SITE_PAGES, _get_or_create_page
 from app.services.billing_service import (
     cancel_invoice, deliver_invoice, issue_invoice, stored_pdf, subscription_description,
 )
+from app.services.customer_deal import price_for
 from app.services.email_service import send_affiliate_password_email
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -302,7 +303,7 @@ def list_all_tenants(
             status=tenant.status,
             plan_id=tenant.plan_id,
             plan_name=plan.name if plan else None,
-            plan_price=plan.price_monthly if plan else None,
+            plan_price=price_for(tenant, plan),
             plan_currency=plan.currency if plan else None,
             owner_email=owner.email if owner else None,
             created_at=tenant.created_at,
@@ -342,8 +343,8 @@ def confirm_payment(
 
     plan = db.query(Plan).filter(Plan.id == tenant.plan_id).first() if tenant.plan_id else None
 
-    net_amount = payload.amount if payload.amount is not None else (plan.price_monthly if plan else None)
-    if net_amount is None:
+    net_amount = payload.amount if payload.amount is not None else price_for(tenant, plan)
+    if not net_amount:  # no price, or free for this customer: nothing to invoice
         raise HTTPException(status_code=400, detail="Kein Betrag verfügbar - bitte einen Betrag angeben.")
 
     description = payload.description or subscription_description(plan.name if plan else None)

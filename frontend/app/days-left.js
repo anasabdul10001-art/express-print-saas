@@ -12,7 +12,9 @@
         if (period > 0) {
             [key, days, end] = ["daysLeft.period", period, tenant.current_period_end];
         } else if (trial > 0) {
-            [key, days, end] = ["daysLeft.trial", trial, tenant.trial_ends_at];
+            // With a price agreed for this customer it is their access that ends, not a trial.
+            const agreed = tenant.custom_price_monthly !== null && tenant.custom_price_monthly !== undefined;
+            [key, days, end] = [agreed ? "daysLeft.access" : "daysLeft.trial", trial, tenant.trial_ends_at];
         } else {
             return null;
         }

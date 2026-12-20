@@ -16,18 +16,16 @@ from app.models.user import User
 # affect actual auth logic.
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
-TRIAL_EXPIRED_DETAIL = "Deine kostenlose Testphase ist abgelaufen. Bitte wähle einen bezahlten Plan, um fortzufahren."
+TRIAL_EXPIRED_DETAIL = "Dein Zugang ist abgelaufen. Bitte wähle einen Plan, um fortzufahren."
 
 
 def trial_expired(tenant: Tenant | None) -> bool:
     """
     True once a tenant's trial deadline has passed. `trial_ends_at` is null
     for tenants that never had a trial (no plan matched at signup, or the
-    plan has no trial_days) - those are never blocked here. There's no
-    "paid/subscribed" flag yet (see app/models/plan.py), so once a trial
-    ends there is currently no way back in except a superadmin manually
-    clearing trial_ends_at - that's the intended behavior until real
-    billing exists.
+    plan has no trial_days) - those are never blocked here. The Super Admin
+    can set the same date for one customer (services/customer_deal.py). The
+    way back in is to pay or to pick the free plan (app/routers/billing.py).
     """
     return tenant is not None and tenant.trial_ends_at is not None and tenant.trial_ends_at < datetime.now(timezone.utc)
 

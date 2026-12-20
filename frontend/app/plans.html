@@ -231,6 +231,9 @@
         let loadedPaymentMethods = null;
         let payReady = { stripe: false, paypal: false };
         let tenant = null;  // plan_name, subscription_status, has_stripe_subscription
+        let offer = null;  // the account's plan at this customer's own price; also there after the access ended
+        const isMine = plan => !!offer && !!offer.plan && offer.plan.id === plan.id;
+        const myPrice = plan => isMine(plan) && offer.is_special ? Number(offer.price_monthly) : null;
 
         // A running card subscription is changed or cancelled in the Stripe
         // portal (settings page), not by paying for a second plan here.
@@ -272,6 +275,7 @@
         }
 
         function planCta(plan, highlight) {
+            if (myPrice(plan) === 0) return "";  // given to this customer for free: nothing to pay
             const ctaClasses = `mt-8 block w-full text-center font-semibold py-2.5 rounded-lg transition ${highlight ? "bg-brand hover:bg-brand-hover text-ink" : "bg-cream border border-line hover:border-brand text-ink"}`;
             if (stripeRunning()) {
                 return `<a href="settings.html" class="${ctaClasses}">${t("settings.subscriptionManage")}</a>`;
@@ -292,7 +296,11 @@
         }
 
         function renderPlan(plan) {
-            const price = formatPrice(plan);
+            const own = myPrice(plan);
+            const normal = formatPrice(plan);
+            const price = own === null ? normal : formatPrice({ ...plan, price_monthly: own });
+            const ownNote = own === null ? "" : `<p class="text-sm mb-4"><span class="text-slate-400 line-through">${normal.amount}</span>
+                <span class="text-emerald-700 font-semibold">${t(own === 0 ? "plans.freeForYou" : "plans.yourPrice")}</span></p>`;
             const lines = [
                 checkLine(esc(tn("pricing.limitOrders", plan.order_limit))),
                 plan.seller_watch_limit === 0 ? null : checkLine(esc(tn("pricing.limitSellers", plan.seller_watch_limit))),
@@ -304,7 +312,7 @@
                 checkLine(esc(t("pricing.allPlansExtras"))),
             ].filter(Boolean).concat((plan.features || []).map(f => checkLine(esc(f)))).join("");
             const highlight = plan.is_recommended;
-            const isCurrent = !!tenant && tenant.subscription_status === "active" && tenant.plan_name === plan.name;
+            const isCurrent = !!tenant && isMine(plan) && (tenant.subscription_status === "active" || own === 0);
             const cardClasses = (highlight || isCurrent) ? "border-2 border-brand shadow-lg relative" : "border border-line shadow-sm relative";
             const badge = isCurrent ? t("pricing.currentPlan") : (highlight ? t("pricing.recommended") : "");
             return `
@@ -316,7 +324,7 @@
                         <span class="text-3xl font-bold">${price.amount}</span>
                         ${price.suffix ? `<span class="text-slate-400 text-sm ml-1">${price.suffix}</span>` : ""}
                     </div>
-                    ${plan.trial_days ? `<p class="text-emerald-600 text-sm font-semibold mb-4">${tn("pricing.trialDays", plan.trial_days)}</p>` : '<div class="mb-4"></div>'}
+                    ${ownNote ? ownNote : plan.trial_days ? `<p class="text-emerald-600 text-sm font-semibold mb-4">${tn("pricing.trialDays", plan.trial_days)}</p>` : '<div class="mb-4"></div>'}
                     <ul class="space-y-3 flex-1">${lines}</ul>
                     ${planCta(plan, highlight)}
                 </div>`;
@@ -392,6 +400,13 @@
             document.getElementById("current-plan").classList.remove("hidden");
         }
 
+        async function loadOffer() {
+            try {
+                const response = await fetch(`${API_URL}/billing/my-offer`, { headers: authHeaders() });
+                if (response.ok) offer = await response.json();
+            } catch (err) { /* then the normal prices are shown */ }
+        }
+
         async function loadPlans() {
             try {
                 const [response, methods] = await Promise.all([
@@ -401,6 +416,8 @@
                 if (methods) payReady = methods;
                 if (!response.ok) throw new Error("request failed");
                 const plans = await response.json();
+                // A plan hidden from the price list still shows to the customer who was put on it.
+                if (offer && offer.plan && !plans.some(isMine)) plans.unshift(offer.plan);
                 document.getElementById("loading-state").classList.add("hidden");
                 if (!plans || !plans.length) { document.getElementById("empty-state").classList.remove("hidden"); return; }
                 loadedPlans = plans;
@@ -426,7 +443,7 @@
 
         document.addEventListener("langchange", () => { renderTenant(); renderAll(); });
         // Tenant first, so the cards know the current plan when they are drawn.
-        loadTenant().finally(() => { loadPlans(); loadPaymentMethods(); });
+        Promise.all([loadTenant(), loadOffer()]).finally(() => { loadPlans(); loadPaymentMethods(); });
     </script>
     <script src="toast.js"></script>
 </body>

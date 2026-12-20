@@ -20,6 +20,7 @@ from app.models.internetmarke import InternetmarkePurchase
 from app.models.plan import Plan
 from app.models.print_job import PrintJob
 from app.models.tenant import Tenant
+from app.services import customer_deal
 
 BERLIN = ZoneInfo("Europe/Berlin")
 LIMIT_STATUS = 403  # not 402: that one sends the browser to the plans page (trial-guard.js)
@@ -34,9 +35,7 @@ def order_limit(db: Session, tenant_id) -> tuple[int | None, str | None]:
     """(limit, plan name). limit None = unlimited."""
     plan = (db.query(Plan).join(Tenant, Tenant.plan_id == Plan.id)
             .filter(Tenant.id == tenant_id).first())
-    if plan is None:
-        return None, None
-    return plan.order_limit, plan.name
+    return customer_deal.limit(db.get(Tenant, tenant_id), plan, "order_limit"), plan.name if plan else None
 
 
 def _counted_orders(tenant_id, since=None):

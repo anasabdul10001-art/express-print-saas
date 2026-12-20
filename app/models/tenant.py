@@ -21,6 +21,11 @@ class Tenant(Base):
     # requests until a real subscription exists - see deps.py.
     trial_ends_at = Column(DateTime(timezone=True), nullable=True)
 
+    # Agreed with this customer by the Super Admin (services/customer_deal.py).
+    custom_price_monthly = Column(DECIMAL(10, 2), nullable=True)
+    plan_overrides = Column(JSONB(none_as_null=True), nullable=True)
+    admin_note = Column(String(2000), nullable=True)  # only the Super Admin sees it
+
     # Set once this tenant has checked out via Stripe at least once (see
     # app/routers/billing.py) - null for a tenant still on trial or paying
     # by a manual method (bank transfer, PayPal, ...).

@@ -5,7 +5,8 @@ accounting pages are included. Every number is set per plan in the admin panel.
 
 No plan = no limits beyond the general maximum (the operator's own account has no plan).
 A plan without a watch number falls back to that general maximum from the settings; a plan
-without a search number allows any number of searches.
+without a search number allows any number of searches. Values agreed with one customer
+(customer_deal.py) come before the plan's.
 """
 
 from fastapi import Depends, HTTPException
@@ -16,6 +17,7 @@ from app.core.deps import get_current_user, get_db
 from app.models.plan import Plan
 from app.models.tenant import Tenant
 from app.models.user import User
+from app.services import customer_deal
 
 LIMIT_STATUS = 403  # not 402: that one sends the browser to the plans page (trial-guard.js)
 FULL_STATUS = 409  # a watch list is full: same answer as before plans had their own numbers
@@ -29,14 +31,16 @@ def plan_of(db: Session, tenant_id) -> Plan | None:
 def limits(db: Session, tenant_id) -> dict:
     """Every service limit of the account's plan; None = unlimited."""
     plan = plan_of(db, tenant_id)
-    sellers = plan.seller_watch_limit if plan and plan.seller_watch_limit is not None else None
-    items = plan.item_watch_limit if plan and plan.item_watch_limit is not None else None
+    tenant = db.get(Tenant, tenant_id)
+    sellers = customer_deal.limit(tenant, plan, "seller_watch_limit")
+    items = customer_deal.limit(tenant, plan, "item_watch_limit")
+    accounting = customer_deal.limit(tenant, plan, "accounting_enabled")
     return {
         "plan_name": plan.name if plan else None,
         "seller_watch_limit": settings.seller_watch_max_per_tenant if sellers is None else sellers,
         "item_watch_limit": settings.item_watch_max_per_tenant if items is None else items,
-        "tracked_search_limit": plan.tracked_search_limit if plan else None,
-        "accounting_enabled": plan.accounting_enabled if plan else True,
+        "tracked_search_limit": customer_deal.limit(tenant, plan, "tracked_search_limit"),
+        "accounting_enabled": True if accounting is None else accounting,
     }
 
 

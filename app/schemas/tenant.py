@@ -91,6 +91,8 @@ class TenantOut(BaseModel):
     # stored, same pattern as app/schemas/admin.py's TenantAdminOut.
     plan_id: uuid.UUID | None = None
     plan_name: str | None = None
+    # This customer's own price for the plan (services/customer_deal.py); 0 = free, None = normal price.
+    custom_price_monthly: Decimal | None = None
     # This calendar month's printed orders against the plan's limit (None = unlimited) - see plan_limit.py.
     order_limit: int | None = None
     orders_used: int | None = None

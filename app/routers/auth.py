@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.services import legal_texts
 from app.config import settings
-from app.core.deps import TRIAL_EXPIRED_DETAIL, get_current_user, get_db, trial_expired
+from app.core.deps import get_current_user, get_db
 from app.core.rate_limit import limiter
 from app.core.security import create_access_token, generate_api_key, hash_api_key, hash_password, verify_password
 from app.models.affiliate import Affiliate, AffiliateReferral
@@ -124,16 +124,17 @@ def login(request: Request, payload: LoginRequest, db: Session = Depends(get_db)
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Dieses Konto ist gesperrt. Bitte kontaktiere uns.")
+
     # Super Admins have their own dedicated sign-in (see /auth/admin-login)
     # and are deliberately not allowed through the regular, publicly linked
     # login page at all.
     if user.is_superadmin:
         raise HTTPException(status_code=403, detail="Bitte nutze die Admin-Anmeldung, um dich einzuloggen.")
 
-    tenant = db.query(Tenant).filter(Tenant.id == user.tenant_id).first()
-    if trial_expired(tenant):
-        raise HTTPException(status_code=402, detail=TRIAL_EXPIRED_DETAIL)
-
+    # An account whose free time is over still signs in: every page but the plans and the payment
+    # answers 402 (core/deps.py), and without signing in nobody could pay to get back in.
     token = create_access_token({"sub": str(user.id), "tenant_id": str(user.tenant_id)})
     return TokenResponse(access_token=token)
 
@@ -158,6 +159,17 @@ def admin_login(request: Request, payload: LoginRequest, db: Session = Depends(g
     return TokenResponse(access_token=token)
 
 
+def issue_password_reset_link(db: Session, user: User) -> str:
+    raw_token = generate_api_key()
+    db.add(PasswordResetToken(
+        user_id=user.id,
+        token_hash=hash_api_key(raw_token),
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=RESET_TOKEN_TTL_HOURS),
+    ))
+    db.commit()
+    return f"{settings.frontend_url}/reset-password.html?token={raw_token}"
+
+
 @router.post("/forgot-password")
 def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db)):
     """
@@ -168,15 +180,7 @@ def forgot_password(payload: ForgotPasswordRequest, db: Session = Depends(get_db
     user = db.query(User).filter(User.email == payload.email).first()
 
     if user:
-        raw_token = generate_api_key()
-        db.add(PasswordResetToken(
-            user_id=user.id,
-            token_hash=hash_api_key(raw_token),
-            expires_at=datetime.now(timezone.utc) + timedelta(hours=RESET_TOKEN_TTL_HOURS),
-        ))
-        db.commit()
-
-        reset_link = f"{settings.frontend_url}/reset-password.html?token={raw_token}"
+        reset_link = issue_password_reset_link(db, user)
         try:
             send_password_reset_email(user.email, reset_link)
         except RuntimeError:
