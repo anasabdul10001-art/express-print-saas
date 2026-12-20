@@ -128,6 +128,9 @@ def entries(db: Session, tenant_id, start: date, end: date) -> tuple[list[dict],
             if rest:
                 own_sale_fee = kind == "sale_fees" and not order.ebay_account_id
                 add(sale_day, kind, rest, reference, None if own_sale_fee else order.id)
+        if not canceled and order.own_label_cost:
+            # Own DHL contract or uploaded PDF: the day it was paid is not known, so the order's day counts.
+            add(sale_day, "labels", order.own_label_cost, reference, order.id)
         if not canceled and order.return_shipping_cost:
             add(sale_day, "return_shipping", order.return_shipping_cost, reference, order.id)
 

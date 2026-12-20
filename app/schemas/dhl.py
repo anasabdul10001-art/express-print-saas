@@ -1,9 +1,27 @@
 from datetime import datetime
+from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 DhlStatus = Literal["CONNECTED", "DISCONNECTED", "ERROR"]
+
+
+class LabelTier(BaseModel):
+    max_kg: Decimal = Field(..., gt=0, le=Decimal("31.5"), decimal_places=3)
+    price: Decimal = Field(..., ge=0, le=1000, decimal_places=2)
+
+
+class LabelPrices(BaseModel):
+    dhl: list[LabelTier] = Field(default_factory=list, max_length=12)
+    pdf: Decimal | None = Field(None, ge=0, le=1000, decimal_places=2)
+
+    @field_validator("dhl")
+    @classmethod
+    def one_price_per_weight(cls, tiers):
+        if len({t.max_kg for t in tiers}) != len(tiers):
+            raise ValueError("Jedes Gewicht darf nur einmal vorkommen.")
+        return sorted(tiers, key=lambda t: t.max_kg)
 
 
 class DhlAccountConnect(BaseModel):

@@ -674,6 +674,7 @@
 
                 const warn = [];
                 if (t.orders_missing_cost > 0) warn.push(`${t.orders_missing_cost} Bestellung(en) ohne Produktkosten – das Verkaufsergebnis ist zu hoch. Kosten unter „Produkte“ eintragen.`);
+                if (t.orders_missing_label_price > 0) warn.push(`${t.orders_missing_label_price} Bestellung(en) mit offenem Etikettpreis – das Ergebnis ist zu hoch. Preis unter „Bestellungen“ eintragen.`);
                 if (t.orders_missing_fees > 0) warn.push(`${t.orders_missing_fees} Bestellung(en) ohne eBay-Gebühren – unter „Bestellungen“ mit eBay synchronisieren.`);
                 document.getElementById("warnings").innerHTML = warn.map(warnBox).join("");
 

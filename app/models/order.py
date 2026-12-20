@@ -70,6 +70,10 @@ class Order(Base):
     # From eBay's Finances API: what the seller paid for the shipping label of this order,
     # and the part of the fees eBay gave back when the order was (partly) refunded.
     shipping_label_cost = Column(DECIMAL(10, 2), nullable=True)
+    # What a label bought elsewhere cost: the seller's own DHL contract or an uploaded PDF (see
+    # label_price_service). label_price_open: such a label was printed but nobody knows its price yet.
+    own_label_cost = Column(DECIMAL(10, 2), nullable=True)
+    label_price_open = Column(Boolean, nullable=False, default=False, server_default=text("false"))
     # The Deutsche Post stamp this order gets from its products' postage setup, written when the order
     # arrives and kept up to date while it is open; postage_reason says why the seller has to choose instead.
     postage_code = Column(Integer, nullable=True)
