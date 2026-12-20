@@ -9,6 +9,20 @@
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
     <script src="../list-numbers.js"></script>
+    <style>
+        /* Conversations as cards. Written here, not as Tailwind classes: those arrive a moment after a change,
+           too late to scroll to the chosen card. */
+        #chat-list { display: grid; gap: .75rem; padding: .25rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
+        .split #chat-list { display: flex; overflow-x: auto; position: relative; }
+        .split #chat-list > button { flex: 0 0 15rem; min-width: 0; }
+        .split #chat-view { margin-top: .5rem; }
+        @media (min-width: 640px) {
+            .split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1rem; align-items: start; }
+            .split #chat-list { flex-direction: column; overflow: hidden auto; max-height: 85vh; }
+            .split #chat-list > button { flex: none; }
+            .split #chat-view { margin-top: .25rem; }
+        }
+    </style>
 </head>
 <body class="bg-slate-50 text-slate-900">
 <main class="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
@@ -54,74 +68,94 @@ async function api(path, options) {
 }
 
 const numbered = html => `<div data-numbered="list" class="space-y-3">${html}</div>`;
-// Translations are only for reading: what goes to eBay stays German.
-const LANGS = { ar: "Arabisch (العربية)", en: "Englisch", tr: "Türkisch", ru: "Russisch", uk: "Ukrainisch", pl: "Polnisch" };
-let LANG = LANGS[localStorage.getItem("translate_lang")] ? localStorage.getItem("translate_lang") : "ar";
+// Translations are only for reading and off until the seller picks a language (kept on this device).
+const LANGS = { ar: "Arabisch (العربية)", de: "Deutsch", en: "Englisch", es: "Spanisch", fr: "Französisch", it: "Italienisch", nl: "Niederländisch", pl: "Polnisch", ru: "Russisch", tr: "Türkisch", uk: "Ukrainisch" };
+let LANG = LANGS[localStorage.getItem("translate_to")] ? localStorage.getItem("translate_to") : "";
 const RTL = ["ar"];
-function setLang(v) { LANG = v; localStorage.setItem("translate_lang", v); }
-// --- Nachrichten: conversations like a chat, with translation and a drafted answer ---
+function setLang(v) {
+    LANG = v;
+    if (v) localStorage.setItem("translate_to", v); else localStorage.removeItem("translate_to");
+    if (CHAT) CHAT.ai_failed = null;
+    renderChat();
+}
+// --- Nachrichten: conversations like a chat, with an optional translation and a drafted answer ---
 let CHATS = [], NOTICES = [], AI = false, AI_AUTO = false, CHAT = null, CHAT_ERRORS = [];
 const DRAFTS = {}, RUNNING = {};
 const CHAT_LINES = 8; // ai_reply_service.CHAT_LINES
 const chatId = c => c.account_id + "|" + c.partner.toLowerCase();
 // the automatic confirmation says nothing about the matter, so the AI does not need it
 const aiLines = c => c.messages.filter(m => m.text && !m.auto).slice(-CHAT_LINES);
-const aiKey = c => "chat_ai|" + chatId(c) + "|" + (aiLines(c).slice(-1)[0] || {}).id + "|" + LANG;
+const aiKey = c => "chat_ai2|" + chatId(c) + "|" + (aiLines(c).slice(-1)[0] || {}).id;
+// { translations: {language: [one per line]}, reply, reply_language, reply_translations: {language: text} }
 function aiResult(c) { try { return JSON.parse(sessionStorage.getItem(aiKey(c))); } catch (e) { return null; } }
+const draftOf = c => DRAFTS[chatId(c)] || { text: "", translations: {} };
 function chatTime(v) {
     const d = new Date(v || "");
     return isNaN(d) ? "" : d.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
-async function showMessages() {
+// Opens with the list only: the seller picks the conversation. "Aktualisieren" keeps the open one.
+async function showMessages(keep) {
     const data = await api("/ebay/chats");
     CHATS = data.chats; NOTICES = data.notices; AI = data.ai_configured; AI_AUTO = data.ai_auto; CHAT_ERRORS = data.errors;
-    const before = CHAT;
+    const before = keep ? CHAT : null;
     CHAT = null;
     panel.innerHTML = errorsBox(CHAT_ERRORS) + `
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-600">
-            ${AI ? `<label class="flex items-center gap-2"><input type="checkbox" id="ai-auto" ${AI_AUTO ? "checked" : ""} onchange="setAuto(this)"> Automatisch übersetzen und Antwort vorschlagen</label>
-            <label class="flex items-center gap-2">Sprache
-                <select onchange="setLang(this.value); renderChat()" class="p-1 border border-slate-300 rounded">${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === LANG ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>` : ""}
-            <button onclick="open('messages')" class="underline">Aktualisieren</button>
-            <a class="underline" href="settings.html#benachrichtigungen">Automatische Eingangsbestätigung</a>
+        <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-600">
+            ${AI ? `<label class="flex items-center gap-2">Übersetzen
+                <select id="translate-to" onchange="setLang(this.value)" class="p-1 border border-slate-300 rounded"><option value="">Aus</option>${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === LANG ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+            <label class="flex items-center gap-2"><input type="checkbox" id="ai-auto" ${AI_AUTO ? "checked" : ""} onchange="setAuto(this)"> Antwort automatisch vorschlagen</label>` : ""}
+            <button onclick="open('messages', true)" class="underline">Aktualisieren</button>
+            <details class="basis-full"><summary class="cursor-pointer w-fit text-xs text-slate-500">Hinweise und Einstellungen</summary>
+                <p class="mt-1 text-xs text-slate-500">${AI ? "Übersetzen und Vorschlagen sind freiwillig. Nur wenn du sie nutzt, gehen die Texte des geöffneten Gesprächs an einen KI-Dienst. Erkannte Namen, Adressen und Nummern werden vorher unkenntlich gemacht. An den Käufer geht nur, was du selbst abschickst." : "Übersetzung und Antwortvorschläge sind nicht eingeschaltet."}
+                <a class="underline" href="settings.html#benachrichtigungen">Automatische Eingangsbestätigung einstellen</a></p></details>
         </div>
-        ${AI ? `<p class="text-xs text-slate-400">Beim Öffnen eines Gesprächs gehen dessen Texte an einen KI-Dienst. Erkannte Namen, Adressen und Nummern werden vorher unkenntlich gemacht. Gesendet wird an den Käufer nur, was du selbst abschickst.</p>` : `<p class="text-xs text-slate-400">Übersetzung und Antwortvorschläge sind nicht eingeschaltet.</p>`}
-        <div class="bg-white border border-slate-200 rounded-xl overflow-hidden md:grid md:grid-cols-[18rem_minmax(0,1fr)]">
-            <div id="chat-list" class="md:border-r border-slate-200 md:max-h-[75vh] overflow-y-auto"></div>
-            <div id="chat-view" class="hidden md:block min-w-0"></div>
-        </div>`;
+        <div id="chat-split">
+            <div id="chat-list"></div>
+            <div id="chat-view" class="min-w-0"></div>
+        </div>
+        <div id="chat-notices"></div>`;
+    document.getElementById("chat-notices").innerHTML = NOTICES.length ? `<details class="bg-white border border-slate-200 rounded-xl px-4 py-3 text-sm"><summary class="cursor-pointer text-slate-500">Mitteilungen von eBay (${NOTICES.length})</summary>
+        <div class="mt-2 space-y-2">${NOTICES.map(n => `<div><span class="text-xs text-slate-500">${esc(chatTime(n.date))}</span><br>${esc(n.subject)}</div>`).join("")}
+        <p class="text-xs text-slate-500">Den ganzen Text siehst du bei eBay.</p></div></details>` : "";
     const again = before && CHATS.find(c => chatId(c) === chatId(before));
     if (again) openChat(CHATS.indexOf(again));
-    else if (window.matchMedia("(min-width: 768px)").matches && CHATS.length) openChat(Math.max(0, CHATS.findIndex(c => c.open)));
     else { renderList(); renderChat(); }
 }
+// Every conversation is a card of its own. With one open the screen is split: the cards stay on the
+// left, the answer is on the right; on phones the cards become a row above it.
 function renderList() {
-    const rows = CHATS.map((c, i) => {
+    const list = document.getElementById("chat-list");
+    if (!list) return; // another tab is open by now
+    const place = [list.scrollLeft, list.scrollTop];
+    document.getElementById("chat-split").classList.toggle("split", !!CHAT);
+    list.innerHTML = CHATS.map((c, i) => {
         const last = c.messages.filter(m => !m.auto).slice(-1)[0] || c.messages[c.messages.length - 1];
-        return `<button onclick="openChat(${i})" class="block w-full text-left px-4 py-3 border-b border-slate-100 ${c === CHAT ? "bg-orange-50" : "hover:bg-slate-50"}">
-            <span class="flex justify-between gap-2 text-sm"><b class="truncate">${esc(c.partner)}</b><span class="text-xs text-slate-400 whitespace-nowrap">${esc(chatTime(c.date))}</span></span>
-            <span class="block text-xs text-slate-500 truncate">${last.mine ? "Du: " : ""}${esc(last.text || "Text nicht erkannt")}</span>
-            ${c.open ? `<span class="inline-block mt-1 text-xs bg-amber-100 text-amber-800 rounded px-2 py-0.5">Antwort offen</span>` : ""}
+        return `<button onclick="openChat(${i})" aria-pressed="${c === CHAT}" class="flex flex-col items-stretch justify-start text-left bg-white rounded-xl border-2 p-4 shadow-sm transition ${c === CHAT ? "border-brand bg-orange-50" : "border-slate-200 hover:border-orange-300"}">
+            <span class="flex items-center gap-3">
+                <span aria-hidden="true" class="w-9 h-9 shrink-0 rounded-full bg-orange-100 text-brand-deep font-bold flex items-center justify-center">${esc([...c.partner][0].toUpperCase())}</span>
+                <span class="min-w-0 flex-1"><b class="block truncate">${esc(c.partner)}</b><span class="block text-xs text-slate-500">${esc(chatTime(c.date))}</span></span>
+                ${c.open ? `<span class="shrink-0 text-xs font-semibold bg-amber-100 text-amber-900 rounded-full px-2 py-1">Offen</span>` : `<span class="shrink-0 text-xs text-emerald-800 bg-emerald-50 rounded-full px-2 py-1">Beantwortet</span>`}
+            </span>
+            <span class="mt-2 text-sm text-slate-700 line-clamp-2 break-words">${last.mine ? "Du: " : ""}${esc(last.text || "Text nicht erkannt")}</span>
         </button>`;
-    }).join("");
-    const notices = NOTICES.length ? `<details class="px-4 py-3 text-sm"><summary class="cursor-pointer text-slate-500">Mitteilungen von eBay (${NOTICES.length})</summary>
-        <div class="mt-2 space-y-2">${NOTICES.map(n => `<div><span class="text-xs text-slate-400">${esc(chatTime(n.date))}</span><br>${esc(n.subject)}</div>`).join("")}
-        <p class="text-xs text-slate-400">Den ganzen Text siehst du bei eBay.</p></div></details>` : "";
-    document.getElementById("chat-list").innerHTML = (rows || "<p class='p-4 text-sm text-slate-500'>Keine Nachrichten in den letzten 60 Tagen.</p>") + notices;
+    }).join("") || "<p class='bg-white border border-slate-200 rounded-xl p-4 text-sm text-slate-500'>Keine Nachrichten in den letzten 60 Tagen.</p>";
+    [list.scrollLeft, list.scrollTop] = place;
 }
 function openChat(i) {
     CHAT = CHATS[i];
-    document.getElementById("chat-list").classList.add("hidden", "md:block");
-    document.getElementById("chat-view").classList.remove("hidden");
     renderList();
     renderChat();
+    // the cards move when the screen splits: keep the chosen one and the conversation in sight
+    const list = document.getElementById("chat-list"), card = list.children[i], split = document.getElementById("chat-split");
+    if (card.offsetLeft < list.scrollLeft || card.offsetLeft + card.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = card.offsetLeft - 4;
+    if (card.offsetTop < list.scrollTop || card.offsetTop + card.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = card.offsetTop - 4;
+    if (split.getBoundingClientRect().top < 0 || window.innerWidth < 640) split.scrollIntoView();
 }
-function closeChat() { // phones show either the list or the conversation
+function closeChat() {
     CHAT = null;
-    document.getElementById("chat-list").classList.remove("hidden");
-    document.getElementById("chat-view").classList.add("hidden");
     renderList();
+    renderChat();
 }
 function translated(text, onDark) {
     const rtl = RTL.includes(LANG);
@@ -130,10 +164,13 @@ function translated(text, onDark) {
 function renderChat() {
     const view = document.getElementById("chat-view"), c = CHAT;
     if (!view) return;
-    if (!c) { view.innerHTML = "<p class='p-6 text-sm text-slate-400'>Wähle links ein Gespräch.</p>"; return; }
-    const d = AI ? aiResult(c) : null, lines = aiLines(c), running = RUNNING[aiKey(c)];
+    view.className = c ? "min-w-0 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm" : "hidden";
+    if (!c) { view.innerHTML = ""; return; }
+    const d = AI ? aiResult(c) : null, lines = aiLines(c), translations = LANG && d && d.translations[LANG];
+    const box = document.getElementById("chat-text"), typing = box && document.activeElement === box && view.dataset.chat === chatId(c) ? [box.selectionStart, box.selectionEnd] : null;
+    view.dataset.chat = chatId(c);
     const bubbles = c.messages.map(m => {
-        const t = d && d.translations[lines.indexOf(m)];
+        const found = translations && translations[lines.indexOf(m)], t = found && found.trim() !== m.text.trim() ? found : "";
         return `<div class="flex ${m.mine ? "justify-end" : "justify-start"}"><div class="max-w-[85%] min-w-0 rounded-2xl px-4 py-2 text-sm ${m.mine ? "bg-orange-50 border border-orange-200" : "bg-white border border-slate-200"}">
             <div class="whitespace-pre-wrap">${m.text ? esc(m.text) : "<span class='text-slate-400'>Text nicht erkannt. Bitte bei eBay ansehen.</span>"}</div>
             ${t ? translated(t, m.mine) : ""}
@@ -142,76 +179,104 @@ function renderChat() {
     }).join("");
     view.innerHTML = `
         <div class="px-4 py-3 border-b border-slate-200 text-sm">
-            <button onclick="closeChat()" class="md:hidden mb-2 font-semibold text-brand-deep">← Alle Gespräche</button>
+            <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
             <div><b>${esc(c.partner)}</b> <span class="text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
             ${c.title || c.item_id ? `<div class="text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
         </div>
-        <div id="chat-bubbles" class="bg-slate-50 p-4 space-y-3 max-h-[50vh] overflow-y-auto">${bubbles}</div>
-        <div id="chat-ai" class="px-4 pt-3 text-sm"></div>
-        ${c.reply_to ? `<div class="p-4 pt-2 space-y-2">
-            <textarea id="chat-text" maxlength="2000" rows="6" placeholder="Antwort auf Deutsch" oninput="draftChanged()" class="w-full border border-slate-300 rounded-lg p-2 text-sm"></textarea>
-            <div id="chat-text-tr"></div>
-            <div class="flex flex-wrap gap-2">
-                <button id="chat-send" onclick="sendReply()" class="bg-slate-900 text-white text-sm font-semibold px-4 py-2 rounded">An ${esc(c.partner)} senden</button>
-                ${AI ? `<button id="chat-retranslate" onclick="retranslate(this)" class="hidden border border-sky-300 text-sky-800 bg-white text-sm font-semibold px-3 py-2 rounded">Meine Änderung übersetzen</button>
-                <button onclick="assist(true)" class="border border-slate-300 bg-white text-sm px-3 py-2 rounded">Neuer Vorschlag</button>` : ""}
+        <div id="chat-bubbles" class="bg-slate-50 p-4 space-y-3 max-h-[36vh] overflow-y-auto">${bubbles}</div>
+        <div id="chat-ai" role="status" class="px-4 pt-3 text-sm"></div>
+        ${c.reply_to ? `<div class="p-4 pt-2 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <label id="chat-title" for="chat-text" class="font-bold"></label>
+                ${AI && lines.length ? `<button id="chat-suggest" onclick="assist({ draft: true, again: true })" class="border border-slate-300 bg-white text-sm font-semibold px-3 py-2 rounded"></button>` : ""}
             </div>
-            <p id="chat-note" class="text-xs"></p>
+            <textarea id="chat-text" maxlength="2000" rows="5" placeholder="Deine Antwort" oninput="draftChanged()" class="w-full border border-slate-300 rounded-lg p-3 text-sm"></textarea>
+            <button id="chat-send" onclick="sendReply()" class="w-full bg-brand hover:bg-brand-hover text-ink text-base font-bold px-5 py-3.5 rounded-xl shadow-md disabled:opacity-50 disabled:shadow-none flex items-center justify-center gap-2 min-w-0">
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/></svg>
+                <span class="truncate">Antwort an ${esc(c.partner)} senden</span></button>
+            <p id="chat-note" role="status" class="text-sm"></p>
+            <div id="chat-text-tr"></div>
+            ${AI ? `<button id="chat-retranslate" onclick="retranslate()" class="hidden border border-sky-300 text-sky-800 bg-white text-sm font-semibold px-3 py-2 rounded">Meine Antwort übersetzen</button>` : ""}
         </div>` : `<p class="p-4 text-sm text-slate-500">Auf dieses Gespräch lässt eBay hier keine Antwort zu. Bitte bei eBay antworten.</p>`}`;
     const bubblesBox = document.getElementById("chat-bubbles");
     bubblesBox.scrollTop = bubblesBox.scrollHeight;
     if (c.reply_to) {
-        if (!DRAFTS[chatId(c)] && d && d.reply) DRAFTS[chatId(c)] = { text: d.reply, translation: d.reply_translation, lang: LANG };
+        if (!DRAFTS[chatId(c)] && d && d.reply) DRAFTS[chatId(c)] = { text: d.reply, language: d.reply_language, ai: true, translations: { ...d.reply_translations } };
         showDraft();
+        if (typing) { const field = document.getElementById("chat-text"); field.focus(); field.setSelectionRange(...typing); }
     }
-    const ai = document.getElementById("chat-ai");
-    if (running) ai.innerHTML = "<p class='text-slate-400'>Wird gelesen und übersetzt …</p>";
-    else if (AI && !d && lines.length) {
-        if (AI_AUTO && !c.ai_failed) assist(false);
-        else ai.innerHTML = `${c.ai_failed ? "<p class='text-red-600 mb-2'>Der KI-Dienst ist gerade ausgelastet oder nicht erreichbar.</p>" : ""}
-            <button onclick="assist(false)" class="border border-sky-300 text-sky-800 bg-white font-semibold px-3 py-2 rounded">${c.ai_failed ? "Noch einmal versuchen" : "Übersetzen und Antwort vorschlagen"}</button>`;
+    helpChat(c);
+}
+// What is still missing for the open conversation: only what the seller switched on runs by itself.
+function helpChat(c) {
+    const ai = document.getElementById("chat-ai"), d = aiResult(c), running = RUNNING[aiKey(c)], draft = draftOf(c);
+    if (!AI || !aiLines(c).length) return;
+    if (running) { ai.innerHTML = `<p class="text-slate-500">${running.draft ? "Antwort wird vorgeschlagen …" : "Wird übersetzt …"}</p>`; return; }
+    if (c.ai_failed) {
+        ai.innerHTML = `<p class="text-red-600 mb-2">Der KI-Dienst ist gerade ausgelastet oder nicht erreichbar.</p>
+            <button onclick="assist(CHAT.ai_failed)" class="border border-sky-300 text-sky-800 bg-white font-semibold px-3 py-2 rounded">Noch einmal versuchen</button>`;
+        return;
     }
+    const translate = !!LANG && !(d && d.translations[LANG]);
+    const suggest = AI_AUTO && !!c.reply_to && c.open && !(d && d.reply) && !draft.text.trim();
+    if (translate || suggest) assist({ draft: suggest });
+    else if (LANG && draft.ai && !draft.translations[LANG] && draft.failed !== LANG) retranslate();
 }
 function showDraft() {
-    const draft = DRAFTS[chatId(CHAT)] || { text: "" };
+    const draft = draftOf(CHAT), names = LANGS[draft.language] || "", translation = LANG && draft.translations[LANG];
     document.getElementById("chat-text").value = draft.text;
-    const current = draft.translation && draft.lang === LANG;
-    document.getElementById("chat-text-tr").innerHTML = current ? `<div class="p-2 rounded bg-sky-50 border border-sky-200 text-sm"><div class="text-xs text-sky-700">Übersetzung deiner Antwort – nur zum Verstehen, wird nicht gesendet</div>${translated(draft.translation, false)}</div>` : "";
-    const button = document.getElementById("chat-retranslate");
-    if (button) button.classList.toggle("hidden", current || !draft.text.trim());
+    document.getElementById("chat-text-tr").innerHTML = translation && translation.trim() !== draft.text.trim() ? `<div class="p-2 rounded bg-sky-50 border border-sky-200 text-sm"><div class="text-xs text-sky-700">Übersetzung deiner Antwort – nur zum Verstehen, wird nicht gesendet</div>${translated(translation, false)}</div>` : "";
+    document.getElementById("chat-title").textContent = draft.ai ? `Vorgeschlagene Antwort${names ? ` (${names})` : ""}` : "Deine Antwort";
+    draftButtons();
+}
+function draftButtons() {
+    const draft = draftOf(CHAT), empty = !draft.text.trim(), suggest = document.getElementById("chat-suggest"), again = document.getElementById("chat-retranslate");
+    document.getElementById("chat-send").disabled = empty || !!CHAT.sending;
+    if (suggest) suggest.textContent = empty ? "Antwort vorschlagen" : "Neuer Vorschlag";
+    if (again) again.classList.toggle("hidden", !LANG || empty || !!draft.translations[LANG]);
 }
 function draftChanged() { // the translation below no longer fits the text
-    DRAFTS[chatId(CHAT)] = { text: document.getElementById("chat-text").value };
+    DRAFTS[chatId(CHAT)] = { text: document.getElementById("chat-text").value, translations: {} };
     document.getElementById("chat-text-tr").innerHTML = "";
-    const button = document.getElementById("chat-retranslate");
-    if (button) button.classList.toggle("hidden", !DRAFTS[chatId(CHAT)].text.trim());
+    document.getElementById("chat-title").textContent = "Deine Antwort";
+    draftButtons();
 }
-async function retranslate(button) {
-    const c = CHAT, draft = DRAFTS[chatId(c)], text = draft.text, lang = LANG;
-    button.disabled = true;
+async function retranslate() {
+    const c = CHAT, draft = draftOf(c), text = draft.text, lang = LANG, button = document.getElementById("chat-retranslate");
+    if (!text.trim() || draft.translating === lang) return;
+    draft.translating = lang;
+    if (button) button.disabled = true;
     try {
         const d = await api("/ebay/translate", { method: "POST", body: JSON.stringify({ text, target: lang, buyer_name: c.partner }) });
-        if (DRAFTS[chatId(c)].text === text) Object.assign(DRAFTS[chatId(c)], { translation: d.translation, lang });
-        if (CHAT === c) showDraft();
-    } catch (e) { if (CHAT === c) note("Die Übersetzung hat gerade nicht geklappt. Bitte noch einmal versuchen.", true); }
-    button.disabled = false;
+        draft.translations[lang] = d.translation;
+    } catch (e) { draft.failed = lang; }
+    draft.translating = null;
+    if (button) button.disabled = false;
+    if (CHAT !== c || DRAFTS[chatId(c)] !== draft) return;
+    showDraft();
+    if (draft.failed === lang && !draft.translations[lang]) note("Die Übersetzung hat gerade nicht geklappt. Bitte noch einmal versuchen.", true);
 }
-async function assist(again) {
-    const c = CHAT, key = aiKey(c), lines = aiLines(c);
-    if (!lines.length || RUNNING[key]) return;
-    const typed = DRAFTS[chatId(c)];
-    if (again && typed && typed.text.trim() && !typed.translation && !confirm("Deinen Text durch einen neuen Vorschlag ersetzen?")) return;
-    RUNNING[key] = true;
-    c.ai_failed = false;
-    document.getElementById("chat-ai").innerHTML = "<p class='text-slate-400'>Wird gelesen und übersetzt …</p>";
-    let result = null;
+// job: { draft, again }. The conversation is translated along with it when a language is chosen.
+async function assist(job) {
+    const c = CHAT, id = chatId(c), key = aiKey(c), lines = aiLines(c), lang = LANG;
+    if (!lines.length || RUNNING[key] || (!lang && !job.draft)) return;
+    const before = draftOf(c), typed = before.text;
+    if (job.again && typed.trim() && !before.ai && !confirm("Deinen Text durch einen neuen Vorschlag ersetzen?")) return;
+    RUNNING[key] = job;
+    c.ai_failed = null;
+    helpChat(c);
     try {
-        result = await api("/ebay/chats/assist", { method: "POST", body: JSON.stringify({
-            messages: lines.map(m => ({ mine: m.mine, text: m.text.slice(0, 4000) })), target: LANG, partner: c.partner,
-            own_purchase: c.own_purchase, draft: !!c.reply_to && (again || c.open) }) });
-        sessionStorage.setItem(key, JSON.stringify(result));
-        if (again) delete DRAFTS[chatId(c)];
-    } catch (e) { c.ai_failed = true; }
+        const found = await api("/ebay/chats/assist", { method: "POST", body: JSON.stringify({
+            messages: lines.map(m => ({ mine: m.mine, text: m.text.slice(0, 4000) })), target: lang || null, partner: c.partner,
+            own_purchase: c.own_purchase, draft: job.draft, account_id: c.account_id, item_id: c.item_id }) });
+        const all = aiResult(c) || { translations: {}, reply: null, reply_translations: {} };
+        if (lang) all.translations[lang] = found.translations;
+        if (job.draft) Object.assign(all, { reply: found.reply, reply_language: found.reply_language, reply_translations: lang ? { [lang]: found.reply_translation } : {} });
+        if (key === aiKey(c)) {
+            sessionStorage.setItem(key, JSON.stringify(all));
+            if (job.draft && draftOf(c).text === typed) delete DRAFTS[id]; // not if the seller typed meanwhile
+        }
+    } catch (e) { c.ai_failed = job; }
     delete RUNNING[key];
     if (CHAT === c) renderChat();
 }
@@ -226,7 +291,7 @@ async function setAuto(box) {
 }
 function note(text, isError) {
     const p = document.getElementById("chat-note");
-    p.className = "text-xs " + (isError ? "text-red-600" : "text-emerald-700");
+    p.className = "text-sm " + (isError ? "text-red-600" : "text-emerald-700");
     p.innerText = text;
 }
 async function sendReply() {
@@ -234,22 +299,24 @@ async function sendReply() {
     if (!text) { note("Bitte zuerst eine Antwort schreiben.", true); return; }
     const left = text.match(/\[\s*\p{L}[^\]]*\]|\[BITTE/iu); // [BITTE ERGÄNZEN: …] or masked data such as [SENDUNGSNUMMER]
     if (left) { note(`Bitte zuerst ${left[0]} ersetzen oder löschen.`, true); return; }
-    button.disabled = true;
+    button.disabled = c.sending = true;
     note("Wird gesendet …", false);
     try {
         await api("/ebay/chats/reply", { method: "POST", body: JSON.stringify({ account_id: c.account_id, message_id: c.reply_to, text }) });
     } catch (e) {
-        button.disabled = false;
+        c.sending = false;
+        if (CHAT === c) draftButtons();
         if (CHAT === c) note(e instanceof TypeError ? "Keine Verbindung. Bitte bei eBay prüfen, ob die Nachricht angekommen ist." : e.message, true);
         return;
     }
-    const before = aiResult(c), draft = DRAFTS[chatId(c)] || {}, now = new Date().toISOString();
+    c.sending = false;
+    const before = aiResult(c), draft = draftOf(c), now = new Date().toISOString();
     c.messages.push({ id: "sent-" + now, mine: true, auto: false, text, date: now });
     c.open = false;
     c.date = now;
-    if (before) { // keep the translations on screen instead of asking the AI again
-        const own = draft.text && draft.text.trim() === text && draft.lang === LANG ? draft.translation : "";
-        sessionStorage.setItem(aiKey(c), JSON.stringify({ translations: [...before.translations, own || ""].slice(-CHAT_LINES), reply: null }));
+    if (before && LANG && before.translations[LANG]) { // keep the translations on screen instead of asking the AI again
+        const own = draft.text.trim() === text && draft.translations[LANG] || "";
+        sessionStorage.setItem(aiKey(c), JSON.stringify({ translations: { [LANG]: [...before.translations[LANG], own].slice(-CHAT_LINES) }, reply: null, reply_translations: {} }));
     }
     delete DRAFTS[chatId(c)];
     renderList();
@@ -314,7 +381,7 @@ function messageBox(i) {
         <div id="msg-tr-${i}"></div>
         <div class="flex flex-wrap items-center gap-2">
             <button id="msg-send-${i}" onclick="sendMessage(${i})" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">An ${esc(RETURNS[i].buyer)} senden</button>
-            <button id="msg-translate-${i}" onclick="translateMessage(${i})" class="hidden border border-sky-300 text-sky-800 bg-white font-semibold px-3 py-2 rounded">Übersetzen (${esc(LANGS[LANG])})</button>
+            <button id="msg-translate-${i}" onclick="translateMessage(${i})" class="hidden border border-sky-300 text-sky-800 bg-white font-semibold px-3 py-2 rounded">Übersetzen (${esc(LANGS[LANG] || "")})</button>
             <a href="#return-messages" onclick="document.getElementById('return-messages').open = true" class="underline text-slate-600 py-2">Nachrichten bearbeiten</a>
         </div>
         <p id="msg-note-${i}" role="status" class="text-sm"></p>`;
@@ -325,7 +392,7 @@ function messageNote(i, text, isError) {
 }
 function showMeaning(i, text) {
     field("tr", i).innerHTML = text ? `<div class="p-2 rounded bg-sky-50 border border-sky-200"><div class="text-xs text-sky-700">Bedeutung – nur zum Verstehen, wird nicht gesendet</div>${translated(text, false)}</div>` : "";
-    field("translate", i).classList.toggle("hidden", !!text || !AI || !field("text", i).value.trim());
+    field("translate", i).classList.toggle("hidden", !!text || !AI || !LANG || !field("text", i).value.trim());
 }
 function pickMessage(i, n) {
     const box = field("text", i), typed = box.value.trim();
@@ -640,14 +707,15 @@ async function sendOffer(i, button) {
 }
 
 const TABS = { messages: showMessages, cases: showCases, traffic: showTraffic, policies: showPolicies, offers: showOffers };
-async function open(tab) {
+async function open(tab, keep) {
+    if (!keep) CHAT = null;
     document.querySelectorAll(".tab").forEach(b => {
         const on = b.dataset.tab === tab;
         b.className = "tab px-3 py-2 rounded " + (on ? "bg-brand text-ink" : "bg-white border border-slate-300");
     });
     panel.innerHTML = "<p class='text-slate-400'>Lade…</p>";
     document.getElementById("banner").className = "hidden";
-    try { await TABS[tab](); } catch (e) { panel.innerHTML = ""; banner(e.message, true); }
+    try { await TABS[tab](keep); } catch (e) { panel.innerHTML = ""; banner(e.message, true); }
 }
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => open(b.dataset.tab));
 const wantedTab = new URLSearchParams(location.search).get("tab");
