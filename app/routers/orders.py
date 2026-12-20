@@ -96,6 +96,7 @@ def _serialize_order(order: Order) -> OrderOut:
         status=order.status,
         items=items_out,
         total_profit=total_profit if profit_known else None,
+        total_amount=order_money.revenue(order) - order_money.refund(order),
         ebay_fees=order_money.fees(order),
         shipping_label_cost=order.shipping_label_cost,
         own_label_cost=order.own_label_cost,
@@ -157,6 +158,11 @@ def _recent_orders(db: Session, tenant_id, since_day):
     return [o for o in orders if _sale_day(o) >= since_day]
 
 
+# Products have no per-product reorder threshold, so "running low" is a fixed
+# shelf count: some units left, but at most this many. Sold-out (0) is not "low".
+LOW_STOCK_THRESHOLD = 5
+
+
 @router.get("/summary", response_model=OrderSummaryOut)
 def order_summary(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """
@@ -165,13 +171,51 @@ def order_summary(current_user: User = Depends(get_current_user), db: Session = 
     with unknown cost simply count as 0 cost - an estimate is more useful than blank.
     """
     today = datetime.now(BERLIN).date()
-    orders = _recent_orders(db, current_user.tenant_id, today.replace(day=1))
+    yesterday = today - timedelta(days=1)
+    month_start = today.replace(day=1)
+    # Load from yesterday too: on the 1st of a month yesterday belongs to the
+    # previous month, but the month totals below still count this month only.
+    orders = _recent_orders(db, current_user.tenant_id, min(month_start, yesterday))
     todays = [o for o in orders if _sale_day(o) == today]
+    yesterdays = [o for o in orders if _sale_day(o) == yesterday]
+    months = [o for o in orders if _sale_day(o) >= month_start]
+
+    def total(day_orders, amount) -> Decimal:
+        return sum((amount(o) for o in day_orders), Decimal("0"))
+
+    open_orders = (
+        db.query(func.count(Order.id))
+        .filter(Order.tenant_id == current_user.tenant_id,
+                Order.status.in_(("new", "ready_to_print", "printed")))
+        .scalar()
+    )
+    total_stock, low_stock_products = (
+        db.query(
+            func.coalesce(func.sum(Product.stock_quantity), 0),
+            func.count(Product.id).filter(
+                Product.stock_quantity > 0,
+                Product.stock_quantity <= LOW_STOCK_THRESHOLD,
+            ),
+        )
+        .filter(Product.tenant_id == current_user.tenant_id)
+        .one()
+    )
     return OrderSummaryOut(
         orders_today=len(todays),
-        profit_today=sum((_order_profit(o) for o in todays), Decimal("0")),
-        orders_month=len(orders),
-        profit_month=sum((_order_profit(o) for o in orders), Decimal("0")),
+        profit_today=total(todays, _order_profit),
+        orders_month=len(months),
+        profit_month=total(months, _order_profit),
+        # Same order_money pieces profit() is built from, so the four numbers
+        # always add back up to profit_today.
+        revenue_today=total(todays, lambda o: order_money.revenue(o) - order_money.refund(o)),
+        fees_today=total(todays, order_money.fees),
+        shipping_today=total(todays, lambda o: order_money.labels(o) + (o.return_shipping_cost or Decimal("0"))),
+        goods_today=total(todays, order_money.goods),
+        profit_yesterday=total(yesterdays, _order_profit),
+        orders_yesterday=len(yesterdays),
+        open_orders=open_orders,
+        total_stock=int(total_stock),
+        low_stock_products=low_stock_products,
     )
 
 
