@@ -1,4 +1,5 @@
 """The public pages as they leave the server: one footer, legal links, operator identity, both languages."""
+import html
 import json
 import re
 import shutil
@@ -249,3 +250,14 @@ def test_the_title_matches_the_language_of_the_page(name):
     assert "translations.js" in source and "i18n.js" in source
     assert (name in GERMAN_ONLY) != ('<title data-i18n="title.' in source)
     assert ("<!-- include:german-only -->" in source) == (name in GERMAN_ONLY)
+
+
+def test_the_home_page_is_written_like_its_german_texts():
+    """Search engines and visitors without JavaScript read the page as it is written."""
+    german = _node("""global.window = {}; require("./frontend/translations.js");
+        console.log(JSON.stringify(window.TRANSLATIONS.de))""")
+    source = html.unescape((FRONTEND / "index.html").read_text(encoding="utf-8"))
+    written = re.findall(r'data-i18n="([^"]+)"[^>]*>([^<]*)<', source)
+    written += [(key, text) for text, key in re.findall(r'content="([^"]*)" data-i18n-content="([^"]+)"', source)]
+    assert len(written) > 60
+    assert [(key, text) for key, text in written if german[key] != text] == []
