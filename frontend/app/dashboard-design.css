@@ -1,0 +1,89 @@
+/* NettoDesk dashboard design B (approved mockup), scoped under body.nd-dash.
+   Palette = existing site identity: cream #FCF4EC, ink #1C1413,
+   orange #F48050 / #A8431F, peach tints; green only for profit. */
+
+body.nd-dash { background: #FCF4EC; color: #1C1413; font-family: "Manrope", system-ui, sans-serif; }
+.nd-dash h1, .nd-dash h2 { font-family: "Sora", "Manrope", system-ui, sans-serif; letter-spacing: -0.01em; }
+.nd-dash main { max-width: 80rem; }
+
+/* Sidebar */
+.nd-dash aside { background: #FFF9F2; border-right-color: #EFE4D8; }
+.nd-dash aside nav a { border-radius: 0.75rem; }
+.nd-dash aside nav a.bg-brand-soft { box-shadow: inset 3px 0 0 #F48050; }
+
+/* Cards */
+.nd-dash main .bg-white { border-color: #EFE4D8; border-radius: 1.25rem; box-shadow: 0 10px 26px rgba(168, 67, 31, 0.06); }
+.nd-dash main .bg-brand-soft, .nd-dash main .bg-emerald-50 { border: 1px solid #EFE4D8; border-radius: 1.25rem; box-shadow: 0 10px 26px rgba(168, 67, 31, 0.05); }
+.nd-dash main select, .nd-dash main input[type="date"], .nd-dash main input[type="text"], .nd-dash main input[type="password"] {
+    border-color: #EFE4D8; border-radius: 0.75rem; background: #FFF9F2;
+}
+.nd-dash main select:focus, .nd-dash main input:focus { outline: 2px solid #F48050; outline-offset: 1px; }
+
+/* Header: greeting, search, chips */
+.nd-date { color: #64748B; font-size: 0.875rem; margin-top: 0.15rem; }
+.nd-search { position: relative; flex: 1 1 14rem; max-width: 22rem; }
+.nd-search input {
+    width: 100%; padding: 0.65rem 1rem 0.65rem 2.6rem; border: 1px solid #EFE4D8;
+    border-radius: 999px; background: #fff; font-size: 0.9rem;
+}
+.nd-search input:focus { outline: 2px solid #F48050; outline-offset: 1px; }
+.nd-search svg { position: absolute; left: 0.9rem; top: 50%; transform: translateY(-50%); color: #94A3B8; pointer-events: none; }
+.nd-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.nd-chip {
+    display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.35rem 0.8rem;
+    border-radius: 999px; background: #fff; border: 1px solid #EFE4D8;
+    font-size: 0.8rem; font-weight: 700; color: #475569;
+}
+.nd-chip .nd-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #CBD5E1; flex-shrink: 0; }
+.nd-chip.is-on { color: #1C1413; }
+.nd-chip.is-on .nd-dot { background: #059669; }
+.nd-chip.is-soon { opacity: 0.65; font-weight: 600; }
+.nd-chip small { font-weight: 600; color: #94A3B8; }
+
+/* Notification bell (existing alert-bell.js, real /alerts data) */
+.nd-dash [data-alert-bell] {
+    background: #fff; border: 1px solid #EFE4D8; border-radius: 50%;
+    width: 2.75rem; height: 2.75rem; padding: 0; margin-right: 0;
+    display: inline-flex; align-items: center; justify-content: center; color: #1C1413;
+    box-shadow: 0 6px 16px rgba(168, 67, 31, 0.08);
+}
+.nd-dash [data-alert-bell]:hover { background: #FDEBE2; color: #A8431F; }
+.nd-dash [data-alert-bell] > span { top: -0.15rem; right: -0.15rem; background: #F48050; color: #fff; border: 2px solid #FCF4EC; }
+.nd-dash [data-alert-bell] > span.bg-red-600 { background: #DC2626; color: #fff; }
+#alert-panel { border-color: #EFE4D8; border-radius: 1.25rem; box-shadow: 0 24px 50px rgba(28, 20, 19, 0.18); }
+
+/* Hero profit card (values mirrored from the real summary elements) */
+.nd-hero {
+    position: relative; overflow: hidden; border-radius: 1.5rem; color: #FFF9F2;
+    background: linear-gradient(135deg, #1C1413 55%, #3A2018);
+    padding: 1.5rem; box-shadow: 0 24px 50px rgba(28, 20, 19, 0.25);
+}
+.nd-hero::after {
+    content: ""; position: absolute; right: -2.5rem; top: -2.5rem; width: 11rem; height: 11rem;
+    background:
+        linear-gradient(#F48050, #F48050) 7.5rem 0 / 1.6rem 1.6rem,
+        linear-gradient(rgba(255,255,255,.9), rgba(255,255,255,.9)) 5.4rem 2.1rem / 1.6rem 1.6rem,
+        linear-gradient(rgba(255,255,255,.9), rgba(255,255,255,.9)) 7.5rem 2.1rem / 1.6rem 1.6rem,
+        linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.55)) 3.3rem 4.2rem / 1.6rem 1.6rem,
+        linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.55)) 5.4rem 4.2rem / 1.6rem 1.6rem,
+        linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,.55)) 7.5rem 4.2rem / 1.6rem 1.6rem;
+    background-repeat: no-repeat; border-radius: 0.35rem; opacity: 0.9; pointer-events: none;
+}
+.nd-hero-label { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #F6A07C; }
+.nd-hero-value { font-family: "Sora", sans-serif; font-size: clamp(2.2rem, 5vw, 3.2rem); font-weight: 800; line-height: 1.05; margin-top: 0.35rem; }
+.nd-hero-compare { color: #E8D9CE; font-size: 0.9rem; margin-top: 0.4rem; min-height: 1.25rem; }
+.nd-hero-stats { display: flex; flex-wrap: wrap; gap: 1.5rem 2.5rem; margin-top: 1.25rem; padding-top: 1.1rem; border-top: 1px solid rgba(255, 249, 242, 0.18); position: relative; z-index: 1; }
+.nd-hero-stats small { display: block; color: #C9B4A6; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; }
+.nd-hero-stats b { font-size: 1.15rem; }
+
+/* Platform cards */
+.nd-dash #ebay-connection, .nd-dash #shopify-connection, .nd-dash #amazon-connection { scroll-margin-top: 5rem; }
+
+@media (max-width: 767px) {
+    .nd-search { max-width: none; order: 3; flex-basis: 100%; }
+    .nd-hero { padding: 1.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nd-dash *, .nd-dash *::before, .nd-dash *::after { transition: none !important; animation: none !important; }
+}
