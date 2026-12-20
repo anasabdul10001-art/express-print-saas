@@ -3,6 +3,10 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="assets/homepage.css" />
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
     <title data-i18n="title.home">NettoDesk — Verkauft ist nicht verdient. Dein eBay-Gewinn je Bestellung</title>
@@ -17,7 +21,7 @@
         [data-lang-btn].text-brand-deep { color: #A8431F; }
     </style>
 </head>
-<body class="bg-white text-ink antialiased">
+<body class="bg-cream text-ink antialiased">
 <div id="signup-closed" class="hidden bg-amber-50 border-b border-amber-200 text-amber-900 text-sm text-center p-2" data-i18n="signup.closedBanner">Neue Konten sind gerade nicht möglich. Trag dich in die Warteliste ein – wir melden uns, sobald es losgeht.</div>
 <script>
     const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
@@ -27,8 +31,8 @@
         <div class="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between gap-3">
             <a href="index.html" class="shrink-0"><img src="assets/nettodesk-logo.svg" alt="NettoDesk" class="h-7 sm:h-9 w-auto" /></a>
             <div class="hidden md:flex items-center gap-7 text-sm font-semibold">
-                <a href="#features" class="hover:text-brand-deep transition" data-i18n="home.navFeatures">Funktionen</a>
-                <a href="#plans" class="hover:text-brand-deep transition" data-i18n="home.navPlans">Preise</a>
+                <a href="#funktionen" class="hover:text-brand-deep transition" data-i18n="home.navFeatures">Funktionen</a>
+                <a href="#preise" class="hover:text-brand-deep transition" data-i18n="home.navPlans">Preise</a>
             </div>
             <div class="flex items-center gap-2 sm:gap-4">
                 <div class="flex items-center text-xs font-semibold">
@@ -42,231 +46,498 @@
         </div>
     </nav>
 
-    <header class="bg-cream">
-        <div class="max-w-6xl mx-auto px-5 sm:px-6 pt-12 pb-16 sm:pb-24 grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
-            <div>
-                <span class="inline-block bg-brand-soft text-brand-deep text-xs font-bold px-3 py-1.5 rounded-full mb-5" data-i18n="home.eyebrow">Für kleine gewerbliche eBay-Händler in Deutschland</span>
-                <h1 class="text-4xl sm:text-5xl font-extrabold leading-tight tracking-tight" data-i18n="home.heroTitle">Verkauft ist nicht verdient.</h1>
-                <p class="text-lg text-slate-600 mt-5 max-w-lg" data-i18n="home.heroSubtitle">Die eBay-Auszahlung ist nicht dein Gewinn. NettoDesk rechnet jede Bestellung automatisch durch — eBay-Gebühren, Versandetikett, Einkaufspreis und Erstattungen — und zeigt dir auf den Cent, was netto bleibt.</p>
-                <div class="flex flex-wrap items-center gap-3 mt-8">
-                    <a href="register.html" class="bg-brand hover:bg-brand-hover text-ink font-bold px-6 py-3 rounded-xl transition shadow-lg shadow-brand/30" data-i18n="home.ctaStart">Kostenlos starten</a>
-                    <a href="#problem" class="bg-white border border-line hover:border-brand font-semibold px-6 py-3 rounded-xl transition" data-i18n="home.ctaHow">So funktioniert's</a>
-                </div>
-                <p class="text-slate-500 text-sm mt-4" data-i18n="home.microcopy" data-signup-only>Kostenloser Plan · Keine Kreditkarte nötig · Monatlich kündbar</p>
-            </div>
+    <!-- Homepage design variant B (approved): slides first, synced act text,
+         Artikel-Gewinn panel, steps, bento features, pricing, FAQ, final CTA.
+         Styles: assets/homepage.css (scoped .nd-home), behaviour: assets/homepage.js.
+         NOTE: new sections are German plain text for now; EN mode does not translate
+         them yet (i18n keys are a follow-up). -->
+    <main class="nd-home">
+<div class="hero wrap">
+  <div class="hero-copy">
+    <div class="act-text swap" id="actText">
+      <h1 id="actHeadline">Ein Shop oder <span class="hl">gleich mehrere?</span></h1>
+      <p id="actSub">Ob ein Konto oder viele – <b>eBay, Amazon, Shopify, Kaufland und TikTok Shop</b> verkaufen nebeneinander her.</p>
+    </div>
 
-            <div class="bg-white rounded-3xl border border-line shadow-2xl shadow-brand/10 p-6 sm:p-8 w-full max-w-md mx-auto">
-                <div class="flex items-center justify-between gap-3">
-                    <p class="font-bold" data-i18n="home.cardTitle">Eine Bestellung, ehrlich durchgerechnet</p>
-                    <span class="text-[11px] font-bold bg-cream text-slate-600 px-2 py-1 rounded-full whitespace-nowrap" data-i18n="home.cardExample">Beispielzahlen</span>
-                </div>
-                <dl class="mt-5 text-sm divide-y divide-line">
-                    <div class="flex justify-between gap-3 py-3"><dt data-i18n="home.cardRevenue">Käufer hat bezahlt</dt><dd class="font-semibold whitespace-nowrap" data-eur="24.90">24,90 €</dd></div>
-                    <div class="flex justify-between gap-3 py-3 text-slate-600"><dt data-i18n="home.cardFees">eBay-Gebühren</dt><dd class="whitespace-nowrap" data-eur="-3.11">− 3,11 €</dd></div>
-                    <div class="flex justify-between gap-3 py-3 text-slate-600"><dt data-i18n="home.cardLabel">Versandetikett</dt><dd class="whitespace-nowrap" data-eur="-4.19">− 4,19 €</dd></div>
-                    <div class="flex justify-between gap-3 py-3 text-slate-600"><dt data-i18n="home.cardGoods">Wareneinsatz</dt><dd class="whitespace-nowrap" data-eur="-8.40">− 8,40 €</dd></div>
-                </dl>
-                <div class="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-ink text-white px-5 py-4">
-                    <span class="font-semibold" data-i18n="home.cardNet">Netto aus dieser Bestellung</span>
-                    <span class="text-2xl font-extrabold text-brand whitespace-nowrap" data-eur="9.20">9,20 €</span>
-                </div>
-                <p class="text-xs text-slate-500 mt-3" data-i18n="home.cardNote">Beispielzahlen. Deine echten Gebühren hängen von Kategorie und Verkäuferstatus ab — NettoDesk übernimmt sie aus deinen tatsächlichen Bestellungen. Bei eBay gekaufte Etiketten übernimmt NettoDesk von selbst. Preise aus deinem eigenen DHL-Vertrag trägst du einmal ein, bei hochgeladenen PDFs gibst du den Preis an.</p>
+    <div class="timeline" id="timeline" role="group" aria-label="Animationsschritte">
+      <div class="tl-track" aria-hidden="true"><div class="tl-fill"></div></div>
+      <button type="button" class="tl-step on" data-act="1">
+        <span class="tl-num">1</span>
+        <span><b>Deine Shops</b><small>Ein Konto oder gleich mehrere</small></span>
+      </button>
+      <button type="button" class="tl-step" data-act="2">
+        <span class="tl-num">2</span>
+        <span><b>Automatisch gesammelt</b><small>Bestellungen, Bestand &amp; Etiketten</small></span>
+      </button>
+      <button type="button" class="tl-step" data-act="3">
+        <span class="tl-num">3</span>
+        <span><b>Ein Dashboard</b><small>Alles verwalten, Gewinn sehen</small></span>
+      </button>
+    </div>
+
+    <div class="hero-ctas">
+      <a class="btn btn-primary" href="register.html">14 Tage kostenlos testen</a>
+      <a class="btn btn-ghost" href="#so-gehts">So funktioniert's ↓</a>
+    </div>
+    <p class="hero-note">Keine Kreditkarte nötig · In wenigen Minuten verbunden · Monatlich kündbar</p>
+  </div>
+
+  <div class="stage-panel">
+    <div class="stage act1" id="stage" aria-label="Animation: Bestellungen aus eBay, Amazon und Kaufland fließen in das NettoDesk-Dashboard">
+
+      <div class="stores">
+        <!-- eBay -->
+        <article class="store store-ebay">
+          <div class="store-head head-ebay"><span class="dot"></span>eBay Seller Hub<small>verbunden</small></div>
+          <div class="shot">
+            <div class="shot-fallback" aria-hidden="true">
+              <div class="bar short"></div><div class="bar mid"></div>
+              <div class="bars"><i style="height:45%"></i><i style="height:70%"></i><i style="height:55%"></i><i style="height:90%"></i><i style="height:65%"></i><i style="height:100%"></i></div>
             </div>
+            <img src="assets/homepage/ebay-dashboard.jpg" alt="Screenshot des eBay Seller Hub Dashboards" onerror="this.remove()">
+          </div>
+          <div class="rows">
+            <div class="row"><span class="thumb">🔌</span><span><span class="name">USB-C Adapter 3,5&nbsp;mm</span><br><span class="stock">Bestand: 128</span></span><span class="price">6,49&nbsp;€</span></div>
+            <div class="row"><span class="thumb">🎧</span><span><span class="name">Bluetooth-Kopfhörer</span><br><span class="stock">Bestand: 64</span></span><span class="price">24,90&nbsp;€</span></div>
+            <div class="row"><span class="thumb">🔋</span><span><span class="name">Powerbank 10.000&nbsp;mAh</span><br><span class="stock">Bestand: 91</span></span><span class="price">18,99&nbsp;€</span></div>
+          </div>
+          <div class="sale-strip"><span class="pulse"></span>Neuer Verkauf · USB-C Adapter<small>gerade eben</small></div>
+        </article>
+
+        <!-- Amazon -->
+        <article class="store store-amazon">
+          <div class="store-head head-amazon"><span class="dot"></span>Amazon Seller Central<small>verbunden</small></div>
+          <div class="shot">
+            <div class="shot-fallback" aria-hidden="true">
+              <div class="bar short"></div><div class="bar mid"></div>
+              <div class="bars"><i style="height:60%"></i><i style="height:40%"></i><i style="height:85%"></i><i style="height:70%"></i><i style="height:100%"></i><i style="height:80%"></i></div>
+            </div>
+            <img src="assets/homepage/amazon-dashboard.jpg" alt="Screenshot des Amazon Seller Central Dashboards" onerror="this.remove()">
+          </div>
+          <div class="rows">
+            <div class="row"><span class="thumb">📱</span><span><span class="name">Handyhülle MagSafe</span><br><span class="stock">Bestand: 212</span></span><span class="price">14,99&nbsp;€</span></div>
+            <div class="row"><span class="thumb">💡</span><span><span class="name">LED-Streifen 5&nbsp;m RGB</span><br><span class="stock">Bestand: 47</span></span><span class="price">19,99&nbsp;€</span></div>
+            <div class="row"><span class="thumb">⌚</span><span><span class="name">Smartwatch-Armband</span><br><span class="stock">Bestand: 158</span></span><span class="price">11,49&nbsp;€</span></div>
+          </div>
+          <div class="sale-strip"><span class="pulse"></span>Neuer Verkauf · Handyhülle MagSafe<small>vor 1 Min.</small></div>
+        </article>
+
+        <!-- Kaufland -->
+        <article class="store store-kaufland">
+          <div class="store-head head-kaufland"><span class="dot"></span>Kaufland Seller Portal<small>verbunden</small></div>
+          <div class="shot">
+            <div class="shot-fallback" aria-hidden="true">
+              <div class="bar short"></div><div class="bar mid"></div>
+              <div class="bars"><i style="height:50%"></i><i style="height:80%"></i><i style="height:45%"></i><i style="height:95%"></i><i style="height:60%"></i><i style="height:75%"></i></div>
+            </div>
+            <img src="assets/homepage/kaufland-dashboard.jpg" alt="Screenshot des Kaufland Seller Portals" onerror="this.remove()">
+          </div>
+          <div class="rows">
+            <div class="row"><span class="thumb">🧲</span><span><span class="name">Ladekabel USB-C, 2&nbsp;m</span><br><span class="stock">Bestand: 340</span></span><span class="price">7,99&nbsp;€</span></div>
+            <div class="row"><span class="thumb">🖱️</span><span><span class="name">Funkmaus ergonomisch</span><br><span class="stock">Bestand: 73</span></span><span class="price">16,90&nbsp;€</span></div>
+            <div class="row"><span class="thumb">🔊</span><span><span class="name">Bluetooth-Lautsprecher</span><br><span class="stock">Bestand: 29</span></span><span class="price">29,99&nbsp;€</span></div>
+          </div>
+          <div class="sale-strip"><span class="pulse"></span>Neuer Verkauf · Ladekabel USB-C<small>vor 2 Min.</small></div>
+        </article>
+      </div>
+
+      <!-- sale notification chips -->
+      <div class="chip chip1" style="--d:.5s"><i></i>eBay · Verkauf 6,49&nbsp;€</div>
+      <div class="chip chip2" style="--d:1.1s"><i></i>Amazon · Verkauf 14,99&nbsp;€</div>
+      <div class="chip chip3" style="--d:1.7s"><i></i>Kaufland · Verkauf 7,99&nbsp;€</div>
+
+      <!-- curved data paths -->
+      <svg class="paths" viewBox="0 0 800 592" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M140 295 C 250 320, 320 325, 400 320"/>
+        <path d="M400 150 C 400 230, 400 275, 400 320"/>
+        <path d="M660 295 C 550 320, 480 325, 400 320"/>
+      </svg>
+
+      <!-- flying data packets -->
+      <div class="packet" style="--sx:17%;--sy:34%;--mx:31%;--my:45%;--d:0s">🛒 Bestellung</div>
+      <div class="packet" style="--sx:15%;--sy:62%;--mx:30%;--my:60%;--d:.45s">📦 Bestand −1</div>
+      <div class="packet" style="--sx:50%;--sy:20%;--mx:50%;--my:37%;--d:.2s">💶 Gewinn</div>
+      <div class="packet" style="--sx:83%;--sy:34%;--mx:69%;--my:45%;--d:.35s">🏷️ Etikett</div>
+      <div class="packet" style="--sx:85%;--sy:62%;--mx:70%;--my:60%;--d:.7s">🧾 Rechnung</div>
+      <div class="packet" style="--sx:38%;--sy:14%;--mx:43%;--my:34%;--d:.9s">⭐ Bewertung</div>
+
+      <div class="hub" aria-hidden="true"><svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><rect x="19" y="56" width="18" height="18" rx="4" fill="#FFFFFF"/><rect x="41" y="56" width="18" height="18" rx="4" fill="#FFFFFF"/><rect x="41" y="34" width="18" height="18" rx="4" fill="#FFFFFF"/><rect x="63" y="56" width="18" height="18" rx="4" fill="#FFFFFF"/><rect x="63" y="34" width="18" height="18" rx="4" fill="#FFFFFF"/><rect x="63" y="12" width="18" height="18" rx="4" fill="#F48050"/><rect x="15" y="80" width="70" height="7" rx="3.5" fill="#F48050"/></svg></div>
+
+      <!-- NettoDesk dashboard -->
+      <article class="dash" aria-label="NettoDesk Dashboard">
+        <div class="dash-head">
+          <span class="logo-pill"><img src="assets/nettodesk-logo.svg" alt="NettoDesk"></span>
+          <span class="live"><i></i>Alle Shops synchron</span>
         </div>
-    </header>
+        <div class="dash-body">
+          <div class="kpis">
+            <div class="kpi"><div class="num">54</div><div class="lbl">Bestellungen heute</div></div>
+            <div class="kpi"><div class="num">1.305&nbsp;€</div><div class="lbl">Umsatz heute</div></div>
+            <div class="kpi"><div class="num">432</div><div class="lbl">Lagerbestand gesamt</div></div>
+          </div>
+          <div class="shops">
+            <span class="shop-chip"><i style="background:#0064d2"></i>eBay</span>
+            <span class="shop-chip"><i style="background:#ff9900"></i>Amazon</span>
+            <span class="shop-chip"><i style="background:#95bf47"></i>Shopify</span>
+            <span class="shop-chip"><i style="background:#e10915"></i>Kaufland</span>
+            <span class="shop-chip"><i style="background:#111"></i>TikTok Shop</span>
+          </div>
+          <div class="dash-foot">
+            <div class="dash-card"><div class="big">54 Etiketten</div><div class="lbl">heute automatisch gedruckt</div></div>
+            <div class="dash-card profit"><div class="big">186,40&nbsp;€</div><div class="lbl">Gewinn heute – nach allen Kosten</div></div>
+          </div>
+          <p class="sync"><span class="check">✓</span> Bestand auf allen 5 Plattformen abgeglichen – kein Überverkauf, keine Doppelpflege.</p>
+          <div class="ticker"><span class="live-dot"></span><b>LIVE</b><span id="tickerText">eBay · USB-C Adapter 3,5 mm · 6,49 € · gerade eben</span></div>
+        </div>
+      </article>
+    </div>
+    <button type="button" class="replay" id="replay">↻ Nochmal</button>
+  </div>
+</div>
 
-    <main>
-        <section id="problem" class="max-w-6xl mx-auto px-5 sm:px-6 py-16 sm:py-24">
-            <div class="max-w-3xl">
-                <h2 class="text-3xl font-extrabold" data-i18n="home.problemTitle">Wo ist das Geld geblieben?</h2>
-                <p class="text-slate-600 mt-3" data-i18n="home.problemText">Du verkaufst für 24,90 € — und am Monatsende fragst du dich, wo das Geld geblieben ist. Zwischen Verkaufsprovision, Fixgebühr, Versandkosten, Einkaufspreis und der einen Retoure, die alles aufgefressen hat, verliert man schnell den Überblick. Excel hilft nur, wenn du jede Bestellung von Hand einträgst. Machst du das?</p>
-            </div>
-            <ul class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
-                <li class="rounded-2xl border border-line p-6">
-                    <h3 class="font-bold" data-i18n="home.problem1Title">Manche Artikel verdienen Geld. Andere kosten dich welches.</h3>
-                    <p class="text-sm text-slate-600 mt-2" data-i18n="home.problem1Text">Ohne Rechnung je Bestellung siehst du den Unterschied nicht.</p>
-                </li>
-                <li class="rounded-2xl border border-line p-6">
-                    <h3 class="font-bold" data-i18n="home.problem2Title">Versand frisst Marge.</h3>
-                    <p class="text-sm text-slate-600 mt-2" data-i18n="home.problem2Text">Was der Käufer für den Versand zahlt und was das Etikett dich kostet, sind zwei verschiedene Zahlen.</p>
-                </li>
-                <li class="rounded-2xl border border-line p-6">
-                    <h3 class="font-bold" data-i18n="home.problem3Title">Am Monatsende wartet der Papierkram.</h3>
-                    <p class="text-sm text-slate-600 mt-2" data-i18n="home.problem3Text">Rechnungen, Belege, Buchungsliste für die Steuerberatung — alles von Hand zusammensuchen.</p>
-                </li>
-            </ul>
-        </section>
+<!-- Problem / profit per article -->
+<section class="block alt" id="problem">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="sec-eyebrow"><i></i>Gewinn pro Artikel</span>
+      <h2>Umsatz ist nicht Gewinn.<br><span class="hl">Weißt du, was übrig bleibt?</span></h2>
+      <p>Gebühren, Versand, Einkaufspreis, Retouren: NettoDesk rechnet jeden Artikel ehrlich durch –
+         auf jeder Plattform. So siehst du sofort, was sich lohnt – und was dich Geld kostet.</p>
+    </div>
 
-        <section class="bg-cream border-y border-line py-16 sm:py-20">
-            <div class="max-w-6xl mx-auto px-5 sm:px-6">
-                <h2 class="text-3xl font-extrabold text-center" data-i18n="home.stepsTitle">In drei Schritten zu ehrlichen Zahlen</h2>
-                <ol class="mt-10 grid grid-cols-1 md:grid-cols-3 gap-6">
-                    <li class="bg-white rounded-2xl border border-line p-6">
-                        <span class="inline-flex w-9 h-9 items-center justify-center rounded-xl bg-ink text-white font-bold">1</span>
-                        <h3 class="font-bold mt-4" data-i18n="home.step1Title">eBay verbinden</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.step1Desc">Du meldest dich direkt bei eBay an und erlaubst den Zugriff. Dein eBay-Passwort gibst du nicht bei NettoDesk ein.</p>
-                    </li>
-                    <li class="bg-white rounded-2xl border border-line p-6">
-                        <span class="inline-flex w-9 h-9 items-center justify-center rounded-xl bg-ink text-white font-bold">2</span>
-                        <h3 class="font-bold mt-4" data-i18n="home.step2Title">Einkaufspreise eintragen</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.step2Desc">Einmal je Produkt, damit der Wareneinsatz in jede Berechnung einfließt.</p>
-                    </li>
-                    <li class="bg-white rounded-2xl border border-line p-6">
-                        <span class="inline-flex w-9 h-9 items-center justify-center rounded-xl bg-brand text-ink font-bold">3</span>
-                        <h3 class="font-bold mt-4" data-i18n="home.step3Title">Gewinn sehen</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.step3Desc">Bestellungen, Bestand und Ergebnis an einem Ort. Ab jetzt weißt du bei jeder Bestellung, was übrig bleibt.</p>
-                    </li>
-                </ol>
-            </div>
-        </section>
+    <div class="profit-panel" id="profitPanel">
+      <div class="pp-bar">
+        <span class="pp-dots" aria-hidden="true"><i style="background:#F87171"></i><i style="background:#FBBF24"></i><i style="background:#34D399"></i></span>
+        <span class="pp-title">Artikel-Gewinn <small>Alle Shops · nach Gebühren, Versand &amp; Einkauf</small></span>
+        <span class="pp-live"><i></i>Live aus deinen Shops</span>
+      </div>
 
-        <section id="features" class="max-w-6xl mx-auto px-5 sm:px-6 py-16 sm:py-24">
-            <h2 class="text-3xl font-extrabold" data-i18n="home.featuresTitle">Alles, was nach dem Verkauf kommt — an einem Ort</h2>
-            <div class="mt-10 grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <article class="rounded-3xl border-2 border-brand lg:col-span-2 p-7">
-                    <h3 class="text-xl font-bold" data-i18n="home.feature1Title">Sieh, was netto bleibt</h3>
-                    <p class="text-sm text-slate-700 leading-relaxed mt-3" data-i18n="home.feature1Text">Ergebnis je Bestellung nach eBay-Gebühren, Versandetikett, Wareneinsatz und Erstattungen. Dazu Gewinnverlauf als Diagramm und Ausgaben mit Belegen — damit du erkennst, welche Artikel sich lohnen und welche du streichen solltest.</p>
-                </article>
-                <article class="rounded-3xl border border-line p-7">
-                    <h3 class="text-xl font-bold" data-i18n="home.feature2Title">Versand ohne Hin und Her</h3>
-                    <p class="text-sm text-slate-700 leading-relaxed mt-3" data-i18n="home.feature2Text">eBay-Bestellungen werden automatisch importiert. Versandetiketten druckst du per Klick über den Print-Agent — mit deinem eigenen DHL-Geschäftskundenkonto oder als hochgeladenes PDF. Käufer werden nach dem Versand auf Wunsch automatisch positiv bewertet.</p>
-                </article>
-                <article class="rounded-3xl border border-line p-7">
-                    <h3 class="text-xl font-bold" data-i18n="home.feature3Title">Unterlagen, die deine Steuerberatung versteht</h3>
-                    <p class="text-sm text-slate-700 leading-relaxed mt-3" data-i18n="home.feature3Text">Rechnungen als PDF und als E-Rechnungs-XML (EN 16931). ZIP-Export mit Buchungsliste (CSV) und gespeicherten Belegen. DATEV-Datei (Buchungsstapel, SKR03) für den Steuerberater. Die Auswertungen helfen bei der Vorbereitung — sie ersetzen keine Steuerberatung.</p>
-                </article>
-                <article class="rounded-3xl border border-line p-7">
-                    <h3 class="text-xl font-bold" data-i18n="home.feature4Title">Lager im Griff</h3>
-                    <p class="text-sm text-slate-700 leading-relaxed mt-3" data-i18n="home.feature4Text">Bestand, Regalplatz und Einkaufspreis je Produkt. Einkäufe erfassen, Lagerbewegungen nachvollziehen — statt zu raten, was noch im Regal liegt.</p>
-                </article>
-                <article class="rounded-3xl border border-line p-7">
-                    <h3 class="text-xl font-bold" data-i18n="home.feature5Title">Konkurrenz im Blick</h3>
-                    <p class="text-sm text-slate-700 leading-relaxed mt-3" data-i18n="home.feature5Text">Beobachte Händler und Produkte auf eBay: Was verkauft ein Händler täglich? Alarm bei Preisänderungen und wenn ein beobachteter Händler plötzlich viel verkauft. Jeden Morgen alle Hinweise per E-Mail. Marktrecherche mit aktiven Angeboten, Preisen und geschätzten Verkaufszahlen, soweit eBay sie liefert.</p>
-                </article>
-            </div>
-        </section>
+      <div class="pp-controls">
+        <div class="seg" role="group" aria-label="Zeitraum wählen">
+          <button type="button" data-period="7" aria-pressed="false">7 Tage</button>
+          <button type="button" data-period="30" aria-pressed="true">30 Tage</button>
+          <button type="button" data-period="365" aria-pressed="false">12 Monate</button>
+        </div>
+        <button type="button" class="sort-btn" id="sortBtn" aria-pressed="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M6 14l6 6 6-6"/></svg>
+          Schlechteste zuerst
+        </button>
+      </div>
 
-        <section class="bg-cream border-y border-line py-16 sm:py-20">
-            <div class="max-w-3xl mx-auto px-5 sm:px-6 text-center">
-                <h2 class="text-3xl font-extrabold" data-i18n="home.focusTitle">Gebaut für eBay. Nicht für alles.</h2>
-                <p class="text-slate-600 mt-3" data-i18n="home.focusText">Große Warenwirtschafts-Systeme können alles — und fühlen sich auch so an. NettoDesk macht eine Sache richtig gut: den Alltag kleiner eBay-Händler in Deutschland. Kein wochenlanges Einrichten, keine Module, die du nie brauchst. Verbinden, Einkaufspreise eintragen, ehrliche Zahlen sehen.</p>
-            </div>
-        </section>
+      <div class="pp-total">
+        <span class="lbl" id="ppTotalLbl">Gesamtgewinn · 30 Tage</span>
+        <span class="val" id="ppTotalVal">2.076,56&nbsp;€</span>
+        <span class="sub" id="ppTotalSub">aus 1.599 verkauften Artikeln auf 4 Plattformen</span>
+      </div>
 
-        <section id="plans" class="max-w-6xl mx-auto px-5 sm:px-6 py-16 sm:py-24">
-            <div class="text-center max-w-2xl mx-auto mb-12">
-                <h2 class="text-3xl font-extrabold" data-i18n="home.pricingTitle">Ehrliche Preise, monatlich kündbar</h2>
-                <p class="text-slate-600 mt-3" data-i18n="home.pricingSubtitle">Starte kostenlos und wachse in den Plan, der zu deinem Bestellvolumen passt. Alle Preise ohne Umsatzsteuer gemäß § 19 UStG. Angebot nur für Unternehmer.</p>
-            </div>
-            <div id="pricing-loading" class="text-center text-slate-400 py-8" data-i18n="home.pricingLoading">Preise werden geladen...</div>
-            <div id="pricing-error" class="hidden text-center text-slate-600 py-8"><span data-i18n="home.pricingError">Preise konnten gerade nicht geladen werden.</span> <a href="pricing.html" class="text-brand-deep font-bold hover:underline" data-i18n="home.pricingRetry">Erneut versuchen</a></div>
-            <div id="pricing-grid" class="hidden flex flex-wrap justify-center items-stretch gap-6"></div>
-            <p class="text-center mt-8"><a href="pricing.html" class="text-brand-deep font-bold hover:underline" data-i18n="home.seeAllPlans">Alle Pläne & Details ansehen</a></p>
-            <p class="text-center text-slate-500 text-xs mt-3" data-i18n="home.pricingNote">Angebot nur für Unternehmer. Alle Preise ohne Umsatzsteuer gemäß § 19 UStG.</p>
-        </section>
+      <div class="pp-head" aria-hidden="true">
+        <span>Artikel</span><span>Verkauft</span><span>Gewinn-Marge</span><span class="r">Gewinn / Stück</span><span class="r">Status</span>
+      </div>
 
-        <section id="faq" class="bg-cream border-t border-line py-16 sm:py-20">
-            <div class="max-w-3xl mx-auto px-5 sm:px-6">
-                <h2 class="text-3xl font-extrabold text-center" data-i18n="home.faqTitle">Häufige Fragen</h2>
-                <div class="mt-10 space-y-4">
-                    <div class="bg-white rounded-2xl border border-line p-6">
-                        <h3 class="font-bold" data-i18n="home.faq1Q">Ist NettoDesk auch für Kleinunternehmer geeignet?</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.faq1A">Ja. NettoDesk ist für kleine gewerbliche Händler gemacht — auch mit Kleinunternehmerregelung nach § 19 UStG.</p>
-                    </div>
-                    <div class="bg-white rounded-2xl border border-line p-6">
-                        <h3 class="font-bold" data-i18n="home.faq2Q">Was brauche ich zum Starten?</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.faq2A">Ein eBay-Verkäuferkonto und deine Einkaufspreise. Du verbindest eBay direkt bei eBay, trägst die Einkaufspreise ein und siehst ab dann das Ergebnis je Bestellung.</p>
-                    </div>
-                    <div class="bg-white rounded-2xl border border-line p-6">
-                        <h3 class="font-bold" data-i18n="home.faq3Q">Warum reicht ein Gebührenrechner nicht?</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.faq3A">Ein Rechner schätzt eine einzelne Bestellung mit angenommenen Gebühren. NettoDesk rechnet mit deinen echten Bestellungen, deinen echten Gebühren, deinem Versand und deinen Einkaufspreisen — für jede Bestellung, automatisch.</p>
-                    </div>
-                    <div class="bg-white rounded-2xl border border-line p-6">
-                        <h3 class="font-bold" data-i18n="home.faq4Q">Ersetzt NettoDesk meine Steuerberatung?</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.faq4A">Nein. NettoDesk bereitet deine Zahlen und Unterlagen sauber vor (Rechnungen, Buchungsliste, DATEV-Datei), damit deine Steuerberatung damit arbeiten kann.</p>
-                    </div>
-                    <div class="bg-white rounded-2xl border border-line p-6">
-                        <h3 class="font-bold" data-i18n="home.faq5Q">Kann ich jederzeit kündigen?</h3>
-                        <p class="text-sm text-slate-600 mt-2" data-i18n="home.faq5A">Ja, die Pläne sind monatlich kündbar. Der kostenlose Plan braucht keine Kreditkarte.</p>
-                    </div>
-                </div>
-            </div>
-        </section>
+      <div class="pp-rows" id="ppRows">
+        <div class="pp-row loss" data-profit="-0.42" data-order="1" data-sold7="74" data-sold30="312" data-sold365="3588">
+          <div class="pp-prod"><span class="pp-thumb">🔌</span><span><span class="name">USB-C Adapter 3,5&nbsp;mm</span><br><span class="plat-chip"><i style="background:#0064d2"></i>eBay</span></span></div>
+          <div class="pp-sold"><span class="sold-num">312×</span><small>verkauft</small></div>
+          <div class="margin" aria-hidden="true"><span class="zero">0&nbsp;€</span><span class="track"></span><span class="fill neg" style="width:6%"></span></div>
+          <div class="pp-profit neg r">−0,42&nbsp;€<small class="row-total">−131,04&nbsp;€ gesamt</small></div>
+          <div class="pp-badge r"><span class="badge badge-loss">VERLUST</span></div>
+        </div>
 
-        <section class="bg-ink py-16">
-            <div class="max-w-3xl mx-auto px-6 text-center">
-                <h2 class="text-3xl font-extrabold text-white" data-i18n="home.ctaBannerTitle">Hör auf zu raten. Sieh deine echten Zahlen.</h2>
-                <p class="text-white/70 mt-3" data-i18n="home.ctaBannerSubtitle" data-signup-only>Erstelle dein Konto, verbinde eBay und sieh dir deine erste ehrlich durchgerechnete Bestellung an.</p>
-                <a href="register.html" class="inline-block bg-brand hover:bg-brand-hover text-ink font-bold px-7 py-3 rounded-xl transition mt-7" data-i18n="home.ctaStart">Kostenlos starten</a>
-                <p class="text-white/70 text-sm mt-4" data-i18n="home.microcopy" data-signup-only>Kostenloser Plan · Keine Kreditkarte nötig · Monatlich kündbar</p>
-            </div>
-        </section>
+        <div class="pp-row" data-profit="3.87" data-order="2" data-sold7="115" data-sold30="486" data-sold365="5589">
+          <div class="pp-prod"><span class="pp-thumb">📱</span><span><span class="name">Handyhülle MagSafe</span><br><span class="plat-chip"><i style="background:#ff9900"></i>Amazon</span></span></div>
+          <div class="pp-sold"><span class="sold-num">486×</span><small>verkauft</small></div>
+          <div class="margin" aria-hidden="true"><span class="zero">0&nbsp;€</span><span class="track"></span><span class="fill pos" style="width:48%"></span></div>
+          <div class="pp-profit pos r">+3,87&nbsp;€<small class="row-total">+1.880,82&nbsp;€ gesamt</small></div>
+          <div class="pp-badge r"><span class="badge badge-top">TOP</span></div>
+        </div>
+
+        <div class="pp-row" data-profit="2.14" data-order="3" data-sold7="48" data-sold30="203" data-sold365="2335">
+          <div class="pp-prod"><span class="pp-thumb">💡</span><span><span class="name">LED-Streifen 5&nbsp;m RGB</span><br><span class="plat-chip"><i style="background:#111"></i>TikTok Shop</span></span></div>
+          <div class="pp-sold"><span class="sold-num">203×</span><small>verkauft</small></div>
+          <div class="margin" aria-hidden="true"><span class="zero">0&nbsp;€</span><span class="track"></span><span class="fill pos" style="width:28%"></span></div>
+          <div class="pp-profit pos r">+2,14&nbsp;€<small class="row-total">+434,42&nbsp;€ gesamt</small></div>
+          <div class="pp-badge r"><span class="badge badge-ok">OK</span></div>
+        </div>
+
+        <div class="pp-row loss" data-profit="-0.18" data-order="4" data-sold7="141" data-sold30="598" data-sold365="6877">
+          <div class="pp-prod"><span class="pp-thumb">🧲</span><span><span class="name">Ladekabel USB-C, 2&nbsp;m</span><br><span class="plat-chip"><i style="background:#e10915"></i>Kaufland</span></span></div>
+          <div class="pp-sold"><span class="sold-num">598×</span><small>verkauft</small></div>
+          <div class="margin" aria-hidden="true"><span class="zero">0&nbsp;€</span><span class="track"></span><span class="fill neg" style="width:4%"></span></div>
+          <div class="pp-profit neg r">−0,18&nbsp;€<small class="row-total">−107,64&nbsp;€ gesamt</small></div>
+          <div class="pp-badge r"><span class="badge badge-loss">VERLUST</span></div>
+        </div>
+      </div>
+
+      <div class="pp-takeaway">
+        <span class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
+        <div>
+          <div class="big">2 Verlust-Artikel gefunden = <span class="hl" id="ppSaved">239&nbsp;€/Monat gerettet</span></div>
+          <p id="ppSavedSub">Preis anpassen oder auslisten – NettoDesk zeigt dir genau, wo es sich lohnt.</p>
+        </div>
+        <a class="btn btn-primary" href="register.html">Meine Zahlen sehen</a>
+      </div>
+    </div>
+
+    <p class="table-note reveal">Ein einziger Verlust-Artikel wie der USB-C Adapter kostet dich <b>über 130&nbsp;€ im Monat</b> –
+       mehr als das NettoDesk-Abo. Finde ihn, bevor er dich findet.</p>
+  </div>
+</section>
+
+<!-- Steps -->
+<section class="block" id="so-gehts">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="sec-eyebrow"><i></i>So funktioniert's</span>
+      <h2>In drei Schritten <span class="hl">startklar</span></h2>
+      <p>Kein IT-Projekt, keine Installation. Verbinden, Einkaufspreise eintragen, Zahlen sehen.</p>
+    </div>
+    <div class="steps-wrap reveal" id="stepsWrap">
+      <div class="steps-line" aria-hidden="true"><i></i></div>
+      <div class="steps">
+        <div class="step"><div class="node">1</div>
+          <div class="step-card">
+            <h3>Shops verbinden</h3>
+            <p>eBay, Amazon, Shopify, Kaufland und TikTok Shop per sicherem OAuth-Login verknüpfen –
+               ganz ohne Passwort-Weitergabe.</p>
+            <div class="step-visual"><div class="in sv-chips">
+              <span class="sv-chip"><i style="background:#0064d2"></i>eBay <span class="ok">✓</span></span>
+              <span class="sv-chip"><i style="background:#ff9900"></i>Amazon <span class="ok">✓</span></span>
+              <span class="sv-chip"><i style="background:#95bf47"></i>Shopify <span class="ok">✓</span></span>
+              <span class="sv-chip"><i style="background:#e10915"></i>Kaufland <span class="ok">✓</span></span>
+              <span class="sv-chip"><i style="background:#111"></i>TikTok Shop <span class="ok">✓</span></span>
+            </div></div>
+          </div></div>
+        <div class="step"><div class="node">2</div>
+          <div class="step-card">
+            <h3>Einkaufspreise eintragen</h3>
+            <p>Einmal pro Artikel den EK hinterlegen – oder per CSV importieren. Den Rest
+               (Gebühren, Versand, Steuern) kennt NettoDesk.</p>
+            <div class="step-visual"><div class="in sv-ek">
+              <span class="field"><small>Einkaufspreis</small>2,40&nbsp;€</span>
+              <span class="arrow" aria-hidden="true">→</span>
+              <span class="csv">CSV<br>Import</span>
+            </div></div>
+          </div></div>
+        <div class="step"><div class="node">3</div>
+          <div class="step-card">
+            <h3>Gewinn sehen &amp; handeln</h3>
+            <p>Bestellungen kommen automatisch rein, Etiketten drucken von selbst, und du siehst
+               jeden Tag, was wirklich übrig bleibt.</p>
+            <div class="step-visual"><div class="in sv-profit">
+              <span class="num">+186&nbsp;€</span>
+              <span class="lbl">Gewinn heute –<br>nach allen Kosten</span>
+              <span class="sv-bars" aria-hidden="true"><i style="height:35%"></i><i style="height:55%"></i><i style="height:45%"></i><i class="hot" style="height:100%"></i></span>
+            </div></div>
+          </div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Features bento -->
+<section class="block alt" id="funktionen">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="sec-eyebrow"><i></i>Funktionen</span>
+      <h2>Alles, was dein Handel braucht.<br><span class="hl">An einem Ort.</span></h2>
+      <p>Vom ersten Verkauf bis zur Buchhaltung: NettoDesk übernimmt die Arbeit zwischen deinen Shops –
+         du behältst den Überblick.</p>
+    </div>
+    <div class="bento">
+      <div class="feature large reveal">
+        <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></div>
+        <h3>Ein Lager für alles</h3>
+        <p>Ein zentraler Bestand für alle Plattformen. Verkauft sich etwas auf Amazon, sinkt der Bestand
+           sofort auch auf eBay, Kaufland und Co. – kein Überverkauf, keine Doppelpflege.</p>
+        <div class="visual"><div class="sync-box">
+          <div class="sync-top">
+            <span class="thumb">📱</span>
+            <span><b>Handyhülle MagSafe</b><small>Zentraler Bestand · alle Shops</small></span>
+            <span class="count">212 <small>Stück</small></span>
+          </div>
+          <div class="sync-row"><i style="background:#0064d2"></i>eBay<span class="bar"><i style="--w:72%"></i></span><span class="n">212</span></div>
+          <div class="sync-row"><i style="background:#ff9900"></i>Amazon<span class="bar"><i style="--w:72%"></i></span><span class="n">212</span></div>
+          <div class="sync-row"><i style="background:#95bf47"></i>Shopify<span class="bar"><i style="--w:72%"></i></span><span class="n">212</span></div>
+          <div class="sync-row"><i style="background:#e10915"></i>Kaufland<span class="bar"><i style="--w:72%"></i></span><span class="n">212</span></div>
+          <p class="sync-note"><span>✓</span> Verkauf auf Amazon → Bestand überall automatisch −1</p>
+        </div></div>
+      </div>
+
+      <div class="feature large reveal d1">
+        <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></div>
+        <h3>Gewinn pro Artikel</h3>
+        <p>Netto-Marge für jeden Artikel und jede Bestellung – nach Plattformgebühren, Versand und Einkauf.
+           Verlustbringer werden markiert, nicht versteckt.</p>
+        <div class="visual"><div class="chart-box">
+          <div class="chart-head">
+            <span class="num">+2.077&nbsp;€</span>
+            <span class="lbl">Gewinn · letzte 30 Tage</span>
+            <span class="warn">2 Verlust-Artikel</span>
+          </div>
+          <div class="chart" aria-hidden="true">
+            <span class="col"><i style="--h:42%"></i></span>
+            <span class="col"><i style="--h:58%"></i></span>
+            <span class="col loss"><i style="--h:22%"></i></span>
+            <span class="col"><i style="--h:74%"></i></span>
+            <span class="col"><i style="--h:64%"></i></span>
+            <span class="col"><i style="--h:92%"></i></span>
+            <span class="col"><i style="--h:100%"></i></span>
+          </div>
+          <div class="chart-lbls" aria-hidden="true"><span>KW 1</span><span>KW 2</span><span>KW 3</span><span>KW 4</span><span>KW 5</span><span>KW 6</span><span>KW 7</span></div>
+        </div></div>
+      </div>
+
+      <div class="feature reveal">
+        <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg></div>
+        <h3>Etiketten automatisch</h3>
+        <p>Versandetiketten werden bei jeder Bestellung automatisch erstellt und gedruckt – du packst nur noch ein und klebst zu.</p>
+        <div class="mini"><span>Print-Agent</span><span>54 Etiketten heute</span></div>
+      </div>
+
+      <div class="feature reveal d1">
+        <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></div>
+        <h3>Konkurrenz im Blick</h3>
+        <p>Beobachte Mitbewerber und Marktpreise auf eBay &amp; Co. und erkenne, wo du zu teuer – oder unnötig billig – bist.</p>
+        <div class="mini"><span>Verkäufer beobachten</span><span>Marktpreise</span></div>
+      </div>
+
+      <div class="feature reveal d2">
+        <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 14h6M9 17h4"/></svg></div>
+        <h3>Buchhaltung inklusive</h3>
+        <p>Rechnungen als PDF und E-Rechnung (XML), DATEV-Export für den Steuerberater und Tages-, Wochen- und Monatsberichte auf Knopfdruck.</p>
+        <div class="mini"><span>PDF &amp; E-Rechnung</span><span>DATEV-Export</span></div>
+      </div>
+
+      <div class="feature reveal d3">
+        <div class="icon"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></div>
+        <h3>Nachrichten &amp; Bewertungen</h3>
+        <p>Kundenfragen aller Plattformen in einem Postfach, mit Vorlagen und Auto-Antworten – plus Überblick über deine Bewertungen.</p>
+        <div class="mini"><span>Ein Postfach</span><span>Auto-Antworten</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Pricing -->
+<section class="block" id="preise">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="sec-eyebrow"><i></i>Preise</span>
+      <h2>Fairer Preis, <span class="hl">echte Zahlen</span></h2>
+      <p>Jeder Plan startet mit 14 Tagen kostenlos – ohne Kreditkarte, ohne Kleingedrucktes.</p>
+    </div>
+    <div class="pricing">
+      <div class="plan">
+        <h3>Starter</h3>
+        <p class="for">Für den Einstieg mit einem Shop</p>
+        <div class="price">9,99&nbsp;€<small> / Monat</small></div>
+        <p class="trial">14 Tage kostenlos testen</p>
+        <ul>
+          <li>1 Shop (eBay, Amazon, Shopify, Kaufland oder TikTok)</li>
+          <li>Bis 100 Bestellungen / Monat</li>
+          <li>Gewinn pro Bestellung</li>
+          <li>Automatische Etiketten</li>
+          <li>Rechnungen als PDF</li>
+        </ul>
+        <a class="btn btn-ghost" href="register.html?plan=starter">Kostenlos testen</a>
+      </div>
+      <div class="plan hot">
+        <span class="tag">BELIEBTESTE WAHL</span>
+        <h3>Pro</h3>
+        <p class="for">Für Händler auf mehreren Plattformen</p>
+        <div class="price">19,99&nbsp;€<small> / Monat</small></div>
+        <p class="trial">14 Tage kostenlos testen</p>
+        <ul>
+          <li>Bis 3 Shops, plattformübergreifend</li>
+          <li>Bis 500 Bestellungen / Monat</li>
+          <li>Gewinn pro Artikel inkl. Verlust-Warnung</li>
+          <li>Ein Lager für alle Plattformen</li>
+          <li>Konkurrenz-Beobachtung (10 Verkäufer)</li>
+          <li>E-Rechnung (XML) &amp; Berichte</li>
+        </ul>
+        <a class="btn btn-primary" href="register.html?plan=pro">14 Tage kostenlos testen</a>
+      </div>
+      <div class="plan">
+        <h3>Business</h3>
+        <p class="for">Für wachsende Händler ohne Limits</p>
+        <div class="price">39,99&nbsp;€<small> / Monat</small></div>
+        <p class="trial">14 Tage kostenlos testen</p>
+        <ul>
+          <li>Unbegrenzte Shops &amp; Bestellungen</li>
+          <li>Alles aus Pro</li>
+          <li>Konkurrenz-Beobachtung (50 Verkäufer)</li>
+          <li>DATEV-Export für den Steuerberater</li>
+          <li>Auto-Antworten &amp; Prioritäts-Support</li>
+        </ul>
+        <a class="btn btn-ghost" href="register.html?plan=business">Kostenlos testen</a>
+      </div>
+    </div>
+    <div class="pricing-trust reveal">
+      <span><span class="ok">✓</span> Keine Kreditkarte nötig</span>
+      <span><span class="ok">✓</span> Monatlich kündbar</span>
+      <span><span class="ok">✓</span> In wenigen Minuten verbunden</span>
+    </div>
+    <p class="pricing-note reveal">Alle Preise zzgl. MwSt. · Monatlich kündbar · Steuerstatus (Kleinunternehmer oder Regelbesteuerung) jederzeit im Dashboard umstellbar</p>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section class="block alt" id="faq">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <span class="sec-eyebrow"><i></i>FAQ</span>
+      <h2>Häufige <span class="hl">Fragen</span></h2>
+    </div>
+    <div class="faq">
+      <details>
+        <summary>Ich bin Kleinunternehmer – geht das auch ohne MwSt.?<span class="pm" aria-hidden="true">+</span></summary>
+        <p>Ja. Im Dashboard stellst du deinen Steuerstatus selbst ein: Kleinunternehmer (§&nbsp;19 UStG)
+           oder Regelbesteuerung mit MwSt. Gewinnrechnung, Rechnungen und Berichte passen sich
+           automatisch an – und wenn du wächst, schaltest du einfach um.</p>
+      </details>
+      <details>
+        <summary>Ist die Verbindung zu meinen Shops sicher?<span class="pm" aria-hidden="true">+</span></summary>
+        <p>Die Verknüpfung läuft über OAuth – das offizielle Login-Verfahren der Plattformen.
+           NettoDesk sieht dein Passwort nie und kann die Verbindung jederzeit von dir getrennt werden.
+           Deine Daten liegen auf Servern in Deutschland.</p>
+      </details>
+      <details>
+        <summary>Wie funktioniert der Lager-Abgleich?<span class="pm" aria-hidden="true">+</span></summary>
+        <p>Du pflegst einen zentralen Bestand. Verkauft sich ein Artikel auf einer Plattform,
+           zieht NettoDesk den Bestand überall ab und meldet die neue Menge an alle anderen Shops zurück.
+           So verkaufst du nichts doppelt, was nur einmal im Regal steht.</p>
+      </details>
+      <details>
+        <summary>Was passiert nach den 14 Testtagen?<span class="pm" aria-hidden="true">+</span></summary>
+        <p>Nichts Automatischem: Ohne hinterlegte Zahlungsart endet der Test einfach, es wird nichts
+           abgebucht. Entscheidest du dich für einen Plan, ist er monatlich kündbar – ohne Mindestlaufzeit.</p>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- Final CTA -->
+<section class="final wrap">
+  <div class="final-panel">
+    <div class="pixels tl" aria-hidden="true"><i></i><i></i><i class="o"></i><i></i><i class="w"></i><i class="w"></i><i class="w"></i><i class="w"></i><i class="w"></i></div>
+    <div class="pixels br" aria-hidden="true"><i></i><i></i><i class="o"></i><i></i><i class="w"></i><i class="w"></i><i class="w"></i><i class="w"></i><i class="w"></i></div>
+    <div class="final-in">
+      <h2>Verkauft ist nicht verdient.<br><span class="hl">Sieh deine echten Zahlen.</span></h2>
+      <p>Verbinde deine Shops und erfahre noch heute, welche Artikel dir Geld bringen –
+         und welche dich welches kosten.</p>
+      <a class="btn btn-primary" href="register.html">14 Tage kostenlos testen</a>
+      <div class="trust">
+        <span><span class="ok">✓</span> Keine Kreditkarte nötig</span>
+        <span><span class="ok">✓</span> In wenigen Minuten verbunden</span>
+        <span><span class="ok">✓</span> Monatlich kündbar</span>
+      </div>
+    </div>
+  </div>
+</section>
     </main>
 
     <!-- include:footer -->
 
-    <script>
-        function renderExampleAmounts() {
-            document.querySelectorAll("[data-eur]").forEach(el => {
-                const value = Number(el.dataset.eur);
-                el.textContent = (value < 0 ? "− " : "") + formatMoney(Math.abs(value), "EUR");
-            });
-        }
-        renderExampleAmounts();
-
-        function esc(value) {
-            return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-        }
-
-        // Plans, prices and limits come from the admin panel - nothing is hard-coded here.
-        function renderPricingCard(plan) {
-            const price = plan.price_monthly === null || plan.price_monthly === undefined ? null : Number(plan.price_monthly);
-            const amount = price === null ? t("pricing.contact") : price === 0 ? t("pricing.free") : esc(formatMoney(price, plan.currency));
-            const lines = [tn("pricing.limitOrders", plan.order_limit), ...(plan.features || []).map(esc)];
-            const highlight = plan.is_recommended;
-            return `
-                <div class="relative w-full sm:w-80 bg-white rounded-3xl p-7 flex flex-col ${highlight ? "border-2 border-brand shadow-xl shadow-brand/10" : "border border-line"}">
-                    ${highlight ? `<span class="absolute -top-3 left-1/2 -translate-x-1/2 bg-ink text-white text-xs font-bold px-3 py-1 rounded-full">${t("pricing.recommended")}</span>` : ""}
-                    <h3 class="text-lg font-bold">${esc(planName(plan.name))}</h3>
-                    <p class="text-slate-500 text-sm mt-1 min-h-[2.5rem]">${esc(plan.description)}</p>
-                    <p class="mt-3"><span class="text-3xl font-extrabold">${amount}</span>${price ? `<span class="text-slate-400 text-sm ml-1">${t("pricing.perMonth")}</span>` : ""}</p>
-                    <p class="text-emerald-700 text-sm font-semibold mt-1 min-h-[1.25rem]">${plan.trial_days ? tn("pricing.trialDays", plan.trial_days) : ""}</p>
-                    <ul class="mt-5 mb-7 space-y-3 text-sm text-slate-700 flex-1">
-                        ${lines.map(line => `<li class="flex gap-3"><span class="text-brand-deep font-bold">✓</span><span>${line}</span></li>`).join("")}
-                    </ul>
-                    <a href="register.html?plan=${encodeURIComponent(plan.name)}" class="block text-center font-bold py-2.5 rounded-xl transition ${highlight ? "bg-brand hover:bg-brand-hover text-ink" : "bg-cream border border-line hover:border-brand"}">${t("home.pricingCta")}</a>
-                </div>`;
-        }
-
-        let loadedPlans = null;
-
-        function renderPricingGrid() {
-            if (!loadedPlans) return;
-            document.getElementById("pricing-grid").innerHTML = loadedPlans.slice(0, 3).map(renderPricingCard).join("");
-        }
-
-        async function loadPricingTeaser() {
-            const loadingState = document.getElementById("pricing-loading");
-            try {
-                const response = await fetchWithRetry(`${API_URL}/plans`, undefined, () => {
-                    loadingState.setAttribute("data-i18n", "home.pricingWaking");
-                    loadingState.textContent = t("home.pricingWaking");
-                });
-                if (!response.ok) throw new Error("request failed");
-                const plans = await response.json();
-                loadingState.classList.add("hidden");
-                if (!plans || plans.length === 0) return;
-                loadedPlans = plans;
-                renderPricingGrid();
-                document.getElementById("pricing-grid").classList.remove("hidden");
-            } catch (err) {
-                loadingState.classList.add("hidden");
-                document.getElementById("pricing-error").classList.remove("hidden");
-            }
-        }
-
-        document.addEventListener("langchange", () => { renderExampleAmounts(); renderPricingGrid(); });
-        loadPricingTeaser();
-    </script>
+    <script src="assets/homepage.js"></script>
 </body>
 </html>
