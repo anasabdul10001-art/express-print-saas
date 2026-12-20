@@ -129,11 +129,9 @@
 
     function render() {
         if (!history || !history.length) return;
-        const metric = metricSelect.value; // "revenue" or "profit"
-        // Blue for sales, red for the margin, so the two are told apart at a glance.
-        const color = metric === "revenue"
-            ? { line: "#2563eb", fill: "#dbeafe" }
-            : { line: "#dc2626", fill: "#fee2e2" };
+        const metric = metricSelect.value; // "revenue", "profit" or "orders"
+        // Mockup palette: orange line on peach area for every metric.
+        const color = { line: "#F48050", fill: "#FBE3D3" };
         const values = history.map(p => Number(p[metric]));
         const sum = key => history.reduce((s, p) => s + Number(p[key]), 0);
         totals.innerHTML = [
@@ -149,7 +147,7 @@
         const plotW = width - margin.left - margin.right;
         const plotH = height - margin.top - margin.bottom;
 
-        const positive = steps(Math.max(...values, 10));
+        const positive = steps(Math.max(...values, metric === "orders" ? 5 : 10));
         const hi = scale(positive[positive.length - 1]);
         // Below zero the axis ends just under the lowest value, not at the next full step:
         // a loss of a few cents must not take up a whole empty band.
@@ -167,8 +165,8 @@
             const y = yOf(v);
             if (v !== 0 && i !== 0 && (y - lastY < 14 || Math.abs(y - zeroY) < 14)) return "";
             lastY = y;
-            return `<line x1="${margin.left}" y1="${y.toFixed(1)}" x2="${width - margin.right}" y2="${y.toFixed(1)}" stroke="${v === 0 ? "#94a3b8" : "#e2e8f0"}" stroke-width="1"/>
-                <text x="${margin.left - 8}" y="${(y + 4).toFixed(1)}" font-size="11" fill="#64748b" text-anchor="end">${money(v, 0)}</text>`;
+            return `<line x1="${margin.left}" y1="${y.toFixed(1)}" x2="${width - margin.right}" y2="${y.toFixed(1)}" stroke="${v === 0 ? "#D8C4B2" : "#F3E4D2"}" stroke-width="1"/>
+                <text x="${margin.left - 8}" y="${(y + 4).toFixed(1)}" font-size="11" fill="#B49B89" text-anchor="end">${metric === "orders" ? v : money(v, 0)}</text>`;
         }).join("");
 
         const stepX = history.length > 1 ? plotW / (history.length - 1) : 0;
@@ -188,7 +186,7 @@
         // there and none of them overlap.
         const every = Math.max(1, Math.ceil(history.length / Math.max(2, Math.floor(plotW / 62))));
         const labels = points.map((c, i) => (points.length - 1 - i) % every !== 0 ? "" :
-            `<text x="${c.x.toFixed(1)}" y="${height - 6}" font-size="11" fill="#94a3b8" text-anchor="middle">${dateText(c)}</text>`
+            `<text x="${c.x.toFixed(1)}" y="${height - 6}" font-size="11" fill="#B49B89" text-anchor="middle">${dateText(c)}</text>`
         ).join("");
 
         const radius = history.length > 45 ? 2 : 3.5;
@@ -199,7 +197,7 @@
                 ${grid}
                 <path d="${area}" fill="${color.fill}" fill-opacity="0.7" stroke="none"/>
                 <path class="chart-line" d="${line}" fill="none" stroke="${color.line}" stroke-width="2"/>
-                <line id="chart-cursor" y1="${margin.top}" y2="${margin.top + plotH}" stroke="#94a3b8" stroke-dasharray="3 3" visibility="hidden"/>
+                <line id="chart-cursor" y1="${margin.top}" y2="${margin.top + plotH}" stroke="#D8C4B2" stroke-dasharray="3 3" visibility="hidden"/>
                 ${dots}
                 ${labels}
             </svg>
@@ -251,7 +249,7 @@
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved && [...select.options].some(o => o.value === saved)) select.value = saved;
 
-    if (localStorage.getItem(METRIC_KEY) === "profit") metricSelect.value = "profit";
+    if (["profit", "orders"].includes(localStorage.getItem(METRIC_KEY))) metricSelect.value = localStorage.getItem(METRIC_KEY);
     metricSelect.addEventListener("change", () => {
         localStorage.setItem(METRIC_KEY, metricSelect.value);
         render(); // both figures are already loaded
