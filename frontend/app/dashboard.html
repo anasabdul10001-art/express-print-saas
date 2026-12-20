@@ -16,8 +16,11 @@
     <script src="../i18n.js"></script>
     <script src="agent-hint.js"></script>
     <script src="../list-numbers.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&family=Sora:wght@600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="dashboard-design.css" />
 </head>
-<body class="bg-slate-50 text-slate-900">
+<body class="nd-dash bg-cream text-ink">
     <div class="flex min-h-screen">
     <aside class="hidden md:flex md:flex-col md:w-60 bg-white border-r border-slate-200 flex-shrink-0">
         <a href="dashboard.html" class="flex items-center gap-2 p-5 border-b border-slate-100">
@@ -148,15 +151,43 @@
     <main class="max-w-4xl mx-auto p-6 space-y-6">
         <div id="banner" class="hidden p-3 rounded text-sm text-center"></div>
 
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <h1 class="text-2xl font-bold" data-i18n="nav.dashboard">Dashboard</h1>
-            <a href="orders.html" class="bg-brand hover:bg-brand-hover text-ink text-sm font-bold py-2 px-4 rounded-lg transition" data-i18n="dashboard.openOrders">Bestellungen öffnen</a>
+        <div class="flex flex-wrap items-center gap-3">
+            <div class="min-w-0">
+                <h1 id="nd-greeting" class="text-2xl sm:text-3xl font-bold">Dashboard</h1>
+                <p id="nd-date" class="nd-date"></p>
+            </div>
+            <div class="nd-search ml-auto">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+                <input id="nd-search" type="search" placeholder="Produkte &amp; Bestellungen suchen…" aria-label="Produkte und Bestellungen suchen" />
+            </div>
+            <span id="nd-bell-slot" class="hidden md:inline-flex"></span>
+            <a href="label-print.html" class="bg-brand hover:bg-brand-hover text-ink text-sm font-bold py-2.5 px-4 rounded-full transition" data-i18n="nav.labelPrint">Etikett drucken</a>
+            <a href="orders.html" class="bg-white border border-line hover:border-brand text-sm font-bold py-2.5 px-4 rounded-full transition" data-i18n="dashboard.openOrders">Bestellungen öffnen</a>
+        </div>
+
+        <div class="nd-chips" aria-label="Plattformen">
+            <span class="nd-chip" id="nd-chip-ebay"><span class="nd-dot"></span>eBay <small>…</small></span>
+            <span class="nd-chip" id="nd-chip-shopify"><span class="nd-dot"></span>Shopify <small>…</small></span>
+            <span class="nd-chip" id="nd-chip-amazon"><span class="nd-dot"></span>Amazon <small>…</small></span>
+            <span class="nd-chip is-soon"><span class="nd-dot"></span>Kaufland <small>bald</small></span>
+            <span class="nd-chip is-soon"><span class="nd-dot"></span>TikTok Shop <small>bald</small></span>
         </div>
 
         <div data-days-left class="hidden bg-brand-soft border border-brand rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
             <p data-days-left-text class="text-sm font-semibold text-ink"></p>
             <a href="settings.html" class="text-sm font-bold text-brand-deep hover:underline" data-i18n="daysLeft.manage">Abonnement ansehen</a>
         </div>
+
+        <section class="nd-hero">
+            <p class="nd-hero-label" data-i18n="dashboard.profitToday">Verkaufsmarge heute</p>
+            <p class="nd-hero-value" id="nd-hero-profit">—</p>
+            <p class="nd-hero-compare" id="nd-hero-compare"></p>
+            <div class="nd-hero-stats">
+                <div><small data-i18n="dashboard.ordersToday">Bestellungen heute</small><b id="nd-hero-orders-today">—</b></div>
+                <div><small data-i18n="dashboard.profitMonth">Verkaufsmarge diesen Monat</small><b id="nd-hero-profit-month">—</b></div>
+                <div><small data-i18n="dashboard.ordersMonth">Bestellungen diesen Monat</small><b id="nd-hero-orders-month">—</b></div>
+            </div>
+        </section>
 
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div class="bg-brand-soft p-4 sm:p-5 rounded-xl flex flex-col">
@@ -247,6 +278,7 @@
             <h2 class="text-lg font-bold" data-i18n="dashboard.ringTitle">Versandstatus</h2>
             <p class="text-sm text-slate-500 mb-4" data-i18n="dashboard.last30">Letzte 30 Tage</p>
             <div id="ship-ring" class="my-auto"></div>
+            <a href="print-agents.html" class="mt-4 text-sm font-semibold text-brand-deep hover:underline" data-i18n="nav.printAgents">Print-Agents</a>
         </section>
         </div>
 
@@ -634,5 +666,6 @@
     <script src="profit-chart.js"></script>
     <script src="dashboard-widgets.js"></script>
     <script src="toast.js"></script>
+    <script src="dashboard-design.js"></script>
 </body>
 </html>
