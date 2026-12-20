@@ -44,6 +44,8 @@ class OrderOut(BaseModel):
     # Sum of all items' profit. None if any item is missing cost data
     # (can't claim a total profit that's silently partial).
     total_profit: Decimal | None = None
+    # What the buyer paid minus any refund (order_money.revenue - refund); for amount displays.
+    total_amount: Decimal = Decimal("0")
     # None for manually-created orders (nothing to ship to on file) or if
     # eBay didn't return address data (e.g. very old orders - see
     # ebay_order_service.py).
@@ -85,6 +87,19 @@ class OrderSummaryOut(BaseModel):
     profit_today: Decimal
     orders_month: int
     profit_month: Decimal
+    # Today's profit breakdown (order_money rules); revenue - fees - shipping - goods == profit_today.
+    revenue_today: Decimal = Decimal("0")   # what buyers paid today, minus refunds
+    fees_today: Decimal = Decimal("0")      # eBay fees after any fee credit
+    shipping_today: Decimal = Decimal("0")  # all postage labels/stamps + return shipping
+    goods_today: Decimal = Decimal("0")     # cost of the goods sold today
+    # Yesterday (Berlin calendar day), also across a month boundary.
+    profit_yesterday: Decimal = Decimal("0")
+    orders_yesterday: int = 0
+    # Orders still to ship (new / ready_to_print / printed), all time.
+    open_orders: int = 0
+    # Units on the shelf across all products, and how many products are running low.
+    total_stock: int = 0
+    low_stock_products: int = 0
 
 
 class ProfitHistoryPoint(BaseModel):
