@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
 from app.models.ebay_account import EbayAccount
+from app.models.product import Product
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.services import ai_reply_service, auto_ack_service, buyer_chat_service, ebay_extras_service
@@ -37,6 +38,11 @@ def conversations(current_user: User = Depends(get_current_user), db: Session = 
         errors += result["errors"]
     if not read:
         raise HTTPException(status_code=502, detail="; ".join(errors))
+    items = {c["item_id"] for c in chats if c["item_id"]}
+    images = dict(db.query(Product.ebay_item_id, Product.image_url).filter(
+        Product.tenant_id == tenant.id, Product.ebay_item_id.in_(items), Product.image_url.isnot(None))) if items else {}
+    for chat in chats:
+        chat["image"] = images.get(chat["item_id"])
     return {"chats": ebay_extras_service.newest_first(chats), "notices": ebay_extras_service.newest_first(notices),
             "errors": errors, "ai_configured": ai_reply_service.configured(), "ai_auto": tenant.ai_chat_enabled}
 

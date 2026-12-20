@@ -11,6 +11,7 @@ import httpx
 from app.database import SessionLocal
 from app.models.auto_ack import EbayAutoAck
 from app.models.ebay_account import EbayAccount
+from app.models.product import Product
 from app.services import ai_reply_service, auto_ack_service, buyer_chat_service, ebay_extras_service
 
 XMLNS = 'xmlns="urn:ebay:apis:eBLBaseComponents"'
@@ -240,3 +241,17 @@ def test_the_answer_is_written_in_the_language_of_the_ebay_site(register, client
     other, _ = register()
     assert language("2", use=other) == "de"  # another shop's account is not used
     assert {m["language"] for m in buyer_chat_service.ebay_markets.MARKETS.values()} <= set(ai_reply_service.REPLY_LANGUAGES)
+
+
+def test_a_conversation_shows_the_picture_of_the_own_product(register, client, monkeypatch):
+    headers, tid, _ = _connect(register, client, monkeypatch)
+    other, _ = register()
+    monkeypatch.setattr(ebay_extras_service, "_trading", FakeEbay([_msg(1, "anna", 1, "Passt das?")]))
+    for who, picture in ((other, "https://example.com/other.jpg"), (headers, "https://example.com/own.jpg")):
+        assert _chats(client, headers)["chats"][0]["image"] is None
+        product = client.post("/products", headers=who, json={"sku": "K", "title": "Kabel", "selling_price": 5,
+                                                              "stock_quantity": 1, "image_url": picture}).json()
+        with SessionLocal() as db:
+            db.get(Product, uuid.UUID(product["id"])).ebay_item_id = "111"
+            db.commit()
+    assert _chats(client, headers)["chats"][0]["image"] == "https://example.com/own.jpg"
