@@ -38,10 +38,17 @@ def _bearer(token: str) -> dict:
 
 # --- Shipping policies (sell.account) -------------------------------------
 
-def shipping_policies(account: EbayAccount, db: Session) -> list[dict]:
+def shipping_policies(account: EbayAccount, db: Session) -> list[dict] | None:
+    """The seller's shipping templates; None when the account does not use business policies at all,
+    which is normal (the shipping terms are then part of every listing)."""
     token = ebay_oauth_service.get_valid_access_token(account, db)
-    data = _get_json(f"{API[account.environment]}/sell/account/v1/fulfillment_policy",
-                     _bearer(token), {"marketplace_id": MARKETPLACE})
+    try:
+        data = _get_json(f"{API[account.environment]}/sell/account/v1/fulfillment_policy",
+                         _bearer(token), {"marketplace_id": MARKETPLACE})
+    except ValueError as exc:
+        if re.search(r'"errorId"\s*:\s*20403\b', str(exc)):  # "User is not eligible for Business Policy."
+            return None
+        raise
     out = []
     for policy in data.get("fulfillmentPolicies", []):
         services = []

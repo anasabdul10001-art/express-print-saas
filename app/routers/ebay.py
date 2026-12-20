@@ -525,7 +525,8 @@ def _collect(current_user: User, db: Session, fn):
 @router.get("/shipping-policies")
 def get_shipping_policies(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     results, errors = _collect(current_user, db, ebay_extras_service.shipping_policies)
-    return {"accounts": [{"account": n, "policies": p} for n, p in results], "errors": errors}
+    return {"accounts": [{"account": n, "policies": p or [], "uses_policies": p is not None} for n, p in results],
+            "errors": errors}
 
 
 @router.get("/traffic")

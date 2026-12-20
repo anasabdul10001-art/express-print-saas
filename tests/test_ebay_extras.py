@@ -49,6 +49,17 @@ def test_shipping_policies_and_traffic(register, client, monkeypatch):
     assert tr["accounts"][0]["listings"][0] == {"item_id": "111", "views": 50, "sales": 2, "conversion": None}
 
 
+def test_an_account_without_shipping_templates_is_not_an_error(register, client, monkeypatch):
+    headers = _connect(register, client, monkeypatch)
+    answer = {"text": '{"errors":[{"errorId":20403,"domain":"API_ACCOUNT","longMessage":"User is not eligible for Business Policy."}]}'}
+    monkeypatch.setattr(ebay_extras_service.httpx, "get", lambda url, **k: _Resp(status=400, text=answer["text"]))
+    response = client.get("/ebay/shipping-policies", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"accounts": [{"account": "shop", "policies": [], "uses_policies": False}], "errors": []}
+    answer["text"] = '{"errors":[{"errorId":20404}]}'  # anything else is still reported
+    assert client.get("/ebay/shipping-policies", headers=headers).status_code == 502
+
+
 def test_cases_collects_all_types_and_tolerates_failures(register, client, monkeypatch):
     headers = _connect(register, client, monkeypatch)
 
