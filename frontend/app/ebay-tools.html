@@ -10,17 +10,17 @@
     <script src="layout.js"></script>
     <script src="../list-numbers.js"></script>
     <style>
-        /* Conversations as cards. Written here, not as Tailwind classes: those arrive a moment after a change,
-           too late to scroll to the chosen card. */
-        #chat-list { display: grid; gap: .75rem; padding: .25rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
-        .split #chat-list { display: flex; overflow-x: auto; position: relative; }
-        .split #chat-list > button { flex: 0 0 15rem; min-width: 0; }
-        .split #chat-view { margin-top: .5rem; }
+        /* Like eBay's own inbox: the list on the left, the chosen conversation on the right; phones show one
+           of the two. Written here, not as Tailwind classes: those arrive a moment after a change. */
+        #chat-view.empty, .open #chat-side { display: none; }
+        #chat-list > button { display: flex; width: 100%; gap: .75rem; padding: .75rem 1rem; text-align: left; border-bottom: 1px solid #f1f5f9; }
+        #chat-list > button:hover { background: #f8fafc; }
+        #chat-list > button[aria-pressed="true"] { background: #fff7ed; box-shadow: inset 3px 0 #f5814f; }
         @media (min-width: 640px) {
-            .split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 1rem; align-items: start; }
-            .split #chat-list { flex-direction: column; overflow: hidden auto; max-height: 85vh; }
-            .split #chat-list > button { flex: none; }
-            .split #chat-view { margin-top: .25rem; }
+            #chat-split { display: grid; grid-template-columns: minmax(15rem, 2fr) minmax(0, 3fr); min-height: 30rem; }
+            #chat-side, .open #chat-side { display: flex; flex-direction: column; border-right: 1px solid #e2e8f0; max-height: 85vh; min-width: 0; }
+            #chat-list { flex: 1; overflow-y: auto; }
+            #chat-view.empty { display: flex; }
         }
     </style>
 </head>
@@ -110,52 +110,56 @@ async function showMessages(keep) {
                 <p class="mt-1 text-xs text-slate-500">${AI ? "Übersetzen und Vorschlagen sind freiwillig. Nur wenn du sie nutzt, gehen die Texte des geöffneten Gesprächs an einen KI-Dienst. Erkannte Namen, Adressen und Nummern werden vorher unkenntlich gemacht. An den Käufer geht nur, was du selbst abschickst." : "Übersetzung und Antwortvorschläge sind nicht eingeschaltet."}
                 <a class="underline" href="settings.html#benachrichtigungen">Automatische Eingangsbestätigung einstellen</a></p></details>
         </div>
-        <div id="chat-split">
-            <div id="chat-list"></div>
+        <div id="chat-split" class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+            <div id="chat-side">
+                <div class="p-3 border-b border-slate-200"><input id="chat-search" type="search" aria-label="Nachrichten durchsuchen" placeholder="Nachrichten durchsuchen" oninput="renderList()" class="w-full px-4 py-2 text-sm border border-slate-300 rounded-full bg-slate-50"></div>
+                <div id="chat-list"></div>
+                <div id="chat-notices"></div>
+            </div>
             <div id="chat-view" class="min-w-0"></div>
-        </div>
-        <div id="chat-notices"></div>`;
-    document.getElementById("chat-notices").innerHTML = NOTICES.length ? `<details class="bg-white border border-slate-200 rounded-xl px-4 py-3 text-sm"><summary class="cursor-pointer text-slate-500">Mitteilungen von eBay (${NOTICES.length})</summary>
-        <div class="mt-2 space-y-2">${NOTICES.map(n => `<div><span class="text-xs text-slate-500">${esc(chatTime(n.date))}</span><br>${esc(n.subject)}</div>`).join("")}
+        </div>`;
+    document.getElementById("chat-notices").innerHTML = NOTICES.length ? `<details class="border-t border-slate-200 px-4 py-3 text-sm"><summary class="cursor-pointer text-slate-500">Mitteilungen von eBay (${NOTICES.length})</summary>
+        <div class="mt-2 space-y-2 max-h-60 overflow-y-auto">${NOTICES.map(n => `<div><span class="text-xs text-slate-500">${esc(chatTime(n.date))}</span><br>${esc(n.subject)}</div>`).join("")}
         <p class="text-xs text-slate-500">Den ganzen Text siehst du bei eBay.</p></div></details>` : "";
     const again = before && CHATS.find(c => chatId(c) === chatId(before));
     if (again) openChat(CHATS.indexOf(again));
     else { renderList(); renderChat(); }
 }
-// Every conversation is a card of its own. With one open the screen is split: the cards stay on the
-// left, the answer is on the right; on phones the cards become a row above it.
 function renderList() {
     const list = document.getElementById("chat-list");
     if (!list) return; // another tab is open by now
-    const place = [list.scrollLeft, list.scrollTop];
-    document.getElementById("chat-split").classList.toggle("split", !!CHAT);
-    list.innerHTML = CHATS.map((c, i) => {
-        const last = c.messages.filter(m => !m.auto).slice(-1)[0] || c.messages[c.messages.length - 1];
-        return `<button onclick="openChat(${i})" aria-pressed="${c === CHAT}" class="flex flex-col items-stretch justify-start text-left bg-white rounded-xl border-2 p-4 shadow-sm transition ${c === CHAT ? "border-brand bg-orange-50" : "border-slate-200 hover:border-orange-300"}">
-            <span class="flex items-center gap-3">
-                <span aria-hidden="true" class="w-9 h-9 shrink-0 rounded-full bg-orange-100 text-brand-deep font-bold flex items-center justify-center">${esc([...c.partner][0].toUpperCase())}</span>
-                <span class="min-w-0 flex-1"><b class="block truncate">${esc(c.partner)}</b><span class="block text-xs text-slate-500">${esc(chatTime(c.date))}</span></span>
-                ${c.open ? `<span class="shrink-0 text-xs font-semibold bg-amber-100 text-amber-900 rounded-full px-2 py-1">Offen</span>` : `<span class="shrink-0 text-xs text-emerald-800 bg-emerald-50 rounded-full px-2 py-1">Beantwortet</span>`}
+    const place = list.scrollTop, wanted = document.getElementById("chat-search").value.trim().toLowerCase();
+    const found = CHATS.filter(c => !wanted || [c.partner, c.title, ...c.messages.map(m => m.text)].some(s => (s || "").toLowerCase().includes(wanted)));
+    document.getElementById("chat-split").classList.toggle("open", !!CHAT);
+    list.innerHTML = found.map(c => {
+        const last = c.messages[c.messages.length - 1], letter = esc([...c.partner][0].toUpperCase());
+        return `<button onclick="openChat(${CHATS.indexOf(c)})" aria-pressed="${c === CHAT}">
+            <span aria-hidden="true" class="relative w-14 h-14 shrink-0 rounded-lg bg-slate-100 flex items-center justify-center text-xl font-bold text-slate-400">${letter}
+                ${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" onerror="this.nextElementSibling.remove(); this.remove()" class="absolute inset-0 w-14 h-14 rounded-lg object-cover bg-white">
+                <span class="absolute -right-1 -bottom-1 w-7 h-7 rounded-full border-2 border-white bg-orange-100 text-brand-deep text-xs font-bold flex items-center justify-center">${letter}</span>` : ""}</span>
+            <span class="min-w-0 flex-1 text-sm">
+                <span class="flex items-center gap-2">${c.open ? `<span class="w-2 h-2 shrink-0 rounded-full bg-blue-600" title="Antwort offen"></span>` : ""}<b class="truncate flex-1">${esc(c.partner)}</b><span class="shrink-0 text-xs text-slate-500">${esc(chatTime(c.date))}</span></span>
+                ${c.title ? `<span class="block truncate text-slate-500">${esc(c.title)}</span>` : ""}
+                <span class="block truncate ${c.open ? "font-bold" : "text-slate-700"}">${c.open ? `<span class="sr-only">Antwort offen: </span>` : ""}${last.mine ? `<span title="Deine Antwort">↩︎ <span class="sr-only">Du: </span></span>` : ""}${esc(last.text || "Text nicht erkannt")}</span>
             </span>
-            <span class="mt-2 text-sm text-slate-700 line-clamp-2 break-words">${last.mine ? "Du: " : ""}${esc(last.text || "Text nicht erkannt")}</span>
         </button>`;
-    }).join("") || "<p class='bg-white border border-slate-200 rounded-xl p-4 text-sm text-slate-500'>Keine Nachrichten in den letzten 60 Tagen.</p>";
-    [list.scrollLeft, list.scrollTop] = place;
+    }).join("") || `<p class="p-4 text-sm text-slate-500">${wanted ? "Nichts gefunden." : "Keine Nachrichten in den letzten 60 Tagen."}</p>`;
+    list.scrollTop = place;
 }
+let LIST_PLACE = 0; // where the page was before a phone switched from the list to the conversation
 function openChat(i) {
+    if (!CHAT) LIST_PLACE = window.scrollY;
     CHAT = CHATS[i];
     renderList();
     renderChat();
-    // the cards move when the screen splits: keep the chosen one and the conversation in sight
-    const list = document.getElementById("chat-list"), card = list.children[i], split = document.getElementById("chat-split");
-    if (card.offsetLeft < list.scrollLeft || card.offsetLeft + card.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = card.offsetLeft - 4;
-    if (card.offsetTop < list.scrollTop || card.offsetTop + card.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = card.offsetTop - 4;
+    const split = document.getElementById("chat-split");
     if (split.getBoundingClientRect().top < 0 || window.innerWidth < 640) split.scrollIntoView();
 }
 function closeChat() {
     CHAT = null;
     renderList();
     renderChat();
+    if (window.innerWidth < 640) window.scrollTo(0, LIST_PLACE);
 }
 function translated(text, onDark) {
     const rtl = RTL.includes(LANG);
@@ -164,8 +168,12 @@ function translated(text, onDark) {
 function renderChat() {
     const view = document.getElementById("chat-view"), c = CHAT;
     if (!view) return;
-    view.className = c ? "min-w-0 bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm" : "hidden";
-    if (!c) { view.innerHTML = ""; return; }
+    view.className = c ? "min-w-0" : "empty min-w-0 flex-col items-center justify-center gap-4 p-8 text-center";
+    if (!c) {
+        view.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" class="w-24 h-24 text-orange-200" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m2.5 6.5 9.5 7 9.5-7"/></svg>
+            <p class="font-bold">Wähle eine Nachricht zum Lesen aus.</p>`;
+        return;
+    }
     const d = AI ? aiResult(c) : null, lines = aiLines(c), translations = LANG && d && d.translations[LANG];
     const box = document.getElementById("chat-text"), typing = box && document.activeElement === box && view.dataset.chat === chatId(c) ? [box.selectionStart, box.selectionEnd] : null;
     view.dataset.chat = chatId(c);
@@ -179,7 +187,8 @@ function renderChat() {
     }).join("");
     view.innerHTML = `
         <div class="px-4 py-3 border-b border-slate-200 text-sm">
-            <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
+            <button onclick="closeChat()" class="sm:hidden mb-2 block underline">← Alle Nachrichten</button>
+            <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
             <div><b>${esc(c.partner)}</b> <span class="text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
             ${c.title || c.item_id ? `<div class="text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
         </div>
