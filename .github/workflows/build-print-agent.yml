@@ -7,6 +7,7 @@ on:
     paths:
       - "print-agent/**"
       - ".github/workflows/build-print-agent.yml"
+      - ".github/workflows/release-print-agent.yml"
 
 jobs:
   build:
@@ -22,11 +23,20 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Build
+      - name: Build portable program
         run: .\build.ps1
+
+      - name: Build installer (Inno Setup)
+        run: .\build_installer.ps1
 
       - uses: actions/upload-artifact@v4
         with:
           name: PrintAgentSetup
           path: print-agent/dist/PrintAgentSetup.exe
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NettoDesk-Print-Agent-Setup
+          path: print-agent/dist-installer/NettoDesk-Print-Agent-Setup.exe
           retention-days: 30
