@@ -69,6 +69,29 @@ def test_browser_print_single_label_original_and_fitted(client, register):
     assert client.get("/orders", headers=headers).json()[0]["has_browser_label"] is True
 
 
+def test_browser_print_fitted_label_content_is_visible(client, register):
+    """The fitted 100x150 page must actually carry the label, not a blank
+    page: exact portrait mediabox and the label text inside it."""
+    headers, _ = register()
+    order = _order_with_label(client, headers, "BP-6")
+    fitted = client.get(f"/print-jobs/browser/order/{order['id']}?paper=100x150",
+                        headers=headers)
+    assert fitted.status_code == 200
+    page = PdfReader(io.BytesIO(fitted.content)).pages[0]
+    width, height = _page_mm(fitted.content)
+    assert abs(width - 100) < 0.5 and abs(height - 150) < 0.5
+    assert "Etikett" in (page.extract_text() or "")
+
+
+def test_browser_print_does_not_auto_print_blank_tab():
+    """Regression: win.print() fired 1.2s after opening the blob tab,
+    before Chrome's PDF viewer loaded, so the dialog showed a blank page
+    with only header/footer. The label tab must stay visible for Ctrl+P."""
+    from pathlib import Path
+    orders = (Path(__file__).parent.parent / "frontend/app/orders.html").read_text()
+    assert "win.print()" not in orders
+
+
 def test_browser_print_without_label_is_refused(client, register):
     headers, _ = register()
     order = _order_without_label(client, headers, "BP-2")
