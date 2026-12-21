@@ -67,9 +67,10 @@ Print-Agents page marks outdated programs on both systems. Every program
 sends its version (`X-Agent-Version`).
 
 To publish a new version: raise `VERSION` in `version.py`, merge to main
-(the two "Build print agent" workflows build the .exe and the .dmg),
-then create a release with the tag `print-agent-v<VERSION>` and **both**
-assets: `PrintAgentSetup.exe` and `NettoDeskAgent-macOS.dmg`. The
+(the two "Build print agent" workflows build the .exe and both .dmgs),
+then create a release with the tag `print-agent-v<VERSION>` and **all three**
+assets: `PrintAgentSetup.exe`, `NettoDeskAgent-macOS-arm64.dmg` and
+`NettoDeskAgent-macOS-intel.dmg`. The
 dashboard's download buttons point at
 `releases/latest/download/<asset>`, so a release missing one asset breaks
 that system's download.
@@ -108,14 +109,21 @@ This produces a single file: `dist\PrintAgentSetup.exe`.
 macOS: from inside this folder, on a Mac:
 
 ```bash
-./build_macos.sh
+./build_macos.sh            # architecture of this Mac
+./build_macos.sh arm64      # Apple Silicon
+./build_macos.sh x86_64     # Intel
 ```
 
-This produces `dist/NettoDeskAgent-macOS.dmg` containing a universal2
-`NettoDesk Agent.app` - one file for Apple Silicon and Intel Macs, so the
-seller never has to know which Mac they have. The GitHub workflow
-"Build print agent (macOS)" does the same on a macOS runner and runs the
-unit tests (`tests/test_agent_macos.py`) first.
+This produces `dist/NettoDeskAgent-macOS-arm64.dmg` or
+`dist/NettoDeskAgent-macOS-intel.dmg`. There is no single file for every
+Mac: Pillow and other native dependencies ship single-architecture
+wheels only, so a universal2 PyInstaller build fails - we build each
+architecture separately and the seller picks their file on the
+Print-Agents page (with a short "Apple menu -> About This Mac" note).
+Build on a Mac of the same architecture, so the native wheels match.
+The GitHub workflow "Build print agent (macOS)" builds both variants
+(matrix: `macos-15` for arm64, `macos-15-intel` for x86_64) and runs
+the unit tests (`tests/test_agent_macos.py`) first.
 
 ## macOS first start (Gatekeeper)
 
@@ -131,8 +139,9 @@ clean fix later is a Developer ID signature + notarization
 ## Known limitations (honest status)
 
 - **macOS build not yet tried on a real Mac with a real printer.** The
-  CUPS layer is unit-tested with faked `lp`/`lpstat`, and CI builds the
-  universal2 .app and smoke-tests the binary, but the first real test is
+  CUPS layer is unit-tested with faked `lp`/`lpstat`, and CI builds both
+  .app variants (arm64 + Intel) and smoke-tests the binaries, but the
+  first real test is
   still outstanding: install from the .dmg, Gatekeeper first-open, setup
   window, test print on the seller's own printer, one dashboard label,
   one downloaded eBay label, login restart, quit.

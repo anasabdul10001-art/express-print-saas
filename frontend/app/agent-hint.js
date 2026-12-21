@@ -6,8 +6,12 @@
 (function () {
     const FLAG = "nd_show_agent_hint";
     const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
-    const DOWNLOAD_URL = "https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/"
-        + (IS_MAC ? "NettoDeskAgent-macOS.dmg" : "PrintAgentSetup.exe");
+    // macOS has two downloads (Apple Silicon / Intel) and the browser cannot
+    // tell them apart reliably, so Mac users land on the Print-Agents page
+    // with both buttons and the "which Mac is it?" note.
+    const DOWNLOAD_URL = IS_MAC
+        ? "print-agents.html"
+        : "https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/PrintAgentSetup.exe";
     const INSTALLED_WITHIN_MS = 30 * 24 * 3600 * 1000;
 
     let show = false;
