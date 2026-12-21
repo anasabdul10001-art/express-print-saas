@@ -1,0 +1,81 @@
+name: Release print agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag"
+        required: true
+        default: "print-agent-v1.3.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: print-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build
+        run: .\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PrintAgentSetup.exe
+          path: print-agent/dist/PrintAgentSetup.exe
+
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            dmg: NettoDeskAgent-macOS-arm64.dmg
+          - runner: macos-15-intel
+            arch: x86_64
+            dmg: NettoDeskAgent-macOS-intel.dmg
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: print-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Unit tests
+        run: |
+          python3 -m pip install pytest requests pypdf pillow pypdfium2
+          python3 -m pytest --noconftest ../tests/test_agent_macos.py -q
+      - name: Build (${{ matrix.arch }})
+        run: bash ./build_macos.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.dmg }}
+          path: print-agent/dist/${{ matrix.dmg }}
+
+  release:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Create release with all three installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          ls -la assets
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Print-Agent 1.3.0" --notes "NettoDesk Print-Agent 1.3.0: Windows, macOS (Apple Silicon) und macOS (Intel). Automatischer Etikettendruck für alle installierten Drucker."
+          fi
