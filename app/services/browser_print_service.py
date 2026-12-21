@@ -24,6 +24,7 @@ log = logging.getLogger("browser_print")
 PAPERS: dict[str, tuple[float, float] | None] = {
     "original": None,
     "100x150": (100, 150),
+    "100x200": (100, 200),
     "a6": (105, 148),
     "a4": (210, 297),
 }

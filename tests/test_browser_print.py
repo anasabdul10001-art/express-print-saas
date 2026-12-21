@@ -55,7 +55,8 @@ def test_browser_print_single_label_original_and_fitted(client, register):
     width, height = _page_mm(original.content)
     assert abs(width - 100) < 1 and abs(height - 150) < 1
 
-    for paper, expected in (("100x150", (100, 150)), ("a6", (105, 148)), ("a4", (210, 297))):
+    for paper, expected in (("100x150", (100, 150)), ("100x200", (100, 200)),
+                            ("a6", (105, 148)), ("a4", (210, 297))):
         fitted = client.get(f"/print-jobs/browser/order/{order['id']}?paper={paper}", headers=headers)
         assert fitted.status_code == 200
         width, height = _page_mm(fitted.content)
