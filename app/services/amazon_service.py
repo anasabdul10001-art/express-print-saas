@@ -268,6 +268,8 @@ def sync_orders(account: AmazonAccount, tenant_id: UUID, db: Session) -> dict:
     db.commit()
     sync_fees(account, tenant_id, db, notes)
     note_refunds(account, tenant_id, db, notes)
+    from app.services import push_service
+    push_service.notify_new_orders(db, tenant_id, created)
     return {"created": created, "products_created": products_created, "skipped": skipped,
             "skipped_reasons": skipped_reasons, "notes": notes}
 

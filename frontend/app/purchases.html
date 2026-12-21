@@ -15,6 +15,14 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="../assets/identity.css?v=identity1" />
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1C1413">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="NettoDesk">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="../assets/pwa.css?v=pwa1">
 </head>
 <body class="bg-slate-50 text-slate-900 nd-id">
 <main class="max-w-4xl mx-auto p-4 sm:p-6 space-y-4 text-sm">
@@ -555,5 +563,6 @@ document.querySelectorAll('input[name="goods"]').forEach(radio => radio.addEvent
 (async () => { try { await loadProducts(); addLine(); await loadList(); await loadSaved(); await loadAiStatus(); } catch (e) { banner(e.message, true); } })();
 </script>
     <script src="toast.js"></script>
+<script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

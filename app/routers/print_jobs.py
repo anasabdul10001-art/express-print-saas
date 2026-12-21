@@ -296,6 +296,9 @@ def update_job_status(
         if order and order.status in ("new", "ready_to_print"):
             order.status = "printed"
     db.commit()
+    if payload.status == "failed":
+        from app.services import push_service
+        push_service.notify_print_failed(db, job.tenant_id)
     if payload.status == "printed" and job.order_id:
         # After the answer: reporting to eBay can take seconds, and the print program waits only a few.
         background.add_task(stamp_ship_service.ship_printed_order, job.order_id)

@@ -402,6 +402,8 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
         from app.routers import internetmarke  # late: the router itself imports a lot of the app
         internetmarke.remember_plans(db, tenant_id, new_order_ids)
         internetmarke.auto_print_orders(db, tenant_id, new_order_ids)
+        from app.services import push_service
+        push_service.notify_new_orders(db, tenant_id, created_count)
 
     fee_notes: list[str] = []
     fees_updated = sync_fees(account, tenant_id, db, access_token, fee_notes)

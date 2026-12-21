@@ -336,6 +336,8 @@ def sync_orders(account: ShopifyAccount, tenant_id: UUID, db: Session) -> dict:
 
     account.last_sync_at = datetime.now(timezone.utc)
     db.commit()
+    from app.services import push_service
+    push_service.notify_new_orders(db, tenant_id, created)
     return {"created": created, "products_created": products_created, "skipped": skipped,
             "skipped_reasons": skipped_reasons, "notes": notes}
 

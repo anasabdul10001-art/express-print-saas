@@ -11,7 +11,7 @@ import time
 
 from app.config import settings
 from app.database import SessionLocal
-from app.services import alert_email_service, auto_ack_service, ebay_inquiry_service, ebay_return_service, feedback_reply_service, feedback_service, market_snapshot_service
+from app.services import alert_email_service, auto_ack_service, ebay_inquiry_service, ebay_return_service, feedback_reply_service, feedback_service, market_snapshot_service, push_service
 
 log = logging.getLogger("background_jobs")
 LOOP_SECONDS = 300  # buyers should get the acknowledgement quickly; the other jobs pace themselves
@@ -21,7 +21,8 @@ def run_once() -> None:
     for name, job in (("alert e-mail", alert_email_service.run_due), ("feedback", feedback_service.run_due),
                       ("feedback replies", feedback_reply_service.run_due),
                       ("auto ack", auto_ack_service.run_due), ("market snapshot", market_snapshot_service.run_due),
-                      ("returns", ebay_return_service.run_due), ("inquiries", ebay_inquiry_service.run_due)):
+                      ("returns", ebay_return_service.run_due), ("inquiries", ebay_inquiry_service.run_due),
+                      ("push buyer messages", push_service.watch_buyer_messages)):
         try:
             with SessionLocal() as db:
                 job(db)
