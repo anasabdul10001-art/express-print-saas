@@ -46,7 +46,7 @@ iconutil -c icns build/NettoDeskAgent.iconset -o build/NettoDeskAgent.icns
 python3 -m PyInstaller --noconfirm --windowed \
     --name "NettoDesk Agent" \
     --osx-bundle-identifier com.nettodesk.agent \
-    --target-arch universal2 \
+    --target-arch arm64 \
     --icon build/NettoDeskAgent.icns \
     --collect-all pypdfium2 --collect-all pypdfium2_raw \
     main.py
