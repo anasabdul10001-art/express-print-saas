@@ -10,20 +10,194 @@
     <script src="layout.js"></script>
     <script src="../list-numbers.js"></script>
     <style>
-        /* Like eBay's own inbox: the list on the left, the chosen conversation on the right; phones show one
-           of the two. Written here, not as Tailwind classes: those arrive a moment after a change. */
+        /* ebay-tools-static-layout-v1
+           Like eBay's own inbox: the list on the left, the chosen conversation on the right; phones show one
+           of the two. Written here, not as Tailwind classes: those arrive a moment after a change, and in
+           Safari the classes of JS-injected markup may never arrive at all (huge thumbnails, overlapping
+           text). So every dynamic template below carries nd-* hooks and its full layout lives in this
+           static stylesheet; the Tailwind classes stay only as a second, identical layer in Chrome.
+           Colours/radii mirror identity.css (cream, ink, orange, peach lines). */
+        main *, main *::before, main *::after { box-sizing: border-box; }
+        main h1, main h2, main h3, main p { margin: 0; }
+        main button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+        main img { display: block; }
+        main .hidden { display: none !important; }
+        main .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+        main { padding: 1rem; }
+        main > * + * { margin-top: 1.5rem; }
+        @media (min-width: 640px) { main { padding: 1.5rem; } }
+        .nd-page-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+        .nd-page-head h1 { font-size: 1.5rem; line-height: 2rem; font-weight: 800; }
+        .nd-back { font-size: .875rem; color: #8A7466; text-decoration: none; white-space: nowrap; }
+        .nd-back:hover { color: #A8431F; }
+        #banner { padding: .75rem; border-radius: .25rem; font-size: .875rem; }
+        #banner.nd-banner-error { background: #FBDCDC; color: #DC2626; }
+        #banner.nd-banner-ok { background: #D3EBE0; color: #059669; }
+        .nd-tabs { display: flex; flex-wrap: wrap; gap: .5rem; font-size: .875rem; font-weight: 600; }
+        .nd-tabs .tab { padding: .5rem .75rem; border-radius: 12px; background: #fff; border: 1px solid #F0DFCE; color: #1C1413; }
+        .nd-tabs .tab.bg-brand { background: #F48050; border-color: transparent; color: #fff; }
+        #panel { overflow-wrap: break-word; }
+        #panel > * + * { margin-top: .75rem; }
+        .nd-errors { padding: .75rem; border-radius: .25rem; background: #FEF3E2; color: #B45309; font-size: .75rem; line-height: 1rem; }
+        .nd-numbered > * + * { margin-top: .75rem; }
+        .nd-h2 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 700; }
+        .nd-h2-pad { padding-top: 1rem; }
+        .nd-intro, .nd-empty-text { font-size: .875rem; line-height: 1.25rem; color: #8A7466; }
+        .nd-details > summary { cursor: pointer; font-size: .875rem; color: #6E5847; padding: .5rem 0; }
+        .nd-details-body { margin-top: .5rem; }
+        .nd-ring { box-shadow: 0 0 0 2px rgba(244,128,80,.55) !important; }
+
+        /* --- Nachrichten toolbar --- */
+        .nd-chat-toolbar { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1.25rem; row-gap: .5rem; font-size: .875rem; line-height: 1.25rem; color: #6E5847; }
+        .nd-chat-tool { display: flex; align-items: center; gap: .5rem; }
+        .nd-chat-tool select { padding: .25rem; border: 1px solid #F0DFCE; border-radius: 12px; background: #fff; font: inherit; }
+        .nd-link-btn { text-decoration: underline; padding: 0; }
+        .nd-chat-hints { flex-basis: 100%; }
+        .nd-chat-hints > summary { cursor: pointer; width: fit-content; font-size: .75rem; line-height: 1rem; color: #8A7466; }
+        .nd-chat-hints p { margin-top: .25rem; font-size: .75rem; line-height: 1rem; color: #8A7466; }
+        .nd-chat-hints a { text-decoration: underline; }
+
+        /* --- Nachrichten split / list --- */
         #chat-view.empty, .open #chat-side { display: none; }
-        #chat-list > button { display: flex; width: 100%; gap: .75rem; padding: .75rem 1rem; text-align: left; border-bottom: 1px solid #f1f5f9; }
-        #chat-list > button:hover { background: #f8fafc; }
-        #chat-list > button[aria-pressed="true"] { background: #fff7ed; box-shadow: inset 3px 0 #f5814f; }
-        /* low windows: a shorter conversation, so the send button stays in sight */
-        #chat-bubbles { max-height: clamp(8rem, calc(100vh - 35.5rem), 36vh); }
+        #chat-split { background: #fff; border: 1px solid #F0DFCE; border-radius: 18px; overflow: hidden; box-shadow: 0 1px 2px rgba(28,20,19,.04), 0 8px 24px -12px rgba(168,67,31,.14); }
+        .nd-chat-search { padding: .75rem; border-bottom: 1px solid #F0DFCE; }
+        #chat-search { width: 100%; padding: .5rem 1rem; font-size: .875rem; border: 1px solid #F0DFCE; border-radius: 999px; background: #FCF4EC; font: inherit; }
+        #chat-list > button { display: flex; width: 100%; gap: .75rem; padding: .75rem 1rem; text-align: left; border-bottom: 1px solid #F6E8D8; background: #fff; }
+        #chat-list > button:hover { background: #FDF0E4; }
+        #chat-list > button[aria-pressed="true"] { background: #FDF0E4; box-shadow: inset 3px 0 #F48050; }
+        .nd-chat-thumb { position: relative; width: 3.5rem; height: 3.5rem; flex-shrink: 0; border-radius: .5rem; background: #FDF0E4; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; line-height: 1; font-weight: 700; color: #B49B89; overflow: visible; }
+        .nd-chat-thumb img { position: absolute; inset: 0; width: 3.5rem; height: 3.5rem; max-width: 3.5rem; border-radius: .5rem; object-fit: cover; background: #fff; }
+        .nd-chat-badge { position: absolute; right: -.25rem; bottom: -.25rem; width: 1.75rem; height: 1.75rem; border-radius: 999px; border: 2px solid #fff; background: #FBE3D3; color: #A8431F; font-size: .75rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+        .nd-chat-item-body { min-width: 0; flex: 1 1 auto; font-size: .875rem; line-height: 1.25rem; }
+        .nd-chat-item-head { display: flex; align-items: center; gap: .5rem; }
+        .nd-chat-dot { width: .5rem; height: .5rem; flex-shrink: 0; border-radius: 999px; background: #F48050; }
+        .nd-chat-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .nd-chat-time { flex-shrink: 0; font-size: .75rem; line-height: 1rem; color: #8A7466; }
+        .nd-chat-line, .nd-chat-preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .nd-chat-line { color: #8A7466; }
+        .nd-chat-preview { color: #5C4A3F; }
+        .nd-chat-preview.nd-open { font-weight: 700; color: #1C1413; }
+        .nd-list-empty { padding: 1rem; font-size: .875rem; color: #8A7466; }
+        #chat-notices details { border-top: 1px solid #F0DFCE; padding: .75rem 1rem; font-size: .875rem; }
+        #chat-notices summary { cursor: pointer; color: #8A7466; }
+        .nd-notices-list { margin-top: .5rem; max-height: 15rem; overflow-y: auto; }
+        .nd-notices-list > * + * { margin-top: .5rem; }
+        .nd-notice-time { font-size: .75rem; color: #8A7466; }
+        .nd-notices-note { font-size: .75rem; color: #8A7466; }
         @media (min-width: 640px) {
             #chat-split { display: grid; grid-template-columns: minmax(15rem, 2fr) minmax(0, 3fr); min-height: 30rem; }
-            #chat-side, .open #chat-side { display: flex; flex-direction: column; border-right: 1px solid #e2e8f0; max-height: 85vh; min-width: 0; }
-            #chat-list { flex: 1; overflow-y: auto; }
+            #chat-side, .open #chat-side { display: flex; flex-direction: column; border-right: 1px solid #F0DFCE; max-height: 85vh; min-width: 0; }
+            #chat-list { flex: 1; overflow-y: auto; min-height: 0; }
             #chat-view.empty { display: flex; }
         }
+
+        /* --- Nachrichten conversation --- */
+        #chat-view { min-width: 0; }
+        #chat-view.empty { flex-direction: column; align-items: center; justify-content: center; gap: 1rem; padding: 2rem; text-align: center; }
+        .nd-chat-empty-icon { width: 6rem; height: 6rem; color: #FBDCCD; }
+        .nd-chat-empty-text { font-weight: 700; }
+        .nd-chat-head { padding: .75rem 1rem; border-bottom: 1px solid #F0DFCE; font-size: .875rem; line-height: 1.25rem; }
+        .nd-chat-back { display: block; margin-bottom: .5rem; text-decoration: underline; padding: 0; }
+        .nd-chat-close { display: none; }
+        @media (min-width: 640px) {
+            .nd-chat-head .nd-chat-back { display: none; }
+            .nd-chat-head .nd-chat-close { display: block; float: right; margin-left: .75rem; width: 2.25rem; height: 2.25rem; border-radius: 13px; border: 1px solid #F0DFCE; background: #fff; font-size: 1.125rem; line-height: 1; }
+            .nd-chat-head .nd-chat-close:hover { background: #FDF0E4; }
+        }
+        .nd-chat-account { color: #B49B89; }
+        .nd-chat-itemline { font-size: .75rem; line-height: 1rem; color: #8A7466; }
+        .nd-chat-itemline a { text-decoration: underline; }
+        /* low windows: a shorter conversation, so the send button stays in sight */
+        #chat-bubbles { max-height: clamp(8rem, calc(100vh - 35.5rem), 36vh); background: #FCF4EC; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; }
+        #chat-bubbles > * + * { margin-top: .75rem; }
+        .nd-bubble-row { display: flex; }
+        .nd-bubble-row.nd-mine { justify-content: flex-end; }
+        .nd-bubble-row.nd-theirs { justify-content: flex-start; }
+        .nd-bubble { max-width: 85%; min-width: 0; border-radius: 18px; padding: .5rem 1rem; font-size: .875rem; line-height: 1.25rem; background: #fff; border: 1px solid #F0DFCE; overflow-wrap: anywhere; }
+        .nd-bubble.nd-mine { background: #FDF0E4; border-color: #FBDCCD; }
+        .nd-bubble-text { white-space: pre-wrap; }
+        .nd-bubble-unknown { color: #B49B89; }
+        .nd-translated { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid #F0DFCE; white-space: pre-wrap; color: #6E5847; }
+        .nd-translated.nd-on-dark { border-top-color: #FBDCCD; }
+        .nd-translated.nd-rtl { text-align: right; font-size: 1rem; line-height: 1.625; }
+        .nd-bubble-meta { margin-top: .25rem; font-size: .75rem; line-height: 1rem; color: #B49B89; }
+        .nd-chat-ai { padding: .75rem 1rem 0; font-size: .875rem; line-height: 1.25rem; }
+        .nd-ai-wait { color: #8A7466; }
+        .nd-ai-error { color: #DC2626; margin-bottom: .5rem; }
+        .nd-chat-reply { padding: .5rem 1rem 1rem; }
+        .nd-chat-reply > * + * { margin-top: .75rem; }
+        .nd-reply-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+        #chat-title { font-weight: 700; }
+        .nd-btn-outline { border: 1px solid #F0DFCE; background: #fff; font-size: .875rem; font-weight: 600; padding: .5rem .75rem; border-radius: 12px; color: #1C1413; }
+        .nd-btn-light { border: 1px solid #FBDCCD; background: #fff; font-size: .875rem; font-weight: 600; padding: .5rem .75rem; border-radius: 12px; color: #A8431F; }
+        #chat-text { width: 100%; border: 1px solid #F0DFCE; border-radius: .5rem; padding: .75rem; font-size: .875rem; line-height: 1.25rem; background: #fff; font: inherit; resize: vertical; }
+        #chat-send { width: 100%; min-width: 0; display: flex; align-items: center; justify-content: center; gap: .5rem; background: #F48050; color: #fff; font-size: 1rem; font-weight: 700; padding: .875rem 1.25rem; border-radius: .75rem; box-shadow: 0 1px 2px rgba(28,20,19,.04), 0 8px 24px -12px rgba(168,67,31,.14); }
+        #chat-send:hover { background: #EE7140; }
+        #chat-send:disabled { opacity: .5; box-shadow: none; cursor: not-allowed; }
+        #chat-send svg { width: 1.25rem; height: 1.25rem; flex-shrink: 0; }
+        #chat-send span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .nd-note { font-size: .875rem; line-height: 1.25rem; }
+        .nd-note-error { color: #DC2626; }
+        .nd-note-ok { color: #059669; }
+        .nd-translation-box { padding: .5rem; border-radius: .25rem; background: #FDF0E4; border: 1px solid #FBDCCD; font-size: .875rem; }
+        .nd-translation-label { font-size: .75rem; color: #A8431F; }
+        .nd-no-reply { padding: 1rem; font-size: .875rem; color: #8A7466; }
+
+        /* --- Cards of the other tabs (Rückgaben, Statistik, Versand, Angebote) --- */
+        .nd-card { background: #fff; border: 1px solid #F0DFCE; border-radius: 18px; padding: 1rem; font-size: .875rem; line-height: 1.25rem; box-shadow: 0 1px 2px rgba(28,20,19,.04), 0 8px 24px -12px rgba(168,67,31,.14); }
+        .nd-card > * + * { margin-top: .5rem; }
+        .nd-card.nd-urgent-card { border-color: #F3C2C2; }
+        .nd-card-sm { padding: .75rem; }
+        .nd-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; }
+        .nd-badge { padding: .125rem .5rem; border-radius: .25rem; font-size: .75rem; line-height: 1rem; font-weight: 600; }
+        .nd-badge.nd-open { background: #FBEED3; color: #B45309; }
+        .nd-badge.nd-closed { background: #FDF0E4; color: #6E5847; }
+        .nd-card-meta { color: #6E5847; }
+        .nd-card-meta a { text-decoration: underline; }
+        .nd-comment { margin-top: .25rem; padding: .5rem; border-radius: .25rem; background: #FCF4EC; color: #5C4A3F; white-space: pre-wrap; }
+        .nd-urgent { color: #DC2626; }
+        .nd-next { color: #5C4A3F; }
+        .nd-ok { color: #059669; }
+        .nd-warn { color: #B45309; }
+        .nd-btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: .25rem; }
+        .nd-btn { font-size: .875rem; font-weight: 600; padding: .5rem .75rem; border-radius: 12px; background: #fff; border: 1px solid #F0DFCE; color: #1C1413; }
+        .nd-btn.nd-strong { background: #1C1413; border-color: #1C1413; color: #FFF6EE; }
+        .nd-btn.nd-choice { text-align: left; border-radius: .5rem; font-weight: 400; }
+        .nd-btn.nd-choice.nd-fits { border-color: #FBDCCD; background: #FDF0E4; font-weight: 600; }
+        .nd-inline-link { display: inline-block; text-decoration: underline; color: #6E5847; padding: .5rem 0; }
+        .nd-small-muted { font-size: .75rem; line-height: 1rem; color: #8A7466; }
+        .nd-subbox { border-top: 1px solid #F0DFCE; padding-top: .75rem; }
+        .nd-subbox > * + * { margin-top: .5rem; }
+        .nd-semib { font-weight: 600; }
+        .nd-choices { display: flex; flex-wrap: wrap; gap: .5rem; }
+        .nd-choices-pad { padding-top: .25rem; }
+        .nd-textarea { width: 100%; border: 1px solid #F0DFCE; border-radius: .5rem; padding: .5rem; background: #fff; font: inherit; resize: vertical; }
+        .nd-input { padding: .5rem; border: 1px solid #F0DFCE; border-radius: 12px; background: #fff; font: inherit; }
+        .nd-input-grow { flex: 1 1 auto; min-width: 12rem; }
+        .nd-select { max-width: 100%; }
+        .nd-row-flex { display: flex; flex-wrap: wrap; gap: .5rem; }
+        .nd-delete { padding: .5rem .75rem; color: #DC2626; text-decoration: underline; }
+        .nd-editor { font-size: .875rem; line-height: 1.25rem; }
+        .nd-editor > summary { cursor: pointer; color: #6E5847; padding: .5rem 0; }
+        .nd-editor-body { margin-top: .75rem; }
+        .nd-editor-body > * + * { margin-top: .75rem; }
+        .nd-editor-body > p { color: #6E5847; }
+        .nd-message-row { background: #fff; border: 1px solid #F0DFCE; border-radius: 18px; padding: .75rem; }
+        .nd-message-row > * + * { margin-top: .5rem; }
+        .nd-form-label { display: block; }
+        .nd-form-label .nd-textarea { margin-top: .25rem; }
+        .nd-amount-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+        .nd-amount { width: 6rem; text-align: right; }
+        .nd-table-wrap { overflow-x: auto; }
+        .nd-card-title { font-weight: 700; margin-bottom: .5rem; }
+        .nd-table { width: 100%; font-size: .875rem; line-height: 1.25rem; border-collapse: separate; border-spacing: 0; }
+        .nd-table th { text-align: left; color: #8A7466; font-weight: 600; padding: .25rem .75rem .25rem 0; }
+        .nd-table td { padding: .25rem .75rem .25rem 0; border-top: 1px solid #F6E8D8; }
+        .nd-offer-title { font-weight: 600; }
+        .nd-offer-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+        .nd-pct { width: 5rem; padding: .25rem; }
+        .nd-msg-input { flex: 1 1 auto; min-width: 12rem; padding: .25rem; }
+        .nd-offer-btn { background: #1C1413; color: #FFF6EE; font-weight: 600; padding: .375rem .75rem; border-radius: 12px; font-size: .875rem; }
     </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -32,13 +206,13 @@
 </head>
 <body class="bg-slate-50 text-slate-900 nd-id">
 <main class="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
-    <div class="flex items-center justify-between">
+    <div class="nd-page-head flex items-center justify-between">
         <h1 class="text-2xl font-bold">eBay-Zentrale</h1>
-        <a href="dashboard.html" class="text-sm text-slate-500 hover:text-brand-deep">← Dashboard</a>
+        <a href="dashboard.html" class="nd-back text-sm text-slate-500 hover:text-brand-deep">← Dashboard</a>
     </div>
     <div id="banner" class="hidden p-3 rounded text-sm"></div>
 
-    <nav class="flex flex-wrap gap-2 text-sm font-semibold">
+    <nav class="nd-tabs flex flex-wrap gap-2 text-sm font-semibold">
         <button data-tab="messages" class="tab px-3 py-2 rounded bg-brand text-ink">Nachrichten</button>
         <button data-tab="cases" class="tab px-3 py-2 rounded bg-white border border-slate-300">Rückgaben &amp; Streitfälle</button>
         <button data-tab="traffic" class="tab px-3 py-2 rounded bg-white border border-slate-300">Statistik</button>
@@ -59,11 +233,11 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 
 function banner(text, isError) {
     const b = document.getElementById("banner");
-    b.className = "p-3 rounded text-sm " + (isError ? "bg-red-100 text-red-800" : "bg-emerald-100 text-emerald-800");
+    b.className = "p-3 rounded text-sm " + (isError ? "nd-banner-error bg-red-100 text-red-800" : "nd-banner-ok bg-emerald-100 text-emerald-800");
     b.innerText = text;
 }
 function errorsBox(errors) {
-    return errors && errors.length ? `<div class="p-3 rounded bg-amber-50 text-amber-900 text-xs">${errors.map(esc).join("<br>")}</div>` : "";
+    return errors && errors.length ? `<div class="nd-errors p-3 rounded bg-amber-50 text-amber-900 text-xs">${errors.map(esc).join("<br>")}</div>` : "";
 }
 async function api(path, options) {
     const r = await fetch(API_URL + path, { headers: H, ...options });
@@ -73,7 +247,7 @@ async function api(path, options) {
     return data;
 }
 
-const numbered = html => `<div data-numbered="list" class="space-y-3">${html}</div>`;
+const numbered = html => `<div data-numbered="list" class="nd-numbered space-y-3">${html}</div>`;
 // Translations are only for reading and off until the seller picks a language (kept on this device).
 const LANGS = { ar: "Arabisch (العربية)", de: "Deutsch", en: "Englisch", es: "Spanisch", fr: "Französisch", it: "Italienisch", nl: "Niederländisch", pl: "Polnisch", ru: "Russisch", tr: "Türkisch", uk: "Ukrainisch" };
 let LANG = LANGS[localStorage.getItem("translate_to")] ? localStorage.getItem("translate_to") : "";
@@ -107,26 +281,26 @@ async function showMessages(keep) {
     const before = keep ? CHAT : null;
     CHAT = null;
     panel.innerHTML = errorsBox(CHAT_ERRORS) + `
-        <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-600">
-            ${AI ? `<label class="flex items-center gap-2">Übersetzen
+        <div class="nd-chat-toolbar flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-slate-600">
+            ${AI ? `<label class="nd-chat-tool flex items-center gap-2">Übersetzen
                 <select id="translate-to" onchange="setLang(this.value)" class="p-1 border border-slate-300 rounded"><option value="">Aus</option>${Object.entries(LANGS).map(([k, v]) => `<option value="${k}" ${k === LANG ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
-            <label class="flex items-center gap-2"><input type="checkbox" id="ai-auto" ${AI_AUTO ? "checked" : ""} onchange="setAuto(this)"> Antwort automatisch vorschlagen</label>` : ""}
-            <button onclick="open('messages', true)" class="underline">Aktualisieren</button>
-            <details class="basis-full"><summary class="cursor-pointer w-fit text-xs text-slate-500">Hinweise und Einstellungen</summary>
+            <label class="nd-chat-tool flex items-center gap-2"><input type="checkbox" id="ai-auto" ${AI_AUTO ? "checked" : ""} onchange="setAuto(this)"> Antwort automatisch vorschlagen</label>` : ""}
+            <button onclick="open('messages', true)" class="nd-link-btn underline">Aktualisieren</button>
+            <details class="nd-chat-hints basis-full"><summary class="cursor-pointer w-fit text-xs text-slate-500">Hinweise und Einstellungen</summary>
                 <p class="mt-1 text-xs text-slate-500">${AI ? "Übersetzen und Vorschlagen sind freiwillig. Nur wenn du sie nutzt, gehen die Texte des geöffneten Gesprächs an einen KI-Dienst. Erkannte Namen, Adressen und Nummern werden vorher unkenntlich gemacht. An den Käufer geht nur, was du selbst abschickst." : "Übersetzung und Antwortvorschläge sind nicht eingeschaltet."}
                 <a class="underline" href="settings.html#benachrichtigungen">Automatische Eingangsbestätigung einstellen</a></p></details>
         </div>
         <div id="chat-split" class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
             <div id="chat-side">
-                <div class="p-3 border-b border-slate-200"><input id="chat-search" type="search" aria-label="Nachrichten durchsuchen" placeholder="Nachrichten durchsuchen" oninput="renderList()" class="w-full px-4 py-2 text-sm border border-slate-300 rounded-full bg-slate-50"></div>
+                <div class="nd-chat-search p-3 border-b border-slate-200"><input id="chat-search" type="search" aria-label="Nachrichten durchsuchen" placeholder="Nachrichten durchsuchen" oninput="renderList()" class="w-full px-4 py-2 text-sm border border-slate-300 rounded-full bg-slate-50"></div>
                 <div id="chat-list"></div>
                 <div id="chat-notices"></div>
             </div>
             <div id="chat-view" class="min-w-0"></div>
         </div>`;
     document.getElementById("chat-notices").innerHTML = NOTICES.length ? `<details class="border-t border-slate-200 px-4 py-3 text-sm"><summary class="cursor-pointer text-slate-500">Mitteilungen von eBay (${NOTICES.length})</summary>
-        <div class="mt-2 space-y-2 max-h-60 overflow-y-auto">${NOTICES.map(n => `<div><span class="text-xs text-slate-500">${esc(chatTime(n.date))}</span><br>${esc(n.subject)}</div>`).join("")}
-        <p class="text-xs text-slate-500">Den ganzen Text siehst du bei eBay.</p></div></details>` : "";
+        <div class="nd-notices-list mt-2 space-y-2 max-h-60 overflow-y-auto">${NOTICES.map(n => `<div><span class="nd-notice-time text-xs text-slate-500">${esc(chatTime(n.date))}</span><br>${esc(n.subject)}</div>`).join("")}
+        <p class="nd-notices-note text-xs text-slate-500">Den ganzen Text siehst du bei eBay.</p></div></details>` : "";
     const again = before && CHATS.find(c => chatId(c) === chatId(before));
     if (again) openChat(CHATS.indexOf(again));
     else { renderList(); renderChat(); }
@@ -140,16 +314,16 @@ function renderList() {
     list.innerHTML = found.map(c => {
         const last = c.messages[c.messages.length - 1], letter = esc([...c.partner][0].toUpperCase());
         return `<button onclick="openChat(${CHATS.indexOf(c)})" aria-pressed="${c === CHAT}">
-            <span aria-hidden="true" class="relative w-14 h-14 shrink-0 rounded-lg bg-slate-100 flex items-center justify-center text-xl font-bold text-slate-400">${letter}
+            <span aria-hidden="true" class="nd-chat-thumb relative w-14 h-14 shrink-0 rounded-lg bg-slate-100 flex items-center justify-center text-xl font-bold text-slate-400">${letter}
                 ${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" onerror="this.nextElementSibling.remove(); this.remove()" class="absolute inset-0 w-14 h-14 rounded-lg object-cover bg-white">
-                <span class="absolute -right-1 -bottom-1 w-7 h-7 rounded-full border-2 border-white bg-orange-100 text-brand-deep text-xs font-bold flex items-center justify-center">${letter}</span>` : ""}</span>
-            <span class="min-w-0 flex-1 text-sm">
-                <span class="flex items-center gap-2">${c.open ? `<span class="w-2 h-2 shrink-0 rounded-full bg-blue-600" title="Antwort offen"></span>` : ""}<b class="truncate flex-1">${esc(c.partner)}</b><span class="shrink-0 text-xs text-slate-500">${esc(chatTime(c.date))}</span></span>
-                ${c.title ? `<span class="block truncate text-slate-500">${esc(c.title)}</span>` : ""}
-                <span class="block truncate ${c.open ? "font-bold" : "text-slate-700"}">${c.open ? `<span class="sr-only">Antwort offen: </span>` : ""}${last.mine ? `<span title="Deine Antwort">↩︎ <span class="sr-only">Du: </span></span>` : ""}${esc(last.text || "Text nicht erkannt")}</span>
+                <span class="nd-chat-badge absolute -right-1 -bottom-1 w-7 h-7 rounded-full border-2 border-white bg-orange-100 text-brand-deep text-xs font-bold flex items-center justify-center">${letter}</span>` : ""}</span>
+            <span class="nd-chat-item-body min-w-0 flex-1 text-sm">
+                <span class="nd-chat-item-head flex items-center gap-2">${c.open ? `<span class="nd-chat-dot w-2 h-2 shrink-0 rounded-full bg-blue-600" title="Antwort offen"></span>` : ""}<b class="nd-chat-name truncate flex-1">${esc(c.partner)}</b><span class="nd-chat-time shrink-0 text-xs text-slate-500">${esc(chatTime(c.date))}</span></span>
+                ${c.title ? `<span class="nd-chat-line block truncate text-slate-500">${esc(c.title)}</span>` : ""}
+                <span class="nd-chat-preview block truncate ${c.open ? "nd-open font-bold" : "text-slate-700"}">${c.open ? `<span class="sr-only">Antwort offen: </span>` : ""}${last.mine ? `<span title="Deine Antwort">↩︎ <span class="sr-only">Du: </span></span>` : ""}${esc(last.text || "Text nicht erkannt")}</span>
             </span>
         </button>`;
-    }).join("") || `<p class="p-4 text-sm text-slate-500">${wanted ? "Nichts gefunden." : "Keine Nachrichten in den letzten 60 Tagen."}</p>`;
+    }).join("") || `<p class="nd-list-empty p-4 text-sm text-slate-500">${wanted ? "Nichts gefunden." : "Keine Nachrichten in den letzten 60 Tagen."}</p>`;
     list.scrollTop = place;
 }
 let LIST_PLACE = 0; // where the page was before a phone switched from the list to the conversation
@@ -169,15 +343,15 @@ function closeChat() {
 }
 function translated(text, onDark) {
     const rtl = RTL.includes(LANG);
-    return `<div dir="${rtl ? "rtl" : "ltr"}" class="mt-2 pt-2 border-t ${onDark ? "border-orange-200" : "border-slate-200"} whitespace-pre-wrap text-slate-600 ${rtl ? "text-right text-base leading-relaxed" : ""}">${esc(text)}</div>`;
+    return `<div dir="${rtl ? "rtl" : "ltr"}" class="nd-translated ${onDark ? "nd-on-dark" : ""} ${rtl ? "nd-rtl" : ""} mt-2 pt-2 border-t ${onDark ? "border-orange-200" : "border-slate-200"} whitespace-pre-wrap text-slate-600 ${rtl ? "text-right text-base leading-relaxed" : ""}">${esc(text)}</div>`;
 }
 function renderChat() {
     const view = document.getElementById("chat-view"), c = CHAT;
     if (!view) return;
     view.className = c ? "min-w-0" : "empty min-w-0 flex-col items-center justify-center gap-4 p-8 text-center";
     if (!c) {
-        view.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" class="w-24 h-24 text-orange-200" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m2.5 6.5 9.5 7 9.5-7"/></svg>
-            <p class="font-bold">Wähle eine Nachricht zum Lesen aus.</p>`;
+        view.innerHTML = `<svg aria-hidden="true" viewBox="0 0 24 24" class="nd-chat-empty-icon w-24 h-24 text-orange-200" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="m2.5 6.5 9.5 7 9.5-7"/></svg>
+            <p class="nd-chat-empty-text font-bold">Wähle eine Nachricht zum Lesen aus.</p>`;
         return;
     }
     const d = AI ? aiResult(c) : null, lines = aiLines(c), translations = LANG && d && d.translations[LANG];
@@ -185,34 +359,34 @@ function renderChat() {
     view.dataset.chat = chatId(c);
     const bubbles = c.messages.map(m => {
         const found = translations && translations[lines.indexOf(m)], t = found && found.trim() !== m.text.trim() ? found : "";
-        return `<div class="flex ${m.mine ? "justify-end" : "justify-start"}"><div class="max-w-[85%] min-w-0 rounded-2xl px-4 py-2 text-sm ${m.mine ? "bg-orange-50 border border-orange-200" : "bg-white border border-slate-200"}">
-            <div class="whitespace-pre-wrap">${m.text ? esc(m.text) : "<span class='text-slate-400'>Text nicht erkannt. Bitte bei eBay ansehen.</span>"}</div>
+        return `<div class="nd-bubble-row ${m.mine ? "nd-mine" : "nd-theirs"} flex ${m.mine ? "justify-end" : "justify-start"}"><div class="nd-bubble ${m.mine ? "nd-mine" : ""} max-w-[85%] min-w-0 rounded-2xl px-4 py-2 text-sm ${m.mine ? "bg-orange-50 border border-orange-200" : "bg-white border border-slate-200"}">
+            <div class="nd-bubble-text whitespace-pre-wrap">${m.text ? esc(m.text) : "<span class='nd-bubble-unknown text-slate-400'>Text nicht erkannt. Bitte bei eBay ansehen.</span>"}</div>
             ${t ? translated(t, m.mine) : ""}
-            <div class="mt-1 text-xs text-slate-400">${esc(chatTime(m.date))}${m.auto ? " · automatische Eingangsbestätigung" : ""}${m.ack_failed ? " · Eingangsbestätigung fehlgeschlagen" : ""}</div>
+            <div class="nd-bubble-meta mt-1 text-xs text-slate-400">${esc(chatTime(m.date))}${m.auto ? " · automatische Eingangsbestätigung" : ""}${m.ack_failed ? " · Eingangsbestätigung fehlgeschlagen" : ""}</div>
         </div></div>`;
     }).join("");
     view.innerHTML = `
-        <div class="px-4 py-3 border-b border-slate-200 text-sm">
-            <button onclick="closeChat()" class="sm:hidden mb-2 block underline">← Alle Nachrichten</button>
-            <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
-            <div><b>${esc(c.partner)}</b> <span class="text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
-            ${c.title || c.item_id ? `<div class="text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
+        <div class="nd-chat-head px-4 py-3 border-b border-slate-200 text-sm">
+            <button onclick="closeChat()" class="nd-chat-back sm:hidden mb-2 block underline">← Alle Nachrichten</button>
+            <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="nd-chat-close hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
+            <div><b>${esc(c.partner)}</b> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
+            ${c.title || c.item_id ? `<div class="nd-chat-itemline text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
         </div>
         <div id="chat-bubbles" class="bg-slate-50 p-4 space-y-3 overflow-y-auto">${bubbles}</div>
-        <div id="chat-ai" role="status" class="px-4 pt-3 text-sm"></div>
-        ${c.reply_to ? `<div class="p-4 pt-2 space-y-3">
-            <div class="flex flex-wrap items-center justify-between gap-2">
+        <div id="chat-ai" role="status" class="nd-chat-ai px-4 pt-3 text-sm"></div>
+        ${c.reply_to ? `<div class="nd-chat-reply p-4 pt-2 space-y-3">
+            <div class="nd-reply-head flex flex-wrap items-center justify-between gap-2">
                 <label id="chat-title" for="chat-text" class="font-bold"></label>
-                ${AI && lines.length ? `<button id="chat-suggest" onclick="assist({ draft: true, again: true })" class="border border-slate-300 bg-white text-sm font-semibold px-3 py-2 rounded"></button>` : ""}
+                ${AI && lines.length ? `<button id="chat-suggest" onclick="assist({ draft: true, again: true })" class="nd-btn-outline border border-slate-300 bg-white text-sm font-semibold px-3 py-2 rounded"></button>` : ""}
             </div>
             <textarea id="chat-text" maxlength="2000" rows="5" placeholder="Deine Antwort" oninput="draftChanged()" class="w-full border border-slate-300 rounded-lg p-3 text-sm"></textarea>
             <button id="chat-send" onclick="sendReply()" class="w-full bg-brand hover:bg-brand-hover text-ink text-base font-bold px-5 py-3.5 rounded-xl shadow-md disabled:opacity-50 disabled:shadow-none flex items-center justify-center gap-2 min-w-0">
                 <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/></svg>
                 <span class="truncate">Antwort an ${esc(c.partner)} senden</span></button>
-            <p id="chat-note" role="status" class="text-sm"></p>
+            <p id="chat-note" role="status" class="nd-note text-sm"></p>
             <div id="chat-text-tr"></div>
-            ${AI ? `<button id="chat-retranslate" onclick="retranslate()" class="hidden border border-sky-300 text-sky-800 bg-white text-sm font-semibold px-3 py-2 rounded">Meine Antwort übersetzen</button>` : ""}
-        </div>` : `<p class="p-4 text-sm text-slate-500">Auf dieses Gespräch lässt eBay hier keine Antwort zu. Bitte bei eBay antworten.</p>`}`;
+            ${AI ? `<button id="chat-retranslate" onclick="retranslate()" class="nd-btn-light hidden border border-sky-300 text-sky-800 bg-white text-sm font-semibold px-3 py-2 rounded">Meine Antwort übersetzen</button>` : ""}
+        </div>` : `<p class="nd-no-reply p-4 text-sm text-slate-500">Auf dieses Gespräch lässt eBay hier keine Antwort zu. Bitte bei eBay antworten.</p>`}`;
     const bubblesBox = document.getElementById("chat-bubbles");
     bubblesBox.scrollTop = bubblesBox.scrollHeight;
     if (c.reply_to) {
@@ -226,10 +400,10 @@ function renderChat() {
 function helpChat(c) {
     const ai = document.getElementById("chat-ai"), d = aiResult(c), running = RUNNING[aiKey(c)], draft = draftOf(c);
     if (!AI || !aiLines(c).length) return;
-    if (running) { ai.innerHTML = `<p class="text-slate-500">${running.draft ? "Antwort wird vorgeschlagen …" : "Wird übersetzt …"}</p>`; return; }
+    if (running) { ai.innerHTML = `<p class="nd-ai-wait text-slate-500">${running.draft ? "Antwort wird vorgeschlagen …" : "Wird übersetzt …"}</p>`; return; }
     if (c.ai_failed) {
-        ai.innerHTML = `<p class="text-red-600 mb-2">Der KI-Dienst ist gerade ausgelastet oder nicht erreichbar.</p>
-            <button onclick="assist(CHAT.ai_failed)" class="border border-sky-300 text-sky-800 bg-white font-semibold px-3 py-2 rounded">Noch einmal versuchen</button>`;
+        ai.innerHTML = `<p class="nd-ai-error text-red-600 mb-2">Der KI-Dienst ist gerade ausgelastet oder nicht erreichbar.</p>
+            <button onclick="assist(CHAT.ai_failed)" class="nd-btn-light border border-sky-300 text-sky-800 bg-white font-semibold px-3 py-2 rounded">Noch einmal versuchen</button>`;
         return;
     }
     const translate = !!LANG && !(d && d.translations[LANG]);
@@ -240,7 +414,7 @@ function helpChat(c) {
 function showDraft() {
     const draft = draftOf(CHAT), names = LANGS[draft.language] || "", translation = LANG && draft.translations[LANG];
     document.getElementById("chat-text").value = draft.text;
-    document.getElementById("chat-text-tr").innerHTML = translation && translation.trim() !== draft.text.trim() ? `<div class="p-2 rounded bg-sky-50 border border-sky-200 text-sm"><div class="text-xs text-sky-700">Übersetzung deiner Antwort – nur zum Verstehen, wird nicht gesendet</div>${translated(translation, false)}</div>` : "";
+    document.getElementById("chat-text-tr").innerHTML = translation && translation.trim() !== draft.text.trim() ? `<div class="nd-translation-box p-2 rounded bg-sky-50 border border-sky-200 text-sm"><div class="nd-translation-label text-xs text-sky-700">Übersetzung deiner Antwort – nur zum Verstehen, wird nicht gesendet</div>${translated(translation, false)}</div>` : "";
     document.getElementById("chat-title").textContent = draft.ai ? `Vorgeschlagene Antwort${names ? ` (${names})` : ""}` : "Deine Antwort";
     draftButtons();
 }
@@ -306,7 +480,7 @@ async function setAuto(box) {
 }
 function note(text, isError) {
     const p = document.getElementById("chat-note");
-    p.className = "text-sm " + (isError ? "text-red-600" : "text-emerald-700");
+    p.className = "nd-note text-sm " + (isError ? "nd-note-error text-red-600" : "nd-note-ok text-emerald-700");
     p.innerText = text;
 }
 async function sendReply() {
@@ -345,8 +519,8 @@ const returnLink = r => `https://www.ebay.de/rtn/Return/ReturnsDetail?returnId=$
 function returnCard(r, i) {
     const hours = r.respond_by ? (new Date(r.respond_by) - Date.now()) / 3600000 : null;
     const urgent = hours !== null && hours <= 48;
-    const button = (action, text, strong) => `<button onclick="answerReturn(${i}, '${action}', this)" class="text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
-    const form = (action, text, strong) => `<button onclick="openForm(${i}, '${action}', this)" class="text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
+    const button = (action, text, strong) => `<button onclick="answerReturn(${i}, '${action}', this)" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
+    const form = (action, text, strong) => `<button onclick="openForm(${i}, '${action}', this)" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
     const missing = r.due ? [["refund", "Geld erstatten"], ["partial", "Teilerstattung"], ["decline", "Ablehnen"]].filter(([a]) => !r.actions.includes(a)).map(([, t]) => t) : [];
     const buttons = [
         r.actions.includes("approve") ? button("approve", "Rückgabe annehmen", true) : "",
@@ -356,23 +530,23 @@ function returnCard(r, i) {
         r.actions.includes("partial") ? form("partial", "Teilerstattung anbieten…") : "",
         r.actions.includes("decline") ? form("decline", "Ablehnen…") : "",
         r.actions.includes("escalate") ? form("escalate", "eBay einschalten…") : "",
-        r.restockable ? `<button onclick="restock(${i}, this)" class="text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Ware zurück ins Lager</button>` : "",
+        r.restockable ? `<button onclick="restock(${i}, this)" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Ware zurück ins Lager</button>` : "",
     ].join("");
-    return `<div id="return-${esc(r.id)}" class="bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
-        <div class="flex flex-wrap justify-between gap-2">
+    return `<div id="return-${esc(r.id)}" class="nd-card ${urgent ? "nd-urgent-card" : ""} bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
+        <div class="nd-card-head flex flex-wrap justify-between gap-2">
             <b>${esc(r.title || "Artikel " + (r.item_id || ""))}${r.quantity > 1 ? ` · ${esc(r.quantity)} Stück` : ""}</b>
-            <span class="px-2 py-0.5 rounded text-xs font-semibold ${r.open ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}">${esc(r.status)}</span>
+            <span class="nd-badge ${r.open ? "nd-open" : "nd-closed"} px-2 py-0.5 rounded text-xs font-semibold ${r.open ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}">${esc(r.status)}</span>
         </div>
-        <div class="text-slate-600">${esc(r.buyer)} · ${esc(deDate(r.date))} · ${esc(r.account)}${r.order_ref ? ` · ${r.order_id ? `<a class="underline" href="orders.html?order=${encodeURIComponent(r.order_id)}">Bestellung ${esc(r.order_ref)}</a>` : "Bestellung " + esc(r.order_ref)}` : ""}</div>
-        <div><b>Grund:</b> ${esc(r.reason || "nicht angegeben")}${r.comment ? `<div class="mt-1 p-2 rounded bg-slate-50 text-slate-700 whitespace-pre-wrap">${esc(r.comment)}</div>` : ""}</div>
-        ${r.due || r.respond_by ? `<div class="${urgent ? "text-red-700" : "text-slate-700"}"><b>Nächster Schritt:</b> ${esc(r.due || "Antwort nötig")}${r.respond_by ? ` bis ${esc(deDate(r.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}</div>` : ""}
-        ${r.refunded ? `<div class="text-slate-600">Erstattet: ${euro(r.refunded)}</div>` : r.refund_sent ? `<div class="text-slate-600">Erstattung an eBay geschickt.</div>` : r.open && r.estimated ? `<div class="text-slate-600">Voraussichtliche Erstattung: ${euro(r.estimated)}</div>` : ""}
-        ${r.rma ? `<div class="text-slate-600">eBay verlangt hier eine Rücksendenummer.</div>` : ""}
-        ${r.restocked ? `<div class="text-emerald-700">Ware ist wieder im Lager.</div>` : ""}
-        <div class="flex flex-wrap items-center gap-2 pt-1">${buttons}<button id="msg-open-${i}" onclick="toggleMessage(${i})" aria-expanded="false" class="text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button><a class="underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">Bei eBay ansehen</a></div>
-        ${missing.length ? `<div class="text-xs text-slate-500">eBay bietet für diese Rückgabe gerade nicht an: ${missing.join(", ")}.</div>` : ""}
-        <div id="act-box-${i}" class="hidden border-t border-slate-200 pt-3 space-y-2"></div>
-        <div id="msg-box-${i}" class="hidden border-t border-slate-200 pt-3 space-y-2"></div>
+        <div class="nd-card-meta text-slate-600">${esc(r.buyer)} · ${esc(deDate(r.date))} · ${esc(r.account)}${r.order_ref ? ` · ${r.order_id ? `<a class="underline" href="orders.html?order=${encodeURIComponent(r.order_id)}">Bestellung ${esc(r.order_ref)}</a>` : "Bestellung " + esc(r.order_ref)}` : ""}</div>
+        <div><b>Grund:</b> ${esc(r.reason || "nicht angegeben")}${r.comment ? `<div class="nd-comment mt-1 p-2 rounded bg-slate-50 text-slate-700 whitespace-pre-wrap">${esc(r.comment)}</div>` : ""}</div>
+        ${r.due || r.respond_by ? `<div class="${urgent ? "nd-urgent text-red-700" : "nd-next text-slate-700"}"><b>Nächster Schritt:</b> ${esc(r.due || "Antwort nötig")}${r.respond_by ? ` bis ${esc(deDate(r.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}</div>` : ""}
+        ${r.refunded ? `<div class="nd-card-meta text-slate-600">Erstattet: ${euro(r.refunded)}</div>` : r.refund_sent ? `<div class="nd-card-meta text-slate-600">Erstattung an eBay geschickt.</div>` : r.open && r.estimated ? `<div class="nd-card-meta text-slate-600">Voraussichtliche Erstattung: ${euro(r.estimated)}</div>` : ""}
+        ${r.rma ? `<div class="nd-card-meta text-slate-600">eBay verlangt hier eine Rücksendenummer.</div>` : ""}
+        ${r.restocked ? `<div class="nd-ok text-emerald-700">Ware ist wieder im Lager.</div>` : ""}
+        <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">${buttons}<button id="msg-open-${i}" onclick="toggleMessage(${i})" aria-expanded="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button><a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">Bei eBay ansehen</a></div>
+        ${missing.length ? `<div class="nd-small-muted text-xs text-slate-500">eBay bietet für diese Rückgabe gerade nicht an: ${missing.join(", ")}.</div>` : ""}
+        <div id="act-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
+        <div id="msg-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
     </div>`;
 }
 // --- fixed messages about a return: the fitting ones first, nothing is sent without a click and a question ---
@@ -387,26 +561,26 @@ function toggleMessage(i) {
 function messageBox(i) {
     const stage = RETURNS[i].stage;
     const choice = fits => MESSAGES.map((m, n) => (m.stage === stage) !== fits ? "" :
-        `<button onclick="pickMessage(${i}, ${n})" class="text-left px-3 py-2 rounded-lg border ${fits ? "border-orange-300 bg-orange-50 font-semibold" : "border-slate-300 bg-white"}">${esc(m.label)}</button>`).join("");
+        `<button onclick="pickMessage(${i}, ${n})" class="nd-btn nd-choice ${fits ? "nd-fits" : ""} text-left px-3 py-2 rounded-lg border ${fits ? "border-orange-300 bg-orange-50 font-semibold" : "border-slate-300 bg-white"}">${esc(m.label)}</button>`).join("");
     const fitting = choice(true), others = choice(false);
     return `
-        ${fitting ? `<div class="font-semibold">Passend zum Status „${esc(STAGES[stage])}“</div><div class="flex flex-wrap gap-2">${fitting}</div>` : ""}
-        ${others ? `<details ${fitting ? "" : "open"}><summary class="cursor-pointer text-slate-600 py-1">${fitting ? "Andere Nachrichten" : "Nachricht auswählen"}</summary><div class="flex flex-wrap gap-2 pt-1">${others}</div></details>` : ""}
-        <textarea id="msg-text-${i}" aria-label="Nachricht an den Käufer" maxlength="1000" rows="7" oninput="messageChanged(${i})" placeholder="Oben eine Nachricht auswählen oder selbst schreiben" class="w-full border border-slate-300 rounded-lg p-2"></textarea>
+        ${fitting ? `<div class="nd-semib font-semibold">Passend zum Status „${esc(STAGES[stage])}“</div><div class="nd-choices flex flex-wrap gap-2">${fitting}</div>` : ""}
+        ${others ? `<details ${fitting ? "" : "open"}><summary class="nd-summary cursor-pointer text-slate-600 py-1">${fitting ? "Andere Nachrichten" : "Nachricht auswählen"}</summary><div class="nd-choices nd-choices-pad flex flex-wrap gap-2 pt-1">${others}</div></details>` : ""}
+        <textarea id="msg-text-${i}" aria-label="Nachricht an den Käufer" maxlength="1000" rows="7" oninput="messageChanged(${i})" placeholder="Oben eine Nachricht auswählen oder selbst schreiben" class="nd-textarea w-full border border-slate-300 rounded-lg p-2"></textarea>
         <div id="msg-tr-${i}"></div>
-        <div class="flex flex-wrap items-center gap-2">
-            <button id="msg-send-${i}" onclick="sendMessage(${i})" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">An ${esc(RETURNS[i].buyer)} senden</button>
-            <button id="msg-translate-${i}" onclick="translateMessage(${i})" class="hidden border border-sky-300 text-sky-800 bg-white font-semibold px-3 py-2 rounded">Übersetzen (${esc(LANGS[LANG] || "")})</button>
-            <a href="#return-messages" onclick="document.getElementById('return-messages').open = true" class="underline text-slate-600 py-2">Nachrichten bearbeiten</a>
+        <div class="nd-btn-row flex flex-wrap items-center gap-2">
+            <button id="msg-send-${i}" onclick="sendMessage(${i})" class="nd-btn nd-strong bg-slate-900 text-white font-semibold px-4 py-2 rounded">An ${esc(RETURNS[i].buyer)} senden</button>
+            <button id="msg-translate-${i}" onclick="translateMessage(${i})" class="nd-btn-light hidden border border-sky-300 text-sky-800 bg-white font-semibold px-3 py-2 rounded">Übersetzen (${esc(LANGS[LANG] || "")})</button>
+            <a href="#return-messages" onclick="document.getElementById('return-messages').open = true" class="nd-inline-link underline text-slate-600 py-2">Nachrichten bearbeiten</a>
         </div>
-        <p id="msg-note-${i}" role="status" class="text-sm"></p>`;
+        <p id="msg-note-${i}" role="status" class="nd-note text-sm"></p>`;
 }
 function messageNote(i, text, isError) {
-    field("note", i).className = "text-sm " + (isError ? "text-red-600" : "text-emerald-700");
+    field("note", i).className = "nd-note text-sm " + (isError ? "nd-note-error text-red-600" : "nd-note-ok text-emerald-700");
     field("note", i).innerText = text;
 }
 function showMeaning(i, text) {
-    field("tr", i).innerHTML = text ? `<div class="p-2 rounded bg-sky-50 border border-sky-200"><div class="text-xs text-sky-700">Bedeutung – nur zum Verstehen, wird nicht gesendet</div>${translated(text, false)}</div>` : "";
+    field("tr", i).innerHTML = text ? `<div class="nd-translation-box p-2 rounded bg-sky-50 border border-sky-200"><div class="nd-translation-label text-xs text-sky-700">Bedeutung – nur zum Verstehen, wird nicht gesendet</div>${translated(text, false)}</div>` : "";
     field("translate", i).classList.toggle("hidden", !!text || !AI || !LANG || !field("text", i).value.trim());
 }
 function pickMessage(i, n) {
@@ -445,23 +619,23 @@ async function sendMessage(i) {
     }
     button.disabled = false;
 }
-const messageRow = m => `<div class="message-row bg-white border border-slate-200 rounded-xl p-3 space-y-2">
-        <div class="flex flex-wrap gap-2">
-            <input data-f="label" aria-label="Name der Nachricht" maxlength="60" placeholder="Name der Nachricht" value="${esc(m.label)}" class="flex-1 min-w-[12rem] p-2 border border-slate-300 rounded">
-            <select data-f="stage" aria-label="Passt zum Status" class="p-2 border border-slate-300 rounded bg-white max-w-full">${Object.entries(STAGES).map(([k, v]) => `<option value="${k}" ${k === m.stage ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
-            <button onclick="this.closest('.message-row').remove()" class="px-3 py-2 text-red-700 underline">Löschen</button>
+const messageRow = m => `<div class="message-row nd-message-row bg-white border border-slate-200 rounded-xl p-3 space-y-2">
+        <div class="nd-row-flex flex flex-wrap gap-2">
+            <input data-f="label" aria-label="Name der Nachricht" maxlength="60" placeholder="Name der Nachricht" value="${esc(m.label)}" class="nd-input nd-input-grow flex-1 min-w-[12rem] p-2 border border-slate-300 rounded">
+            <select data-f="stage" aria-label="Passt zum Status" class="nd-input nd-select p-2 border border-slate-300 rounded bg-white max-w-full">${Object.entries(STAGES).map(([k, v]) => `<option value="${k}" ${k === m.stage ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>
+            <button onclick="this.closest('.message-row').remove()" class="nd-delete px-3 py-2 text-red-700 underline">Löschen</button>
         </div>
-        <textarea data-f="text" aria-label="Text der Nachricht" maxlength="1000" rows="6" placeholder="Text auf Deutsch" class="w-full border border-slate-300 rounded-lg p-2">${esc(m.text)}</textarea>
+        <textarea data-f="text" aria-label="Text der Nachricht" maxlength="1000" rows="6" placeholder="Text auf Deutsch" class="nd-textarea w-full border border-slate-300 rounded-lg p-2">${esc(m.text)}</textarea>
     </div>`;
-const messageEditor = () => `<details id="return-messages" class="text-sm">
+const messageEditor = () => `<details id="return-messages" class="nd-editor text-sm">
         <summary class="cursor-pointer text-slate-600 py-2">Feste Nachrichten für Rückgaben bearbeiten (${MESSAGES.length})</summary>
-        <div class="space-y-3 mt-2">
+        <div class="nd-editor-body space-y-3 mt-2">
             <p class="text-slate-600">Der Status entscheidet, bei welchen Rückgaben eine Nachricht zuerst vorgeschlagen wird. Gesendet wird nur, wenn du selbst auf Senden klickst.</p>
-            <div id="message-rows" class="space-y-3">${MESSAGES.map(messageRow).join("")}</div>
-            <div class="flex flex-wrap gap-2">
-                <button onclick="addMessage()" class="px-3 py-2 rounded bg-white border border-slate-300 font-semibold">+ Neue Nachricht</button>
-                <button onclick="saveMessages(this)" class="px-4 py-2 rounded bg-slate-900 text-white font-semibold">Speichern</button>
-                <button onclick="saveMessages(this, true)" class="px-3 py-2 underline text-slate-600">Standardtexte wiederherstellen</button>
+            <div id="message-rows" class="nd-numbered space-y-3">${MESSAGES.map(messageRow).join("")}</div>
+            <div class="nd-row-flex flex flex-wrap gap-2">
+                <button onclick="addMessage()" class="nd-btn px-3 py-2 rounded bg-white border border-slate-300 font-semibold">+ Neue Nachricht</button>
+                <button onclick="saveMessages(this)" class="nd-btn nd-strong px-4 py-2 rounded bg-slate-900 text-white font-semibold">Speichern</button>
+                <button onclick="saveMessages(this, true)" class="nd-delete px-3 py-2 underline text-slate-600">Standardtexte wiederherstellen</button>
             </div>
             <p id="message-note" role="status"></p>
         </div>
@@ -473,7 +647,7 @@ function addMessage() {
 async function saveMessages(button, reset) {
     const say = (text, isError) => {
         const p = document.getElementById("message-note");
-        p.className = isError ? "text-red-600" : "text-emerald-700";
+        p.className = "nd-note " + (isError ? "nd-note-error text-red-600" : "nd-note-ok text-emerald-700");
         p.innerText = text;
     };
     const rows = [...document.querySelectorAll("#message-rows .message-row")].map(row =>
@@ -517,38 +691,38 @@ async function openForm(i, action, button) {
     }
     FORM[i] = { action, p };
     const cur = p && (p.currency === "EUR" ? "€" : esc(p.currency));
-    const area = (label, hint) => `<label class="block">${label}<textarea id="act-text-${i}" maxlength="1000" rows="3" placeholder="${hint}" class="mt-1 w-full border border-slate-300 rounded-lg p-2"></textarea></label>`;
-    const quick = (label, value) => `<button onclick="setAmount(${i}, ${value})" class="px-3 py-2 rounded border border-slate-300 bg-white">${label} (${num(value)})</button>`;
-    const amount = value => `<div class="flex flex-wrap items-center gap-2">
-            <label>Betrag <input id="act-amount-${i}" inputmode="decimal" value="${num(value)}" class="w-24 p-2 border border-slate-300 rounded text-right"> ${cur}</label>
+    const area = (label, hint) => `<label class="nd-form-label block">${label}<textarea id="act-text-${i}" maxlength="1000" rows="3" placeholder="${hint}" class="nd-textarea mt-1 w-full border border-slate-300 rounded-lg p-2"></textarea></label>`;
+    const quick = (label, value) => `<button onclick="setAmount(${i}, ${value})" class="nd-btn px-3 py-2 rounded border border-slate-300 bg-white">${label} (${num(value)})</button>`;
+    const amount = value => `<div class="nd-amount-row flex flex-wrap items-center gap-2">
+            <label>Betrag <input id="act-amount-${i}" inputmode="decimal" value="${num(value)}" class="nd-input nd-amount w-24 p-2 border border-slate-300 rounded text-right"> ${cur}</label>
             ${[25, 50, 75].map(q => [q === 50 ? "Hälfte" : q + " %", Math.round(p.total * q) / 100])
                 .filter(([, v]) => v > 0 && (action === "partial" || v >= Number(p.min))).map(([t, v]) => quick(t, v)).join("")}
             ${action === "refund" ? quick("Alles", Number(p.total)) : ""}
         </div>`;
     const forms = {
         refund: () => `<b>Geld jetzt zurückzahlen</b>
-            <div class="text-slate-600">${p.items.map(x => `${esc(x.label)}: ${num(x.amount)} ${cur}`).join(" · ")}</div>
+            <div class="nd-card-meta text-slate-600">${p.items.map(x => `${esc(x.label)}: ${num(x.amount)} ${cur}`).join(" · ")}</div>
             ${Number(p.min) < Number(p.total) ? `${amount(p.total)}
-                <p class="text-slate-600">eBay erlaubt ${num(p.min)} bis ${num(p.total)} ${cur}. Weniger als der volle Betrag ist nur in Ordnung, wenn die Ware benutzt oder beschädigt zurückkam.</p>
+                <p class="nd-card-meta text-slate-600">eBay erlaubt ${num(p.min)} bis ${num(p.total)} ${cur}. Weniger als der volle Betrag ist nur in Ordnung, wenn die Ware benutzt oder beschädigt zurückkam.</p>
                 ${area("Grund für den Käufer (Pflicht, wenn du weniger zahlst)", "Zum Beispiel: Der Artikel kam beschädigt zurück.")}`
             : `<input id="act-amount-${i}" type="hidden" value="${num(p.total)}"><p>Voller Betrag: <b>${num(p.total)} ${cur}</b>. Einen kleineren Betrag lässt eBay hier nicht zu.</p>`}`,
         partial: () => `<b>Teilerstattung anbieten</b>
-            <p class="text-slate-600">Der Käufer behält die Ware und bekommt einen Teil des Geldes, wenn er zustimmt. Voller Betrag: ${num(p.total)} ${cur}.</p>
+            <p class="nd-card-meta text-slate-600">Der Käufer behält die Ware und bekommt einen Teil des Geldes, wenn er zustimmt. Voller Betrag: ${num(p.total)} ${cur}.</p>
             ${amount(Math.round(p.total * 50) / 100)}${area("Nachricht an den Käufer (optional)", "Auf Deutsch")}`,
         decline: () => `<b>Rückgabe ablehnen</b>
-            <p class="text-amber-800">Achtung: Bei einem Widerruf, innerhalb deiner Rückgabefrist oder bei einem defekten Artikel darfst du normalerweise nicht ablehnen. eBay kann dann für den Käufer entscheiden.</p>
+            <p class="nd-warn text-amber-800">Achtung: Bei einem Widerruf, innerhalb deiner Rückgabefrist oder bei einem defekten Artikel darfst du normalerweise nicht ablehnen. eBay kann dann für den Käufer entscheiden.</p>
             ${area("Grund für den Käufer (Pflicht)", "Auf Deutsch")}`,
         rma: () => `<b>Rücksendenummer angeben</b>
-            <label class="block">Nummer <input id="act-text-${i}" maxlength="50" class="p-2 border border-slate-300 rounded"></label>`,
-        escalate: () => `<b>eBay einschalten</b><p class="text-slate-600">eBay prüft dann den Fall und entscheidet.</p>
-            <label class="block">Grund <select id="act-reason-${i}" class="p-2 border border-slate-300 rounded bg-white max-w-full"><option value="">Bitte wählen</option>${Object.entries(REASONS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
+            <label class="nd-form-label block">Nummer <input id="act-text-${i}" maxlength="50" class="nd-input p-2 border border-slate-300 rounded"></label>`,
+        escalate: () => `<b>eBay einschalten</b><p class="nd-card-meta text-slate-600">eBay prüft dann den Fall und entscheidet.</p>
+            <label class="nd-form-label block">Grund <select id="act-reason-${i}" class="nd-input nd-select p-2 border border-slate-300 rounded bg-white max-w-full"><option value="">Bitte wählen</option>${Object.entries(REASONS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
             ${area("Was ist passiert? (optional)", "Auf Deutsch")}`,
     };
     const send = { refund: "Zurückzahlen", partial: "Angebot senden", decline: "Rückgabe ablehnen", rma: "Nummer senden", escalate: "eBay einschalten" };
     box.innerHTML = `${forms[action]()}
-        <div class="flex flex-wrap gap-2"><button onclick="sendForm(${i}, this)" class="bg-slate-900 text-white font-semibold px-4 py-2 rounded">${send[action]}</button>
-        <button onclick="document.getElementById('act-box-${i}').classList.add('hidden')" class="px-3 py-2 underline text-slate-600">Abbrechen</button></div>
-        <p id="act-note-${i}" role="alert" class="text-red-600"></p>`;
+        <div class="nd-row-flex flex flex-wrap gap-2"><button onclick="sendForm(${i}, this)" class="nd-btn nd-strong bg-slate-900 text-white font-semibold px-4 py-2 rounded">${send[action]}</button>
+        <button onclick="document.getElementById('act-box-${i}').classList.add('hidden')" class="nd-delete px-3 py-2 underline text-slate-600">Abbrechen</button></div>
+        <p id="act-note-${i}" role="alert" class="nd-note nd-note-error text-red-600"></p>`;
     box.classList.remove("hidden");
 }
 function setAmount(i, value) { document.getElementById("act-amount-" + i).value = num(value); }
@@ -615,15 +789,15 @@ async function restock(i, button) {
 function inquiryCard(q) {
     const hours = q.respond_by ? (new Date(q.respond_by) - Date.now()) / 3600000 : null;
     const urgent = hours !== null && hours <= 48;
-    return `<div id="inquiry-${esc(q.id)}" class="bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
-        <div class="flex flex-wrap justify-between gap-2">
+    return `<div id="inquiry-${esc(q.id)}" class="nd-card ${urgent ? "nd-urgent-card" : ""} bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
+        <div class="nd-card-head flex flex-wrap justify-between gap-2">
             <b>${esc(q.buyer)}</b>
-            <span class="px-2 py-0.5 rounded text-xs font-semibold ${q.open ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}">${esc(q.status)}</span>
+            <span class="nd-badge ${q.open ? "nd-open" : "nd-closed"} px-2 py-0.5 rounded text-xs font-semibold ${q.open ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}">${esc(q.status)}</span>
         </div>
-        <div class="text-slate-600">Anfrage ${esc(q.id)} · ${esc(deDate(q.date))} · ${esc(q.account)}${q.order_id ? ` · <a class="underline" href="orders.html?order=${encodeURIComponent(q.order_id)}">Bestellung ${esc(q.order_ref)}</a>` : q.item_id ? ` · Artikel ${esc(q.item_id)}` : ""}</div>
-        ${q.waiting ? `<div class="${urgent ? "text-red-700" : "text-slate-700"}"><b>Nächster Schritt:</b> Bei eBay antworten${q.respond_by ? ` bis ${esc(deDate(q.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}. Sende die Sendungsnummer oder erstatte das Geld.</div>` : ""}
-        ${q.amount ? `<div class="text-slate-600">Betrag: ${euro(q.amount)}</div>` : ""}
-        ${q.open ? `<a class="inline-block underline text-slate-600 py-2" target="_blank" rel="noopener" href="https://www.ebay.de/sh/ord">Bestellungen bei eBay öffnen</a>` : ""}
+        <div class="nd-card-meta text-slate-600">Anfrage ${esc(q.id)} · ${esc(deDate(q.date))} · ${esc(q.account)}${q.order_id ? ` · <a class="underline" href="orders.html?order=${encodeURIComponent(q.order_id)}">Bestellung ${esc(q.order_ref)}</a>` : q.item_id ? ` · Artikel ${esc(q.item_id)}` : ""}</div>
+        ${q.waiting ? `<div class="${urgent ? "nd-urgent text-red-700" : "nd-next text-slate-700"}"><b>Nächster Schritt:</b> Bei eBay antworten${q.respond_by ? ` bis ${esc(deDate(q.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}. Sende die Sendungsnummer oder erstatte das Geld.</div>` : ""}
+        ${q.amount ? `<div class="nd-card-meta text-slate-600">Betrag: ${euro(q.amount)}</div>` : ""}
+        ${q.open ? `<a class="nd-inline-link inline-block underline text-slate-600 py-2" target="_blank" rel="noopener" href="https://www.ebay.de/sh/ord">Bestellungen bei eBay öffnen</a>` : ""}
     </div>`;
 }
 async function showCases() {
@@ -635,24 +809,24 @@ async function showCases() {
     const cards = open => RETURNS.map((r, i) => r.open === open ? returnCard(r, i) : "").join("");
     const closed = RETURNS.filter(r => !r.open).length;
     panel.innerHTML = errorsBox([...back.errors, ...d.errors]) + `
-        <h2 class="text-lg font-bold">Offene Rückgaben</h2>
-        ${cards(true) ? numbered(cards(true)) : back.errors.length ? "" : "<p class='text-slate-600'>Keine offenen Rückgaben.</p>"}
-        ${closed ? `<details id="closed-returns"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Rückgaben der letzten 90 Tage (${closed})</summary><div class="mt-2">${numbered(cards(false))}</div></details>` : ""}
+        <h2 class="nd-h2 text-lg font-bold">Offene Rückgaben</h2>
+        ${cards(true) ? numbered(cards(true)) : back.errors.length ? "" : "<p class='nd-empty-text text-slate-600'>Keine offenen Rückgaben.</p>"}
+        ${closed ? `<details id="closed-returns" class="nd-details"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Rückgaben der letzten 90 Tage (${closed})</summary><div class="nd-details-body mt-2">${numbered(cards(false))}</div></details>` : ""}
         ${messageEditor()}
-        <h2 class="text-lg font-bold pt-4">Artikel nicht erhalten</h2>
-        ${inquiries(true).length ? numbered(inquiries(true).map(inquiryCard).join("")) : d.errors.length ? "" : "<p class='text-slate-600'>Keine offenen Anfragen.</p>"}
-        ${inquiries(false).length ? `<details id="closed-inquiries"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Anfragen der letzten 90 Tage (${inquiries(false).length})</summary><div class="mt-2">${numbered(inquiries(false).map(inquiryCard).join(""))}</div></details>` : ""}
-        <h2 class="text-lg font-bold pt-4">Stornierungen und Streitfälle</h2>
+        <h2 class="nd-h2 nd-h2-pad text-lg font-bold pt-4">Artikel nicht erhalten</h2>
+        ${inquiries(true).length ? numbered(inquiries(true).map(inquiryCard).join("")) : d.errors.length ? "" : "<p class='nd-empty-text text-slate-600'>Keine offenen Anfragen.</p>"}
+        ${inquiries(false).length ? `<details id="closed-inquiries" class="nd-details"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Anfragen der letzten 90 Tage (${inquiries(false).length})</summary><div class="nd-details-body mt-2">${numbered(inquiries(false).map(inquiryCard).join(""))}</div></details>` : ""}
+        <h2 class="nd-h2 nd-h2-pad text-lg font-bold pt-4">Stornierungen und Streitfälle</h2>
         ${others.length ? numbered(others.map(c => `
-        <div class="bg-white border border-slate-200 rounded-xl p-3 text-sm flex justify-between gap-3">
+        <div class="nd-card nd-card-sm nd-card-head bg-white border border-slate-200 rounded-xl p-3 text-sm flex justify-between gap-3">
             <span>${[`<b>${label[c.type]}</b>`, c.buyer && esc(c.buyer), c.detail && esc(c.detail)].filter(Boolean).join(" · ")}</span>
-            <span class="text-slate-500">${[c.status, (c.date || "").slice(0, 10)].filter(Boolean).map(esc).join(" · ")}</span>
-        </div>`).join("")) : d.errors.length ? "" : "<p class='text-slate-600'>Keine Fälle.</p>"}`;
+            <span class="nd-chat-time text-slate-500">${[c.status, (c.date || "").slice(0, 10)].filter(Boolean).map(esc).join(" · ")}</span>
+        </div>`).join("")) : d.errors.length ? "" : "<p class='nd-empty-text text-slate-600'>Keine Fälle.</p>"}`;
     const asked = new URLSearchParams(location.search);
     const card = document.getElementById("return-" + asked.get("return")) || document.getElementById("inquiry-" + asked.get("inquiry"));
     if (card) { // opened from the bell
         if (card.closest("details")) card.closest("details").open = true;
-        card.classList.add("ring-2", "ring-orange-400");
+        card.classList.add("nd-ring", "ring-2", "ring-orange-400");
         const show = () => card.scrollIntoView({ block: "center" });
         show();
         setTimeout(show, 400); // Tailwind styles the new cards a moment later, which moves them
@@ -662,17 +836,17 @@ async function showCases() {
 async function showTraffic() {
     const d = await api("/ebay/traffic?days=30");
     panel.innerHTML = errorsBox(d.errors) + d.accounts.map(a => `
-        <div class="bg-white border border-slate-200 rounded-xl p-3 overflow-x-auto">
-            <h3 class="font-bold mb-2">${esc(a.account)} – letzte 30 Tage</h3>
-            <table data-numbered="table" class="w-full text-sm"><tr class="text-left text-slate-500"><th>Artikelnr.</th><th>Aufrufe</th><th>Verkäufe</th><th>Konversion</th></tr>
+        <div class="nd-card nd-card-sm nd-table-wrap bg-white border border-slate-200 rounded-xl p-3 overflow-x-auto">
+            <h3 class="nd-card-title font-bold mb-2">${esc(a.account)} – letzte 30 Tage</h3>
+            <table data-numbered="table" class="nd-table w-full text-sm"><tr class="text-left text-slate-500"><th>Artikelnr.</th><th>Aufrufe</th><th>Verkäufe</th><th>Konversion</th></tr>
             ${a.listings.map(r => `<tr class="border-t"><td>${esc(r.item_id)}</td><td>${esc(r.views)}</td><td>${esc(r.sales)}</td><td>${esc(r.conversion)}</td></tr>`).join("")}</table>
         </div>`).join("");
 }
 
 async function showPolicies() {
     const d = await api("/ebay/shipping-policies");
-    panel.innerHTML = errorsBox(d.errors) + `<p class="text-sm text-slate-500">Hier siehst du deine Versandvorlagen von eBay („Rahmenbedingungen“) – nur zur Ansicht. Ändern kannst du sie bei eBay.</p>` + d.accounts.map(a => `
-        <div data-numbered="list" class="bg-white border border-slate-200 rounded-xl p-3 text-sm space-y-2">
+    panel.innerHTML = errorsBox(d.errors) + `<p class="nd-intro text-sm text-slate-500">Hier siehst du deine Versandvorlagen von eBay („Rahmenbedingungen“) – nur zur Ansicht. Ändern kannst du sie bei eBay.</p>` + d.accounts.map(a => `
+        <div data-numbered="list" class="nd-card nd-card-sm bg-white border border-slate-200 rounded-xl p-3 text-sm space-y-2">
             <h3 class="font-bold no-number">${esc(a.account)}</h3>
             ${a.policies.length ? "" : a.uses_policies ? `<p>Keine Versandvorlagen gefunden.</p>` : `<p><b>Dieses Konto verwendet keine Versandvorlagen.</b> Das ist in Ordnung: Versandart und Versandkosten stehen dann direkt in jedem Angebot. Du musst nichts tun.</p>`}
             ${a.policies.map(p => `<div><b>${esc(p.name)}</b> · Bearbeitung ${esc(p.handling_days)} Tag(e)<br>
@@ -686,17 +860,17 @@ async function showOffers() {
     const d = await api("/ebay/offers/eligible");
     OFFERS = d.items;
     LIMITS = { min: d.min_discount, max: d.max_discount };
-    const intro = `<p class="text-sm text-slate-500">Artikel, für die eBay Interessenten meldet. Ein Angebot geht erst nach deiner Bestätigung raus, kann hier nicht zurückgenommen werden und gilt 2 Tage. Die Gewinnschwelle ist eine Schätzung.</p>`;
+    const intro = `<p class="nd-intro text-sm text-slate-500">Artikel, für die eBay Interessenten meldet. Ein Angebot geht erst nach deiner Bestätigung raus, kann hier nicht zurückgenommen werden und gilt 2 Tage. Die Gewinnschwelle ist eine Schätzung.</p>`;
     panel.innerHTML = errorsBox(d.errors) + intro + (OFFERS.length ? numbered(OFFERS.map((o, i) => `
-        <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-sm">
-            <div class="font-semibold">${esc(o.title || "Artikel " + o.listing_id)}</div>
-            <div class="text-slate-500"><a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(o.listing_id)}">${esc(o.listing_id)}</a> · ${esc(o.account)} · Preis ${euro(o.price)} · Gewinnschwelle ca. ${euro(o.break_even)}</div>
-            <div class="flex flex-wrap items-center gap-2">
-                <label>Rabatt <input id="pct-${i}" type="number" min="${LIMITS.min}" max="${LIMITS.max}" value="${LIMITS.min}" class="w-20 p-1 border border-slate-300 rounded"> %</label>
-                <input id="msg-${i}" maxlength="2000" placeholder="Nachricht (optional)" class="flex-1 min-w-[12rem] p-1 border border-slate-300 rounded">
-                <button onclick="sendOffer(${i}, this)" class="bg-slate-900 text-white font-semibold px-3 py-1.5 rounded">Angebot senden…</button>
+        <div class="nd-card bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-sm">
+            <div class="nd-offer-title font-semibold">${esc(o.title || "Artikel " + o.listing_id)}</div>
+            <div class="nd-card-meta text-slate-500"><a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(o.listing_id)}">${esc(o.listing_id)}</a> · ${esc(o.account)} · Preis ${euro(o.price)} · Gewinnschwelle ca. ${euro(o.break_even)}</div>
+            <div class="nd-offer-row flex flex-wrap items-center gap-2">
+                <label>Rabatt <input id="pct-${i}" type="number" min="${LIMITS.min}" max="${LIMITS.max}" value="${LIMITS.min}" class="nd-input nd-pct w-20 p-1 border border-slate-300 rounded"> %</label>
+                <input id="msg-${i}" maxlength="2000" placeholder="Nachricht (optional)" class="nd-input nd-msg-input flex-1 min-w-[12rem] p-1 border border-slate-300 rounded">
+                <button onclick="sendOffer(${i}, this)" class="nd-offer-btn bg-slate-900 text-white font-semibold px-3 py-1.5 rounded">Angebot senden…</button>
             </div>
-        </div>`).join("")) : "<p class='text-slate-500'>Zurzeit meldet eBay keine Artikel mit Interessenten.</p>");
+        </div>`).join("")) : "<p class='nd-empty-text text-slate-500'>Zurzeit meldet eBay keine Artikel mit Interessenten.</p>");
 }
 async function postOffer(body) {
     const r = await fetch(API_URL + "/ebay/offers/send", { method: "POST", headers: H, body: JSON.stringify(body) });
@@ -729,7 +903,7 @@ async function open(tab, keep) {
         const on = b.dataset.tab === tab;
         b.className = "tab px-3 py-2 rounded " + (on ? "bg-brand text-ink" : "bg-white border border-slate-300");
     });
-    panel.innerHTML = "<p class='text-slate-400'>Lade…</p>";
+    panel.innerHTML = "<p class='nd-empty-text text-slate-400'>Lade…</p>";
     document.getElementById("banner").className = "hidden";
     try { await TABS[tab](keep); } catch (e) { panel.innerHTML = ""; banner(e.message, true); }
 }
