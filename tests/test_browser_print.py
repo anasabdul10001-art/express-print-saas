@@ -114,15 +114,21 @@ def test_browser_print_png_payload_shows_label(client, register):
 
 def test_browser_print_dialog_opens_with_loaded_image():
     """Regression: printing the PDF tab raced Chrome's PDF viewer and the
-    preview was blank; Ctrl+P was rejected by the owner. The dialog must
-    open automatically, after the label image has loaded, on an
-    exact-size @page."""
+    preview was blank; Ctrl+P and any visible tab/PDF page were rejected
+    by the owner. The click must go straight to the print dialog: label
+    image on an exact-size @page inside an off-screen rendered iframe,
+    printed only after the image decoded, no new tab."""
     from pathlib import Path
     orders = (Path(__file__).parent.parent / "frontend/app/orders.html").read_text()
-    assert "format=png" in orders
-    assert "@page { size:" in orders
-    assert "img.decode()" in orders
-    assert "window.print()" in orders
+    section = orders[orders.index("function browserPrintHtml"):
+                     orders.index("function browserPrintSelected")]
+    assert "format=png" in section
+    assert "@page { size:" in section
+    assert "img.decode()" in section
+    assert "win.print()" in section
+    assert "left:-10000px" in section
+    assert "display:none" not in section
+    assert "window.open" not in section
     assert "Strg+P" not in orders
 
 

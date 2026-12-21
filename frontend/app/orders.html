@@ -877,21 +877,11 @@
             if (el) el.textContent = browserSelected.size ? ` (${browserSelected.size})` : "";
         }
 
-        function showBannerLink(text, url, linkText) {
-            const banner = document.getElementById("banner");
-            banner.textContent = text + " ";
-            const link = document.createElement("a");
-            link.href = url; link.target = "_blank"; link.rel = "noopener";
-            link.className = "underline font-semibold"; link.textContent = linkText;
-            banner.appendChild(link);
-            banner.className = "p-3 rounded text-sm text-center bg-amber-50 text-amber-800 border border-amber-200";
-        }
-
         function browserPrintHtml(data) {
-            // Print page with the label as a picture on an exact-size page.
-            // Images are fully loaded before window.print() fires, so the
-            // dialog preview always shows the label data - printing the
-            // PDF tab raced Chrome's PDF viewer and previewed blank.
+            // Print document with the label as a picture on an exact-size
+            // page. It lives in an off-screen iframe (never shown, no new
+            // tab, no PDF viewer): images are fully decoded before
+            // print() fires, so the dialog preview shows the label data.
             const w = data.width_mm, h = data.height_mm;
             const pages = data.images.map(src =>
                 `<div class="page"><img src="data:image/png;base64,${src}" alt=""></div>`).join("");
@@ -903,22 +893,35 @@ body { background: #fff; }
 .page { width: ${w}mm; height: ${h}mm; overflow: hidden; page-break-after: always; }
 .page:last-child { page-break-after: auto; }
 img { width: 100%; height: 100%; display: block; }
-@media screen { body { background: #888; } .page { margin: 8px auto; background: #fff; } }
-</style></head><body>${pages}<script>
-window.addEventListener("load", async () => {
-  await Promise.all([...document.images].map(img => img.decode().catch(() => {})));
-  setTimeout(() => window.print(), 50);
-});
-<\/script></body></html>`;
+</style></head><body>${pages}</body></html>`;
+        }
+
+        function printLabelsInFrame(data) {
+            // Off-screen but really rendered (real size, not display:none
+            // or 0x0 - Chrome prints those blank). Click goes straight
+            // to the print dialog; nothing visible opens.
+            document.getElementById("browser-print-frame")?.remove();
+            const frame = document.createElement("iframe");
+            frame.id = "browser-print-frame";
+            frame.setAttribute("aria-hidden", "true");
+            frame.style.cssText = "position:fixed;left:-10000px;top:0;border:0;" +
+                `width:${data.width_mm}mm;height:${data.height_mm}mm;`;
+            frame.srcdoc = browserPrintHtml(data);
+            frame.onload = async () => {
+                const win = frame.contentWindow;
+                await Promise.all([...win.document.images].map(
+                    img => img.decode().catch(() => {})));
+                const cleanup = () => setTimeout(() => frame.remove(), 1000);
+                win.addEventListener("afterprint", cleanup);
+                setTimeout(cleanup, 300000);
+                win.focus();
+                win.print();
+            };
+            document.body.appendChild(frame);
         }
 
         async function browserPrint(orderIds) {
             const paper = document.getElementById("browser-paper").value;
-            // Open the tab synchronously in the click, before the async
-            // fetch, so popup blockers let it through. No Print-Agent
-            // needed: the print dialog opens by itself with the label
-            // visible in the preview.
-            const win = window.open("about:blank", "_blank");
             try {
                 const response = orderIds.length === 1
                     ? await fetch(`${API_URL}/print-jobs/browser/order/${orderIds[0]}?paper=${paper}&format=png`,
@@ -928,32 +931,21 @@ window.addEventListener("load", async () => {
                           headers: { ...authHeaders(), "Content-Type": "application/json" },
                           body: JSON.stringify({ order_ids: orderIds, paper, format: "png" }),
                       });
-                if (response.status === 401) { if (win) win.close(); logout(); return; }
+                if (response.status === 401) { logout(); return; }
                 if (!response.ok) {
-                    if (win) win.close();
                     const data = await response.json().catch(() => ({}));
                     showBanner(data.detail || t("orders.browserPrintFailed"), true);
                     return;
                 }
                 const skipped = Number(response.headers.get("X-Labels-Skipped") || 0);
                 const data = await response.json();
-                const url = URL.createObjectURL(
-                    new Blob([browserPrintHtml(data)], { type: "text/html" }));
-                if (win && !win.closed) {
-                    win.location.href = url;
-                    try { win.focus(); } catch (err) {}
-                    showBanner(t("orders.browserPrintOpened"), false);
-                } else {
-                    showBannerLink(t("orders.browserPrintPopupBlocked"), url,
-                                   t("orders.browserPrintOpenLabel"));
-                }
-                setTimeout(() => URL.revokeObjectURL(url), 300000);
+                printLabelsInFrame(data);
+                showBanner(t("orders.browserPrintOpened"), false);
                 if (skipped > 0) {
                     setTimeout(() => showBanner(
                         t("orders.browserPrintSkipped").replace("{n}", skipped), true), 1500);
                 }
             } catch (err) {
-                if (win) win.close();
                 showBanner(t("orders.serverErrorRetry"), true);
             }
         }
