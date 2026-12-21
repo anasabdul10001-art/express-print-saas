@@ -3,7 +3,8 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.deps import get_current_user, get_db, get_print_agent_from_api_key
@@ -14,7 +15,7 @@ from app.models.print_job import PrintJob
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.schemas.print_job import PrintJobStatusUpdate, TestPrintJobCreate
-from app.services import dhl_service, label_paper_service, label_price_service, plan_limit, stamp_ship_service
+from app.services import browser_print_service, dhl_service, label_paper_service, label_price_service, plan_limit, stamp_ship_service
 from app.services.dhl_service import DhlShipmentError
 
 router = APIRouter(prefix="/print-jobs", tags=["print-jobs"])
@@ -248,6 +249,78 @@ async def upload_label_for_order(
     order.status = "ready_to_print"
     db.commit()
     return {"id": str(job_id), "status": "pending", "order_id": str(order.id)}
+
+
+class BrowserBatchPrint(BaseModel):
+    order_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
+    paper: str = "original"
+
+
+def _browser_paper(paper: str) -> str:
+    if paper not in browser_print_service.PAPERS:
+        raise HTTPException(status_code=422, detail="Unbekannte Papiergröße.")
+    return paper
+
+
+@router.get("/browser/order/{order_id}")
+def browser_print_order(
+    order_id: uuid.UUID,
+    paper: str = Query("original"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """The order's existing label as an inline PDF for the browser print
+    dialog. Reads only: no postage is bought and the order is untouched."""
+    _browser_paper(paper)
+    order = db.query(Order).filter(
+        Order.id == order_id, Order.tenant_id == current_user.tenant_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
+    try:
+        pdf = browser_print_service.fit(
+            browser_print_service.label_for_order(db, current_user.tenant_id, order), paper)
+    except browser_print_service.NoLabel as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Das Etikett-PDF enthält nichts zum Drucken.")
+    return Response(content=pdf, media_type="application/pdf", headers={
+        "Content-Disposition": 'inline; filename="etikett.pdf"', "Cache-Control": "no-store"})
+
+
+@router.post("/browser/batch")
+def browser_print_batch(
+    payload: BrowserBatchPrint,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Selected orders' existing labels as one PDF, a page per label. Orders
+    without a label (or not this tenant's) are skipped and counted in the
+    X-Labels-Skipped header so the page can tell the seller."""
+    _browser_paper(payload.paper)
+    orders = {o.id: o for o in db.query(Order).filter(
+        Order.id.in_(payload.order_ids), Order.tenant_id == current_user.tenant_id).all()}
+    pdfs, skipped = [], 0
+    for order_id in payload.order_ids:
+        order = orders.get(order_id)
+        if order is None:
+            skipped += 1
+            continue
+        try:
+            pdfs.append(browser_print_service.fit(
+                browser_print_service.label_for_order(db, current_user.tenant_id, order),
+                payload.paper))
+        except (browser_print_service.NoLabel, ValueError):
+            skipped += 1
+    if not pdfs:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Keine der {len(payload.order_ids)} Bestellungen hat ein Etikett zum Drucken.")
+    return Response(content=browser_print_service.merge(pdfs),
+                    media_type="application/pdf", headers={
+                        "Content-Disposition": 'inline; filename="etiketten.pdf"',
+                        "Cache-Control": "no-store",
+                        "X-Labels-Printed": str(len(pdfs)),
+                        "X-Labels-Skipped": str(skipped)})
 
 
 @router.get("/{job_id}/label")

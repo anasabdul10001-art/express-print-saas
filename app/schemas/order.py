@@ -122,6 +122,8 @@ class OrderOut(BaseModel):
     # Replacement shipments sent for this order (no new revenue, only cost).
     replacements: list[ReplacementOut] = []
     replacement_cost: Decimal = Decimal("0")
+    # A stored label exists, so it can be printed from the browser as-is.
+    has_browser_label: bool = False
 
     class Config:
         from_attributes = True
