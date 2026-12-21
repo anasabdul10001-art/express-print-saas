@@ -13,7 +13,7 @@ jobs:
   build:
     # Apple Silicon runner; build_macos.sh targets universal2, so the one
     # .dmg also runs on Intel Macs.
-    runs-on: macos-14
+    runs-on: macos-15
     defaults:
       run:
         working-directory: print-agent
