@@ -1,4 +1,7 @@
-// Brand colours of the public NettoDesk pages. Load right after the Tailwind CDN script.
+// Brand colours live in the prebuilt assets/tailwind.css (no Tailwind CDN:
+// the Play CDN generated styles at runtime and broke in Safari). This
+// config is kept only as the source record of those colours.
+window.tailwind = window.tailwind || {};
 tailwind.config = {
     theme: {
         extend: {
