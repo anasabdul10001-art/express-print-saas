@@ -13,6 +13,7 @@ from app.core.rate_limit import limiter
 from app.models.order import Order, OrderItem
 from app.models.product import Product
 from app.models.purchase import PurchaseLine
+from app.models.replacement import ReplacementShipment, ReplacementShipmentItem
 from app.models.stock_movement import StockMovement
 from app.models.supplier_item import SupplierItem
 from app.models.user import User
@@ -199,10 +200,26 @@ def list_products(
         .group_by(OrderItem.product_id)
         .all()
     )
+    replaced = {
+        product_id: (int(quantity or 0), cost or Decimal("0"))
+        for product_id, quantity, cost in (
+            db.query(
+                ReplacementShipmentItem.product_id,
+                func.sum(ReplacementShipmentItem.quantity),
+                func.sum(ReplacementShipmentItem.quantity * ReplacementShipmentItem.unit_cost),
+            )
+            .join(ReplacementShipment, ReplacementShipment.id == ReplacementShipmentItem.replacement_id)
+            .filter(ReplacementShipment.tenant_id == current_user.tenant_id,
+                    ReplacementShipmentItem.product_id.isnot(None))
+            .group_by(ReplacementShipmentItem.product_id)
+            .all()
+        )
+    }
     out = []
     for p in products:
         item = _with_profit(p)
         item.sold_quantity = int(sold.get(p.id) or 0)
+        item.replacement_quantity, item.replacement_cost = replaced.get(p.id, (0, Decimal("0")))
         out.append(item)
     return out
 
@@ -296,7 +313,7 @@ def link_stock_to_listing(
         for field in COST_FIELDS:
             setattr(listing, field, getattr(stock, field))
 
-    for model in (PurchaseLine, SupplierItem, StockMovement, OrderItem):
+    for model in (PurchaseLine, SupplierItem, StockMovement, OrderItem, ReplacementShipmentItem):
         db.query(model).filter(model.product_id == stock.id).update(
             {model.product_id: listing.id}, synchronize_session=False)
     change = payload.stock_quantity - listing.stock_quantity

@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 from app.core.deps import get_current_user, get_db
 from app.models.ebay_inquiry import EbayInquiry
@@ -16,10 +17,11 @@ from app.models.internetmarke import InternetmarkePurchase
 from app.models.order import Order, OrderItem
 from app.models.sales_invoice import SalesInvoice
 from app.models.product import Product
+from app.models.replacement import REPLACEMENT_REASONS, ReplacementShipment, ReplacementShipmentItem
 from app.models.stock_movement import StockMovement
 from app.models.user import User
 from app.services import ebay_cancel_service, ebay_quantity_push, order_money
-from app.schemas.order import LabelCostUpdate, OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, PackedUpdate, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate
+from app.schemas.order import LabelCostUpdate, OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, PackedUpdate, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate, ReplacementCreate, ReplacementItemOut, ReplacementOut
 router = APIRouter(prefix="/orders", tags=["orders"])
 def _is_manual(order: Order) -> bool:
     """Typed in by the seller, not imported. The account links alone are not enough: they are
@@ -29,6 +31,32 @@ def _is_manual(order: Order) -> bool:
         order.ordered_at, order.ebay_buyer_total, order.ebay_payment_status, order.recipient_name,
     )
     return all(value is None for value in from_channel)
+
+
+def _serialize_replacement(replacement: ReplacementShipment) -> ReplacementOut:
+    return ReplacementOut(
+        id=replacement.id,
+        order_id=replacement.order_id,
+        reason=replacement.reason,
+        note=replacement.note,
+        items=[
+            ReplacementItemOut(
+                id=item.id,
+                order_item_id=item.order_item_id,
+                product_id=item.product_id,
+                product_title=item.product_title,
+                quantity=item.quantity,
+                unit_cost=item.unit_cost,
+                goods_cost=(item.unit_cost or Decimal("0")) * item.quantity,
+            )
+            for item in replacement.items
+        ],
+        goods_cost=replacement.goods_cost,
+        postage_cost=replacement.postage_cost or Decimal("0"),
+        total_cost=replacement.total_cost,
+        cost_missing=replacement.cost_missing,
+        created_at=replacement.created_at,
+    )
 
 
 def _serialize_order(order: Order) -> OrderOut:
@@ -85,6 +113,11 @@ def _serialize_order(order: Order) -> OrderOut:
             phone=order.recipient_phone,
         )
 
+    # A replacement piece without a known cost would make the total look
+    # better than it is, exactly like an original item without a cost.
+    if any(r.cost_missing for r in order_money.replacements(order)):
+        profit_known = False
+
     # Same rules as the accounting page (app/services/order_money.py): what the buyer
     # actually paid, minus refund, fees, goods cost and return shipping.
     if profit_known:
@@ -116,6 +149,8 @@ def _serialize_order(order: Order) -> OrderOut:
         tracking_number=order.tracking_number,
         ebay_report_error=order.ebay_report_error if order.status != "shipped" else None,
         packed_at=order.packed_at,
+        replacements=[_serialize_replacement(r) for r in order_money.replacements(order)],
+        replacement_cost=order_money.replacement_cost(order),
     )
 @router.get("", response_model=list[OrderOut])
 def list_orders(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -123,7 +158,7 @@ def list_orders(current_user: User = Depends(get_current_user), db: Session = De
     orders = (
         db.query(Order)
         .filter(Order.tenant_id == current_user.tenant_id)
-        .options(joinedload(Order.items).joinedload(OrderItem.product), joinedload(Order.ebay_account), joinedload(Order.shopify_account), joinedload(Order.amazon_account))
+        .options(joinedload(Order.items).joinedload(OrderItem.product), joinedload(Order.replacements).joinedload(ReplacementShipment.items), joinedload(Order.ebay_account), joinedload(Order.shopify_account), joinedload(Order.amazon_account))
         .order_by(func.coalesce(Order.ordered_at, Order.created_at).desc(), Order.created_at.desc())
         .all()
     )
@@ -147,7 +182,7 @@ def _recent_orders(db: Session, tenant_id, since_day):
     lo = datetime.combine(since_day - timedelta(days=1), datetime.min.time()).replace(tzinfo=BERLIN)
     orders = (
         db.query(Order)
-        .options(joinedload(Order.items))
+        .options(joinedload(Order.items), joinedload(Order.replacements).joinedload(ReplacementShipment.items))
         .filter(
             Order.tenant_id == tenant_id,
             Order.status != "canceled",
@@ -335,7 +370,8 @@ def create_order(
         ebay_quantity_push.add(item_in.product_id, -item_in.quantity) for item_in in payload.items])
     order = (
         db.query(Order)
-        .options(joinedload(Order.items).joinedload(OrderItem.product))
+        .options(joinedload(Order.items).joinedload(OrderItem.product),
+                 joinedload(Order.replacements).joinedload(ReplacementShipment.items))
         .filter(Order.id == order.id)
         .first()
     )
@@ -387,7 +423,7 @@ def update_refund(
     """Sets the return details of an order (refund amount, item back in stock, return shipping)."""
     order = (
         db.query(Order)
-        .options(joinedload(Order.items).joinedload(OrderItem.product), joinedload(Order.ebay_account), joinedload(Order.shopify_account), joinedload(Order.amazon_account))
+        .options(joinedload(Order.items).joinedload(OrderItem.product), joinedload(Order.replacements).joinedload(ReplacementShipment.items), joinedload(Order.ebay_account), joinedload(Order.shopify_account), joinedload(Order.amazon_account))
         .filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id)
         .first()
     )
@@ -418,6 +454,163 @@ def update_refund(
     return out
 
 
+@router.post("/{order_id}/replacements", response_model=ReplacementOut, status_code=201)
+def create_replacement(order_id: uuid.UUID, payload: ReplacementCreate,
+                       current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Records a replacement shipment for this order: pieces leave the shelf
+    again and their cost (plus postage paid outside NettoDesk) counts against
+    this order's profit. No new sale, invoice or refund is created - the
+    buyer paid once. A stamp bought through NettoDesk for this order already
+    counts in its label costs and must not be entered as postage here."""
+    if payload.reason not in REPLACEMENT_REASONS:
+        raise HTTPException(status_code=422, detail="Bitte einen Grund aus der eBay-Liste wählen.")
+
+    # A retried submit with the same key gets the shipment it already made.
+    if payload.idempotency_key:
+        existing = (
+            db.query(ReplacementShipment)
+            .options(joinedload(ReplacementShipment.items))
+            .filter(ReplacementShipment.tenant_id == current_user.tenant_id,
+                    ReplacementShipment.idempotency_key == payload.idempotency_key)
+            .first()
+        )
+        if existing is not None:
+            if existing.order_id != order_id:
+                raise HTTPException(status_code=409, detail="Dieser Vorgang gehört zu einer anderen Bestellung.")
+            return _serialize_replacement(existing)
+
+    # Lock the order row alone first: FOR UPDATE cannot ride on the outer
+    # joins joinedload adds for items/products.
+    locked = (
+        db.query(Order.id)
+        .filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id)
+        .with_for_update()
+        .first()
+    )
+    order = (
+        db.query(Order)
+        .options(joinedload(Order.items).joinedload(OrderItem.product))
+        .filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id)
+        .first()
+    ) if locked else None
+    if not order:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    if order.status == "canceled":
+        raise HTTPException(status_code=400, detail="Diese Bestellung ist storniert, eine Ersatzlieferung geht nicht.")
+    if order_money.fully_refunded(order):
+        raise HTTPException(status_code=400, detail="Diese Bestellung ist schon voll erstattet, eine Ersatzlieferung geht nicht.")
+
+    # The same order line may be listed twice; together it is one amount.
+    wanted: dict[uuid.UUID, int] = {}
+    for item_in in payload.items:
+        wanted[item_in.order_item_id] = wanted.get(item_in.order_item_id, 0) + item_in.quantity
+    lines = {item.id: item for item in order.items}
+    for line_id, quantity in wanted.items():
+        line = lines.get(line_id)
+        if line is None:
+            raise HTTPException(status_code=422, detail="Ein Artikel gehört nicht zu dieser Bestellung.")
+        if quantity > line.quantity:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Mehr als bestellt geht nicht: {quantity} von {line.quantity} Stück angefordert.",
+            )
+
+    # Lock the products in a fixed order and check every shelf before any
+    # piece is taken, so a failure never leaves a half-recorded shipment.
+    product_ids = sorted({lines[line_id].product_id for line_id in wanted if lines[line_id].product_id},
+                         key=str)
+    products = {}
+    if product_ids:
+        products = {
+            product.id: product
+            for product in db.query(Product)
+            .filter(Product.id.in_(product_ids), Product.tenant_id == current_user.tenant_id)
+            .order_by(Product.id)
+            .with_for_update()
+            .all()
+        }
+    needed: dict[uuid.UUID, int] = {}
+    for line_id, quantity in wanted.items():
+        product_id = lines[line_id].product_id
+        if product_id:
+            needed[product_id] = needed.get(product_id, 0) + quantity
+    for product_id, quantity in needed.items():
+        product = products.get(product_id)
+        if product is None:
+            continue  # product row gone: record the cost, nothing to take from a shelf
+        if product.stock_quantity < quantity:
+            raise HTTPException(
+                status_code=400,
+                detail=(f"Nicht genügend Lagerbestand für '{product.title}': "
+                        f"{product.stock_quantity} verfügbar, {quantity} angefordert."),
+            )
+
+    replacement = ReplacementShipment(
+        tenant_id=current_user.tenant_id,
+        order_id=order.id,
+        reason=payload.reason,
+        note=(payload.note or "").strip() or None,
+        postage_cost=payload.postage_cost,
+        idempotency_key=payload.idempotency_key,
+    )
+    db.add(replacement)
+    db.flush()
+
+    reference = f"Ersatzlieferung {order.external_order_ref or order.id}"[:255]
+    stock_changes = []
+    for line_id, quantity in wanted.items():
+        line = lines[line_id]
+        product = products.get(line.product_id) if line.product_id else None
+        # The original line's cost snapshot is the cost of the piece that was
+        # sold; only when it is missing does today's product cost stand in.
+        unit_cost = line.purchase_price
+        if unit_cost is None and product is not None:
+            unit_cost = product.unit_cost
+        db.add(ReplacementShipmentItem(
+            replacement_id=replacement.id,
+            order_item_id=line.id,
+            product_id=line.product_id,
+            product_title=product.title if product else "Produkt nicht mehr vorhanden",
+            quantity=quantity,
+            unit_cost=unit_cost,
+        ))
+    for product_id, quantity in needed.items():
+        product = products.get(product_id)
+        if product is None:
+            continue
+        product.stock_quantity -= quantity
+        stock_changes.append(ebay_quantity_push.add(product.id, -quantity))
+        db.add(StockMovement(
+            tenant_id=current_user.tenant_id,
+            product_id=product.id,
+            quantity_change=-quantity,
+            reason="replacement",
+            reference=reference,
+        ))
+
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two submits raced with the same idempotency key; the other one won.
+        db.rollback()
+        if payload.idempotency_key:
+            existing = (
+                db.query(ReplacementShipment)
+                .options(joinedload(ReplacementShipment.items))
+                .filter(ReplacementShipment.tenant_id == current_user.tenant_id,
+                        ReplacementShipment.idempotency_key == payload.idempotency_key)
+                .first()
+            )
+            if existing is not None and existing.order_id == order_id:
+                return _serialize_replacement(existing)
+        raise
+    db.refresh(replacement)
+    out = _serialize_replacement(replacement)
+    out.ebay_quantity_results = ebay_quantity_push.send(db, current_user.tenant_id, stock_changes)
+    return out
+
+
+
 @router.delete("/{order_id}")
 def delete_order(
     order_id: uuid.UUID,
@@ -440,6 +633,8 @@ def delete_order(
     cancelled = {invoice.cancels_id for invoice in invoices}
     if any(invoice.kind == "invoice" and invoice.id not in cancelled for invoice in invoices):
         raise HTTPException(status_code=409, detail="Zu dieser Bestellung gibt es eine Rechnung. Bitte zuerst stornieren.")
+    if db.query(ReplacementShipment.id).filter(ReplacementShipment.order_id == order.id).first():
+        raise HTTPException(status_code=409, detail="Zu dieser Bestellung gibt es eine Ersatzlieferung, sie bleibt erhalten.")
     if db.query(InternetmarkePurchase).filter(
             InternetmarkePurchase.order_id == order.id, InternetmarkePurchase.status != "FAILED").first():
         raise HTTPException(status_code=409, detail="Für diese Bestellung wurde Porto gekauft, sie bleibt erhalten.")

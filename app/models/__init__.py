@@ -33,11 +33,12 @@ from app.models.auto_ack import EbayAutoAck
 from app.models.ebay_inquiry import EbayInquiry
 from app.models.ebay_return import EbayReturn
 from app.models.channel_stock import ChannelStock
+from app.models.replacement import ReplacementShipment, ReplacementShipmentItem
 
 __all__ = [
     "Tenant", "User", "PrintAgent", "PrintJob", "Product", "Order", "OrderItem",
     "EbayAccount", "EbayOAuthState", "ShopifyAccount", "ShopifyOAuthState", "AmazonAccount", "AmazonOAuthState", "StockMovement", "Expense", "ExpenseReceipt", "Purchase", "PurchaseLine", "CashEvent", "EksProfile", "PasswordResetToken",
     "TrackedSearch", "MarketSnapshot", "WatchedSeller", "SellerListing", "SellerListingDay", "SellerDay", "WatchedItem", "TrackedItem", "TrackedItemDay", "Plan", "SiteSettings", "PaymentMethod", "Invoice", "PaypalPayment",
     "DhlAccount", "InternetmarkeAccount", "InternetmarkePurchase", "ProductPostageTier", "Affiliate", "AffiliateReferral", "AffiliateCommission", "AffiliatePayout",
-    "AffiliatePasswordToken", "SitePage", "SalesInvoice", "SellerProfile", "SupplierItem", "PortoJournalEntry", "ListingDraft", "EbayAutoAck", "EbayInquiry", "EbayReturn", "ChannelStock",
+    "AffiliatePasswordToken", "SitePage", "SalesInvoice", "SellerProfile", "SupplierItem", "PortoJournalEntry", "ListingDraft", "EbayAutoAck", "EbayInquiry", "EbayReturn", "ChannelStock", "ReplacementShipment", "ReplacementShipmentItem",
 ]

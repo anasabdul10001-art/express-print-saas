@@ -1418,7 +1418,7 @@
                     <td class="px-3 py-1"><div class="w-44 2xl:w-72 truncate" title="${String(p.title).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">${p.title}</div></td>
                     <td class="px-3 py-1 text-slate-500">${p.shelf_location || "—"}</td>
                     <td class="px-3 py-1 whitespace-nowrap ${p.stock_quantity === 0 ? "text-red-600 font-semibold" : ""}" id="cell-stock-${p.id}">${p.stock_quantity ?? 0} <button onclick='inlineEdit(${JSON.stringify(p.id)}, "stock_quantity")' class="text-blue-600 hover:text-blue-700 text-xs ml-1" title="Menge ändern (auch bei eBay)">✎</button><div data-stock-chips="${p.id}">${stockChips(p.id)}</div></td>
-                    <td class="px-3 py-1 font-semibold">${p.sold_quantity ?? 0}</td>
+                    <td class="px-3 py-1 font-semibold">${p.sold_quantity ?? 0}${p.replacement_quantity ? `<div class="text-xs font-normal text-amber-700" title="Ersatzlieferungen: ${euro(p.replacement_cost)} Kosten">davon ${p.replacement_quantity}× Ersatz</div>` : ""}</td>
                     <td class="px-3 py-1">${euro(p.purchase_price)}</td>
                     <td class="px-3 py-1">${euro(p.unit_cost)}</td>
                     <td class="px-3 py-1 whitespace-nowrap" id="cell-price-${p.id}">${euro(p.selling_price)} <button onclick='inlineEdit(${JSON.stringify(p.id)}, "selling_price")' class="text-blue-600 hover:text-blue-700 text-xs ml-1" title="Preis ändern (auch bei eBay)">✎</button></td>

@@ -7,6 +7,10 @@
 - fees    : eBay fees; a FULLY refunded order gets its fees back from eBay, so they count as 0.
 - refund  : money paid back to the buyer.
 - goods   : cost of the goods; not a loss when the item came back to stock after a refund.
+            Pieces sent again as a replacement (Ersatzlieferung) are goods of this
+            same order - the buyer paid once, so revenue never grows, only cost.
+- replacement postage paid outside NettoDesk counts in labels; a stamp bought
+  through NettoDesk for this order is already in labels via stamp().
 """
 from decimal import Decimal
 
@@ -49,9 +53,27 @@ def label_price_missing(order) -> bool:
     return bool(order.label_price_open) and order.own_label_cost is None and order.shipping_label_cost is None
 
 
+def replacements(order) -> list:
+    return list(getattr(order, "replacements", None) or [])
+
+
+def replacement_goods(order) -> Decimal:
+    """Cost of the pieces sent again; unknown unit costs count 0 (flagged in the UI)."""
+    return sum((r.goods_cost for r in replacements(order)), ZERO)
+
+
+def replacement_postage(order) -> Decimal:
+    """Replacement postage paid outside NettoDesk/eBay (never the NettoDesk stamp)."""
+    return sum(((r.postage_cost or ZERO) for r in replacements(order)), ZERO)
+
+
+def replacement_cost(order) -> Decimal:
+    return replacement_goods(order) + replacement_postage(order)
+
+
 def labels(order) -> Decimal:
     """All postage of the order; kept even if refunded."""
-    return ebay_label(order) + stamp(order) + own_label(order)
+    return ebay_label(order) + stamp(order) + own_label(order) + replacement_postage(order)
 
 
 def refund(order) -> Decimal:
@@ -66,9 +88,12 @@ def fully_refunded(order) -> bool:
 
 
 def goods(order) -> Decimal:
-    if order.item_returned_to_stock and refund(order) > 0:
-        return ZERO
-    return sum(((i.purchase_price or ZERO) * i.quantity for i in order.items), ZERO)
+    # The original pieces are no loss when they came back resellable after a
+    # refund; pieces sent as a replacement left the shelf for good either way.
+    original = ZERO
+    if not (order.item_returned_to_stock and refund(order) > 0):
+        original = sum(((i.purchase_price or ZERO) * i.quantity for i in order.items), ZERO)
+    return original + replacement_goods(order)
 
 
 def profit(order) -> Decimal:

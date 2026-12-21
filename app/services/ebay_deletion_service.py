@@ -31,6 +31,7 @@ from app.models.ebay_return import EbayReturn
 from app.models.internetmarke import InternetmarkePurchase, remove_buyer_data
 from app.models.order import Order
 from app.models.print_job import PrintJob
+from app.models.replacement import ReplacementShipment
 from app.models.seller_watch import (
     SellerDay, SellerListing, SellerListingDay, TrackedItem, TrackedItemDay, WatchedItem, WatchedSeller,
 )
@@ -127,6 +128,11 @@ def _wipe_order(order: Order, db: Session) -> None:
             StockMovement.reason == "ebay_sync",
             StockMovement.reference == old_ref,
         ).update({StockMovement.reference: new_ref}, synchronize_session=False)
+        db.query(StockMovement).filter(
+            StockMovement.tenant_id == order.tenant_id,
+            StockMovement.reason == "replacement",
+            StockMovement.reference == f"Ersatzlieferung {old_ref}",
+        ).update({StockMovement.reference: f"Ersatzlieferung {new_ref}"[:255]}, synchronize_session=False)
 
     order.buyer_username = None
     order.recipient_name = None
@@ -144,6 +150,9 @@ def _wipe_order(order: Order, db: Session) -> None:
         {PrintJob.label_pdf_data: None, PrintJob.error_message: None}, synchronize_session=False
     )
     remove_buyer_data(db, InternetmarkePurchase.order_id == order.id)
+    # The free-text note on a replacement can name the buyer; its money stays.
+    db.query(ReplacementShipment).filter(ReplacementShipment.order_id == order.id).update(
+        {ReplacementShipment.note: None}, synchronize_session=False)
     for case in (EbayReturn, EbayInquiry):
         db.query(case).filter(case.order_id == order.id).delete(synchronize_session=False)
 

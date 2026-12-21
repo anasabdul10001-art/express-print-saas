@@ -27,6 +27,46 @@ class OrderItemOut(BaseModel):
     profit: Decimal | None = None
     class Config:
         from_attributes = True
+class ReplacementItemCreate(BaseModel):
+    order_item_id: uuid.UUID
+    quantity: int = Field(1, ge=1, le=100000)
+
+
+class ReplacementCreate(BaseModel):
+    # eBay's ReasonForRefundEnum codes; the router validates against the list.
+    reason: str = Field(..., min_length=1, max_length=40)
+    note: str | None = Field(None, max_length=2000)
+    items: list[ReplacementItemCreate] = Field(..., min_length=1, max_length=100)
+    # Postage paid outside NettoDesk/eBay only; a NettoDesk stamp for this
+    # order already counts in the label costs.
+    postage_cost: Decimal = Field(Decimal("0"), ge=0, le=1000, decimal_places=2)
+    idempotency_key: str | None = Field(None, min_length=8, max_length=64)
+
+
+class ReplacementItemOut(BaseModel):
+    id: uuid.UUID
+    order_item_id: uuid.UUID | None = None
+    product_id: uuid.UUID | None = None
+    product_title: str
+    quantity: int
+    unit_cost: Decimal | None = None
+    goods_cost: Decimal = Decimal("0")
+
+
+class ReplacementOut(BaseModel):
+    id: uuid.UUID
+    order_id: uuid.UUID
+    reason: str
+    note: str | None = None
+    items: list[ReplacementItemOut] = []
+    goods_cost: Decimal = Decimal("0")
+    postage_cost: Decimal = Decimal("0")
+    total_cost: Decimal = Decimal("0")
+    cost_missing: bool = False
+    created_at: datetime | None = None
+    ebay_quantity_results: list[dict] | None = None
+
+
 class RecipientAddressOut(BaseModel):
     name: str | None
     street1: str | None
@@ -79,6 +119,9 @@ class OrderOut(BaseModel):
     ebay_report_error: str | None = None
     # Set once the seller marked it as packed; the pick list only adds up orders without it.
     packed_at: datetime | None = None
+    # Replacement shipments sent for this order (no new revenue, only cost).
+    replacements: list[ReplacementOut] = []
+    replacement_cost: Decimal = Decimal("0")
 
     class Config:
         from_attributes = True
