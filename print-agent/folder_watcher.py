@@ -160,7 +160,7 @@ class FolderWatcher:
             fd, fitted_path = tempfile.mkstemp(suffix=".pdf", prefix="express_print_")
             os.close(fd)
             fit_label_to_paper(full_path, fitted_path, self.paper_mm)
-            print_pdf(fitted_path, self.printer_name, self.rotation_degrees, fit_to_page=True)
+            print_pdf(fitted_path, self.printer_name, self.rotation_degrees, fit_to_page=True, paper_mm=self.paper_mm)
             self._move_to(full_path, name, PRINTED_SUBFOLDER)
             self.on_status("Verbunden - überwacht Download-Ordner.")
             self._report(f"Etikett an den Drucker gesendet: {name}")

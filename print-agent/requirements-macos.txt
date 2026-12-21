@@ -1,0 +1,4 @@
+# macOS build: same core as Windows, no pywin32 (CUPS replaces it), plus
+# the Cocoa bindings pystray needs for the menu-bar icon.
+-r requirements.txt
+pyobjc-framework-Cocoa>=10.0; sys_platform == "darwin"

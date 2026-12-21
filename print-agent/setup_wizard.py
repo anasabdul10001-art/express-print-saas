@@ -8,6 +8,8 @@ in the background later.
 """
 
 import os
+import sys
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -77,7 +79,7 @@ def run_setup_wizard(on_saved) -> None:
 
     root = tk.Tk()
     root.title("NettoDesk Agent - Einrichtung")
-    root.geometry("520x660")
+    root.geometry("520x760")
     root.resizable(False, False)
 
     # A freshly-opened window doesn't always grab real keyboard focus on
@@ -89,10 +91,10 @@ def run_setup_wizard(on_saved) -> None:
     frame = ttk.Frame(root, padding=16)
     frame.pack(fill="both", expand=True)
 
-    ttk.Label(frame, text="NettoDesk Agent einrichten", font=("Segoe UI", 12, "bold")).pack(anchor="w")
+    ttk.Label(frame, text="NettoDesk Agent einrichten", font=("Helvetica" if sys.platform == "darwin" else "Segoe UI", 12, "bold")).pack(anchor="w")
     ttk.Label(
         frame,
-        text="Agent-ID und API-Key findest du im Dashboard unter\n\"Print-Agents\" -> \"+ Neuer Print-Agent\".\nFalls Strg+V nicht reagiert, nutze den \"Einfügen\"-Knopf daneben.",
+        text="Agent-ID und API-Key findest du im Dashboard unter\n\"Print-Agents\" -> \"+ Neuer Print-Agent\".\nFalls " + ("Cmd+V" if sys.platform == "darwin" else "Strg+V") + " nicht reagiert, nutze den \"Einfügen\"-Knopf daneben.",
         foreground="#555555",
         justify="left",
     ).pack(anchor="w", pady=(4, 12))
@@ -106,8 +108,29 @@ def run_setup_wizard(on_saved) -> None:
     ttk.Label(frame, text="Drucker für Versandetiketten").pack(anchor="w")
     printers = list_printers()
     printer_var = tk.StringVar(value=existing.get("printer_name") or get_default_printer() or (printers[0] if printers else ""))
-    printer_dropdown = ttk.Combobox(frame, textvariable=printer_var, values=printers, state="readonly", width=47)
-    printer_dropdown.pack(fill="x", pady=(0, 12))
+    printer_row = ttk.Frame(frame)
+    printer_dropdown = ttk.Combobox(printer_row, textvariable=printer_var, values=printers, state="readonly", width=38)
+    printer_dropdown.pack(side="left", fill="x", expand=True)
+
+    def refresh_printers():
+        found = list_printers()
+        printer_dropdown.config(values=found)
+        if found and printer_var.get() not in found:
+            printer_var.set(get_default_printer() or found[0])
+        printer_hint.config(text="" if found else NO_PRINTER_HINT)
+
+    ttk.Button(printer_row, text="Aktualisieren", command=refresh_printers).pack(side="left", padx=(6, 0))
+    printer_row.pack(fill="x", pady=(0, 4))
+    NO_PRINTER_HINT = (
+        "Kein Drucker gefunden. Bitte den Drucker zuerst in den Systemeinstellungen "
+        "unter \"Drucker & Scanner\" hinzufügen, dann hier \"Aktualisieren\" klicken."
+        if sys.platform == "darwin" else
+        "Kein Drucker gefunden. Bitte den Drucker zuerst in Windows einrichten, "
+        "dann hier \"Aktualisieren\" klicken."
+    )
+    printer_hint = ttk.Label(frame, text="" if printers else NO_PRINTER_HINT,
+                             foreground="#b00020", wraplength=460, justify="left")
+    printer_hint.pack(anchor="w", pady=(0, 8))
 
     ttk.Separator(frame).pack(fill="x", pady=(0, 12))
 
@@ -119,7 +142,6 @@ def run_setup_wizard(on_saved) -> None:
         browse_button.config(state=state)
         pattern_entry.config(state=state)
         rotation_dropdown.config(state="readonly" if watch_enabled_var.get() else "disabled")
-        paper_dropdown.config(state="readonly" if watch_enabled_var.get() else "disabled")
 
     ttk.Checkbutton(
         frame,
@@ -187,6 +209,13 @@ def run_setup_wizard(on_saved) -> None:
 
     toggle_watch_fields()
 
+    autostart_var = tk.BooleanVar(value=bool(existing.get("autostart", True)))
+    ttk.Checkbutton(
+        frame,
+        text="Automatisch starten, wenn ich mich am Computer anmelde",
+        variable=autostart_var,
+    ).pack(anchor="w", pady=(0, 12))
+
     status_label = ttk.Label(frame, text="", foreground="#b00020", wraplength=400, justify="left")
     status_label.pack(anchor="w", pady=(0, 8))
 
@@ -236,7 +265,7 @@ def run_setup_wizard(on_saved) -> None:
             return
 
         paper_width_mm, paper_height_mm = (int(part) for part in paper_var.get().split("x"))
-        save_config(agent_id, api_key, printer_name, watch_folder, watch_rotation, paper_width_mm, paper_height_mm, watch_patterns)
+        save_config(agent_id, api_key, printer_name, watch_folder, watch_rotation, paper_width_mm, paper_height_mm, watch_patterns, autostart_var.get())
         messagebox.showinfo("NettoDesk Agent", "Einrichtung abgeschlossen. Der Agent läuft jetzt im Hintergrund.")
         root.destroy()
         on_saved({
@@ -248,9 +277,36 @@ def run_setup_wizard(on_saved) -> None:
             "paper_width_mm": paper_width_mm,
             "paper_height_mm": paper_height_mm,
             "watch_patterns": watch_patterns,
+            "autostart": autostart_var.get(),
         })
 
-    save_button = ttk.Button(frame, text="Speichern und starten", command=handle_save)
-    save_button.pack(anchor="e")
+    def handle_test_print():
+        printer_name = printer_var.get().strip()
+        if not printer_name:
+            status_label.config(text="Bitte zuerst einen Drucker auswählen.")
+            return
+        paper_mm = tuple(int(part) for part in paper_var.get().split("x"))
+        test_button.config(state="disabled", text="Testdruck läuft...")
+        status_label.config(text="")
+
+        def run():
+            from test_label import print_test_label
+
+            try:
+                print_test_label(printer_name, paper_mm)
+                message = f"Testdruck an {printer_name} gesendet. Bitte am Drucker prüfen."
+            except Exception as exc:  # noqa: BLE001 - shown in the window, not raised
+                message = f"Testdruck fehlgeschlagen: {exc}"
+            root.after(0, lambda: (test_button.config(state="normal", text="Testdruck"),
+                                   status_label.config(text=message)))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    button_row = ttk.Frame(frame)
+    test_button = ttk.Button(button_row, text="Testdruck", command=handle_test_print)
+    test_button.pack(side="left")
+    save_button = ttk.Button(button_row, text="Speichern und starten", command=handle_save)
+    save_button.pack(side="right")
+    button_row.pack(fill="x")
 
     root.mainloop()

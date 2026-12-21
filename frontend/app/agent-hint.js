@@ -1,11 +1,13 @@
 // Floating reminder after every login (and right after registering): without
-// the Windows print program nothing is printed. login.html / register.html set
+// the print program (Windows or macOS) nothing is printed. login.html / register.html set
 // the flag; it is used once, so the message shows once per login, not on every
 // page. "Installed" = a print program of this account was online in the last
 // 30 days.
 (function () {
     const FLAG = "nd_show_agent_hint";
-    const DOWNLOAD_URL = "https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/PrintAgentSetup.exe";
+    const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
+    const DOWNLOAD_URL = "https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/"
+        + (IS_MAC ? "NettoDeskAgent-macOS.dmg" : "PrintAgentSetup.exe");
     const INSTALLED_WITHIN_MS = 30 * 24 * 3600 * 1000;
 
     let show = false;
@@ -56,11 +58,11 @@
         const part = name => overlay.querySelector(`[data-part="${name}"]`);
         overlay.querySelector("#agent-hint-title").textContent = tr("agentHint.title", "Druckprogramm installieren");
         part("text").textContent = tr("agentHint.text",
-            "Damit NettoDesk deine Versandetiketten und Briefmarken auf deinem Drucker druckt, braucht dein Windows-PC das kleine NettoDesk-Druckprogramm. Ohne das Programm wird nichts gedruckt.");
+            "Damit NettoDesk deine Versandetiketten und Briefmarken auf deinem Drucker druckt, braucht dein Computer das kleine NettoDesk-Druckprogramm (Windows oder macOS). Ohne das Programm wird nichts gedruckt.");
         [
             tr("agentHint.step1", "Programm herunterladen und starten."),
             tr("agentHint.step2", "Unter „Print-Agents“ einen Agent anlegen und Agent-ID + API-Key im Programm einfügen."),
-            tr("agentHint.step3", "Drucker und Papiergröße wählen – fertig. Updates installiert das Programm selbst."),
+            tr("agentHint.step3", "Drucker und Papiergröße wählen, Testdruck machen – fertig."),
         ].forEach(step => {
             const li = document.createElement("li");
             li.textContent = step;

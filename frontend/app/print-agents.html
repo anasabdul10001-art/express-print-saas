@@ -159,15 +159,29 @@
 
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-3">
             <p class="text-slate-600 text-sm" data-i18n="printAgents.introText">
-                Ein Print-Agent ist das kleine Windows-Programm, das auf dem Rechner neben deinem
-                Etikettendrucker läuft und automatisch druckt. Jeder Agent braucht einen eigenen
-                Agent-ID + API-Key (siehe "+ Neuer Print-Agent" oben), die du beim ersten Start
-                des Programms einträgst.
+                Ein Print-Agent ist das kleine Programm, das auf dem Rechner neben deinem
+                Etikettendrucker läuft und automatisch druckt - für Windows und für macOS,
+                mit jedem Drucker, der am Rechner eingerichtet ist. Jeder Agent braucht einen
+                eigenen Agent-ID + API-Key (siehe "+ Neuer Print-Agent" oben), die du beim
+                ersten Start des Programms einträgst.
             </p>
-            <a href="https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/PrintAgentSetup.exe"
-               class="inline-block bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition">
-                <span data-i18n="printAgents.downloadButton">⬇ Print-Agent herunterladen (Windows)</span>
-            </a>
+            <div class="flex flex-wrap gap-3">
+                <a href="https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/PrintAgentSetup.exe"
+                   class="inline-block bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition">
+                    <span data-i18n="printAgents.downloadButton">⬇ Print-Agent herunterladen (Windows)</span>
+                </a>
+                <a href="https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/NettoDeskAgent-macOS.dmg"
+                   class="inline-block bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition">
+                    <span data-i18n="printAgents.downloadButtonMac">⬇ Print-Agent herunterladen (macOS)</span>
+                </a>
+            </div>
+            <p class="text-slate-500 text-xs" data-i18n="printAgents.macNote">
+                macOS: Die Datei öffnen und "NettoDesk Agent" in den Ordner "Programme" ziehen.
+                Beim allerersten Start warnt macOS, weil das Programm noch nicht von Apple
+                signiert ist: mit der rechten Maustaste (oder Ctrl-Klick) auf das Programm
+                klicken, "Öffnen" wählen und im Fenster noch einmal "Öffnen" bestätigen.
+                Danach startet es normal und erscheint oben in der Menüleiste.
+            </p>
         </div>
 
         <div id="update-hint" class="hidden bg-amber-50 border border-amber-200 p-4 rounded-xl space-y-3" role="status">
@@ -188,7 +202,7 @@
                 </li>
                 <li class="flex gap-3">
                     <span class="flex-shrink-0 w-6 h-6 rounded-full bg-brand text-ink text-xs font-bold flex items-center justify-center">2</span>
-                    <span data-i18n-html="printAgents.step2"><strong>"Print-Agent herunterladen"</strong> oben klicken, Programm starten, Agent-ID + API-Key einfügen und deinen Drucker auswählen.</span>
+                    <span data-i18n-html="printAgents.step2"><strong>"Print-Agent herunterladen"</strong> oben klicken (Windows oder macOS), Programm starten, Agent-ID + API-Key einfügen, deinen Drucker und die Papiergröße auswählen und mit "Testdruck" prüfen.</span>
                 </li>
                 <li class="flex gap-3">
                     <span class="flex-shrink-0 w-6 h-6 rounded-full bg-brand text-ink text-xs font-bold flex items-center justify-center">3</span>
