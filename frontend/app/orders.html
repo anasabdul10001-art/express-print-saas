@@ -653,6 +653,97 @@
             } finally { button.disabled = false; }
         }
 
+
+        // Replacement shipments (Ersatzlieferung): the same reason list eBay
+        // shows when refunding (ReasonForRefundEnum), in eBay's order.
+        const REPLACEMENT_REASONS = ["ADJUST_REFUND", "BUYER_CANCEL", "DEFECTIVE_ITEM",
+            "FOUND_CHEAPER_PRICE", "ITEM_NOT_AS_DESCRIBED", "ITEM_NOT_RECEIVED", "ORDER_MISTAKE",
+            "OUT_OF_STOCK", "SELLER_CANCEL", "SHIPPING_ADDRESS_UNCONFIRMED", "TRANSACTION_ERROR", "OTHER"];
+        const replacementKeys = {};  // one idempotency key per opened form, kept across a retry
+        function replacementKey(orderId) {
+            if (!replacementKeys[orderId]) {
+                replacementKeys[orderId] = (window.crypto && crypto.randomUUID)
+                    ? crypto.randomUUID() : `repl-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            }
+            return replacementKeys[orderId];
+        }
+        function replacementReasonLabel(code) { return t("orders.replacementReason." + code); }
+
+        function replacementControls(order) {
+            const history = (order.replacements || []).map(r => `
+                <div class="border border-slate-200 rounded p-2 bg-white">
+                    <div class="font-semibold text-slate-700">${new Date(r.created_at).toLocaleDateString(getLang() === "en" ? "en-IE" : "de-DE")} · ${escapeHtml(replacementReasonLabel(r.reason))}</div>
+                    <div>${r.items.map(i => `${i.quantity}× ${escapeHtml(i.product_title)}`).join(", ")}</div>
+                    <div>${t("orders.replacementGoods")} −${euro(r.goods_cost)} · ${t("orders.replacementPostageShort")} −${euro(r.postage_cost)} · ${t("orders.replacementTotal")} −${euro(r.total_cost)}</div>
+                    ${r.cost_missing ? `<div class="font-semibold text-amber-700">${t("orders.replacementCostMissing")}</div>` : ""}
+                    ${r.note ? `<div class="italic">${escapeHtml(r.note)}</div>` : ""}
+                </div>`).join("");
+            const form = isClosed(order) ? "" : `
+                <p>${t("orders.replacementHint")}</p>
+                <label class="block">${t("orders.replacementReason")}
+                    <select id="rrsn-${order.id}" class="p-1 rounded border border-slate-300 w-full">
+                        ${REPLACEMENT_REASONS.map(code => `<option value="${code}"${code === "ITEM_NOT_RECEIVED" ? " selected" : ""}>${escapeHtml(replacementReasonLabel(code))}</option>`).join("")}
+                    </select></label>
+                ${order.items.map(item => `
+                    <label class="flex items-center justify-between gap-2">
+                        <span>${escapeHtml(item.product_title)}</span>
+                        <input type="number" min="0" max="${item.quantity}" step="1" value="${item.quantity}"
+                               data-replacement-item="${item.id}" class="p-1 rounded border border-slate-300 w-20 text-right">
+                    </label>`).join("")}
+                <label class="block">${t("orders.replacementNote")}
+                    <input id="rnote-${order.id}" maxlength="2000" placeholder="${t("orders.replacementNotePlaceholder")}" class="p-1 rounded border border-slate-300 w-full"></label>
+                <label class="block">${t("orders.replacementPostage")}
+                    <input id="rpost-${order.id}" inputmode="decimal" placeholder="0,00" class="p-1 rounded border border-slate-300 w-24 text-right"></label>
+                <p>${t("orders.replacementPostageHint")}</p>
+                <button type="button" onclick='saveReplacement(${JSON.stringify(order.id)}, this)' class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold py-1 px-3 rounded transition">${t("orders.replacementSave")}</button>`;
+            if (!history && !form) return "";
+            const count = (order.replacements || []).length;
+            return `
+                <details class="text-xs text-slate-500 mt-1">
+                    <summary class="cursor-pointer hover:text-slate-800">${t("orders.replacement")}${count ? ` (${count} · −${euro(order.replacement_cost)})` : ""}</summary>
+                    <div class="mt-1 space-y-2 text-left max-w-sm ml-auto">${history}${form}</div>
+                </details>`;
+        }
+
+        async function saveReplacement(orderId, button) {
+            const box = button.closest("details");
+            const items = [...box.querySelectorAll("[data-replacement-item]")]
+                .map(input => ({ order_item_id: input.dataset.replacementItem, quantity: Number(input.value) }))
+                .filter(item => item.quantity > 0);
+            if (!items.length) { showBanner(t("orders.replacementNeedItem"), true); return; }
+            const typed = document.getElementById("rpost-" + orderId).value.trim();
+            const postage = typed === "" ? 0 : Number(typed.replace(",", "."));
+            if (!(postage >= 0) || postage > 1000) { showBanner(t("orders.replacementFailed"), true); return; }
+            const reason = document.getElementById("rrsn-" + orderId).value;
+            const pieces = items.reduce((sum, item) => sum + item.quantity, 0);
+            if (!confirm(`${t("orders.replacement")}: ${pieces}× · ${replacementReasonLabel(reason)} · ${t("orders.replacementPostageShort")} ${euro(postage)}\n\n${t("orders.replacementHint")}`)) return;
+            button.disabled = true;
+            try {
+                const response = await fetch(`${API_URL}/orders/${orderId}/replacements`, {
+                    method: "POST",
+                    headers: { ...authHeaders(), "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        reason,
+                        note: document.getElementById("rnote-" + orderId).value.trim() || null,
+                        items,
+                        postage_cost: postage.toFixed(2),
+                        idempotency_key: replacementKey(orderId),
+                    }),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { showBanner(apiError(data, t("orders.replacementFailed")), true); return; }
+                delete replacementKeys[orderId];
+                const note = ebayQuantityNote(data.ebay_quantity_results);
+                showBanner(t("orders.replacementSaved") + (note ? " " + note.text : ""), note ? note.isError : false);
+                loadOrders();
+            } catch (err) {
+                showBanner(t("orders.serverErrorRetry"), true);
+            } finally {
+                button.disabled = false;
+            }
+        }
+
         async function deleteOrder(orderId, button) {
             if (!confirm(t("orders.deleteConfirm"))) return;
             button.disabled = true;
@@ -1233,6 +1324,7 @@ async function markAll() {
                                 ${order.stamp_cost ? `<div class="text-xs text-slate-500">Briefmarke −${euro(order.stamp_cost)}</div>` : ""}
                                 <div class="text-xs ${order.total_profit >= 0 ? "text-emerald-600" : "text-red-600"}">${t("orders.profit")} ${euro(order.total_profit)}</div>
                                 ${order.refund_amount ? `<div class="text-xs font-semibold text-amber-700">Erstattet −${euro(order.refund_amount)}${order.item_returned_to_stock ? " (Ware zurück)" : " (Ware nicht zurück)"}</div>` : ""}
+                                ${Number(order.replacement_cost) > 0 ? `<div class="text-xs font-semibold text-amber-700">${t("orders.replacement")} −${euro(order.replacement_cost)}</div>` : ""}
                                 ${order.can_delete ? `<button type="button" onclick='deleteOrder(${JSON.stringify(order.id)}, this)' class="block ml-auto mt-1 text-xs text-red-600 hover:underline">${t("orders.delete")}</button>` : ""}
                                 ${order.source === "ebay" && order.external_order_ref && order.status !== "canceled" && !order.fully_refunded ? `
                                 <details class="text-xs text-slate-500 mt-1">
@@ -1270,6 +1362,7 @@ async function markAll() {
                                         <button onclick='saveRefund(${JSON.stringify(order.id)})' class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold py-1 px-3 rounded transition">Speichern</button>
                                     </div>
                                 </details>
+                                ${replacementControls(order)}
                             </div>
                         </div>
                         ${isUnreported(order) ? `

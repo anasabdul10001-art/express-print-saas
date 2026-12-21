@@ -69,6 +69,10 @@ class ProductOut(BaseModel):
     margin_percent: Decimal | None = None
     # Units sold so far (non-canceled orders); filled by the list endpoint.
     sold_quantity: int = 0
+    # Pieces sent again as replacements (not sales) and what they cost;
+    # filled by the list endpoint.
+    replacement_quantity: int = 0
+    replacement_cost: Decimal = Decimal("0")
     # After a quantity change: what happened at eBay (see services/ebay_quantity_push).
     ebay_quantity_results: list[dict] | None = None
     class Config:

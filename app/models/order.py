@@ -106,6 +106,8 @@ class Order(Base):
     )
 
     items = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan")
+    replacements = relationship("ReplacementShipment", back_populates="order", cascade="all, delete-orphan",
+                                order_by="ReplacementShipment.created_at")
     ebay_account = relationship("EbayAccount", foreign_keys=[ebay_account_id])
     shopify_account = relationship("ShopifyAccount", foreign_keys=[shopify_account_id])
     amazon_account = relationship("AmazonAccount", foreign_keys=[amazon_account_id])

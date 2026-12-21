@@ -9,11 +9,14 @@ Definitions (management view, not a tax return):
 - ebay_fees    = fees eBay charged for those orders (Finances API)
 - goods_cost   = per order item the cost snapshot (purchase + supplier
                  shipping + packaging) * quantity; 0 for a refunded order
-                 whose item came back to stock (nothing was lost)
+                 whose item came back to stock (nothing was lost). Pieces
+                 sent again as a replacement count here too, on the sale
+                 day like every other cost of that order.
 - expenses     = manually entered costs (electricity, internet, ...) by date
 - shipping_labels = labels of the own DHL contract or uploaded PDFs, label costs bought through eBay (Finances API) plus the Deutsche
                  Post stamps bought through NettoDesk: with their order; a stamp kept
-                 for a later order (or whose order is gone) on the day it was bought
+                 for a later order (or whose order is gone) on the day it was bought.
+                 Replacement postage paid outside NettoDesk counts here as well.
 - net_profit   = revenue - refunds - ebay_fees - goods_cost - return_shipping - shipping_labels - expenses
 Do NOT also enter goods purchases as expenses: they are already counted
 through the product costs.
@@ -34,6 +37,7 @@ from app.core.deps import get_current_user, get_db
 from app.models.expense import Expense
 from app.models.internetmarke import InternetmarkePurchase
 from app.models.order import Order
+from app.models.replacement import ReplacementShipment
 from app.models.tenant import Tenant
 from app.models.user import User
 from app.services import plan_features
@@ -90,7 +94,7 @@ def _period_key(day: date, group_by: str) -> tuple[str, str]:
 
 
 def _blank():
-    return {"revenue": ZERO, "refunds": ZERO, "return_shipping": ZERO, "shipping_labels": ZERO, "ebay_fees": ZERO, "goods_cost": ZERO, "expenses": ZERO, "orders": 0}
+    return {"revenue": ZERO, "refunds": ZERO, "return_shipping": ZERO, "shipping_labels": ZERO, "ebay_fees": ZERO, "goods_cost": ZERO, "expenses": ZERO, "orders": 0, "replacement_cost": ZERO}
 
 
 @router.get("/summary", dependencies=[Depends(plan_features.require_accounting)])
@@ -112,7 +116,7 @@ def summary(
     hi = datetime.combine(end + timedelta(days=2), datetime.min.time()).replace(tzinfo=BERLIN)
     orders = (
         db.query(Order)
-        .options(joinedload(Order.items))
+        .options(joinedload(Order.items), joinedload(Order.replacements).joinedload(ReplacementShipment.items))
         .filter(
             Order.tenant_id == current_user.tenant_id,
             Order.status != "canceled",
@@ -141,7 +145,8 @@ def summary(
             continue
         revenue = order_money.revenue(order)
         goods = order_money.goods(order)
-        if any(i.purchase_price is None for i in order.items):
+        if any(i.purchase_price is None for i in order.items) or any(
+                r.cost_missing for r in order_money.replacements(order)):
             missing_cost += 1
         if order.ebay_fees is None:
             missing_fees += 1
@@ -156,6 +161,9 @@ def summary(
             refunded_orders += 1
         add(day, "goods_cost", goods)
         add(day, "ebay_fees", order_money.fees(order))
+        # Already inside goods_cost/shipping_labels above; shown apart so the
+        # seller sees what replacements ate, never added a second time.
+        add(day, "replacement_cost", order_money.replacement_cost(order))
 
     # Stamps that belong to no order right now (kept for the next order, or the order is gone): paid all
     # the same, so they count on the day they were bought. Once given to an order they count with it.
@@ -170,6 +178,29 @@ def summary(
         day = purchase.created_at.astimezone(BERLIN).date()
         if start <= day <= end:
             add(day, "shipping_labels", Decimal(purchase.price_cents) / 100)
+
+    # Replacement shipments recorded in the period, grouped by eBay's refund
+    # reason - this is the "how often and what did it cost" view, dated by
+    # when the replacement was sent, unlike the order costs above.
+    replacements_by_reason: dict[str, dict] = {}
+    for replacement in (
+        db.query(ReplacementShipment)
+        .options(joinedload(ReplacementShipment.items))
+        .filter(ReplacementShipment.tenant_id == current_user.tenant_id,
+                ReplacementShipment.created_at >= lo, ReplacementShipment.created_at < hi)
+        .all()
+    ):
+        day = replacement.created_at.astimezone(BERLIN).date()
+        if not (start <= day <= end):
+            continue
+        row = replacements_by_reason.setdefault(
+            replacement.reason,
+            {"reason": replacement.reason, "count": 0, "goods_cost": ZERO,
+             "postage_cost": ZERO, "total_cost": ZERO})
+        row["count"] += 1
+        row["goods_cost"] += replacement.goods_cost
+        row["postage_cost"] += replacement.postage_cost or ZERO
+        row["total_cost"] += replacement.total_cost
 
     by_category: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for expense in (
@@ -208,6 +239,11 @@ def summary(
         "vat_mode": tenant_mode,
         "expenses_by_category": [
             {"category": c, "amount": str(a)} for c, a in sorted(by_category.items(), key=lambda x: -x[1])
+        ],
+        "replacements_by_reason": [
+            {**row, "goods_cost": str(row["goods_cost"]), "postage_cost": str(row["postage_cost"]),
+             "total_cost": str(row["total_cost"])}
+            for row in sorted(replacements_by_reason.values(), key=lambda r: -r["total_cost"])
         ],
         "series": series,
     }

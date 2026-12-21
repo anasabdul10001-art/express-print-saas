@@ -35,6 +35,7 @@ from app.models.expense import Expense
 from app.models.internetmarke import InternetmarkePurchase
 from app.models.order import Order
 from app.models.purchase import Purchase
+from app.models.replacement import ReplacementShipment
 from app.services import order_money
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -153,6 +154,23 @@ def entries(db: Session, tenant_id, start: date, end: date) -> tuple[list[dict],
             reference = "(Käuferdaten gelöscht)"
         text = f"Briefmarke Deutsche Post ({reference})" if reference else "Briefmarke Deutsche Post (Portokasse)"
         add(day, "labels", Decimal(purchase.price_cents) / 100, text)
+
+    # Replacement postage paid outside NettoDesk: paid when the replacement
+    # was sent. A NettoDesk stamp for it is already in the stamps above, and
+    # the replacement goods counted when the supplier was paid - neither is
+    # booked again here.
+    for replacement, reference in (
+        db.query(ReplacementShipment, Order.external_order_ref)
+        .join(Order, Order.id == ReplacementShipment.order_id)
+        .filter(ReplacementShipment.tenant_id == tenant_id,
+                ReplacementShipment.postage_cost > 0,
+                ReplacementShipment.created_at >= lo, ReplacementShipment.created_at < hi)
+        .all()
+    ):
+        if reference and reference.startswith("deleted:"):
+            reference = "(Käuferdaten gelöscht)"
+        add(_day(replacement.created_at), "labels", replacement.postage_cost,
+            f"Ersatzlieferung ({reference})" if reference else "Ersatzlieferung")
 
     purchases_without_paid_date = 0
     paid_on = func.coalesce(Purchase.paid_date, Purchase.invoice_date)

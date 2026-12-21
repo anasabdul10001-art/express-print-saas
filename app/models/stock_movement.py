@@ -37,7 +37,7 @@ class StockMovement(Base):
     # Negative = stock removed (order placed, manual correction downward).
     quantity_change = Column(Integer, nullable=False)
 
-    # One of: "order", "ebay_sync", "restock", "manual_correction"
+    # One of: "order", "ebay_sync", "restock", "manual_correction", "replacement", ...
     reason = Column(String(30), nullable=False)
 
     # Optional human-readable pointer, e.g. an order's external_order_ref.

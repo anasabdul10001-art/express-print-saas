@@ -343,6 +343,13 @@
             </div>
         </div>
 
+        <!-- Replacement shipments by eBay refund reason -->
+        <div id="repl-wrap" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm p-4">
+            <h3 class="font-bold mb-1">Ersatzlieferungen nach Grund</h3>
+            <p class="text-xs text-slate-600 mb-2">Im Zeitraum erfasst; die Kosten zählen oben schon bei Waren- und Etikettkosten der jeweiligen Bestellung mit.</p>
+            <div id="repl-list" data-numbered="list" class="text-sm space-y-1"></div>
+        </div>
+
         <!-- Expense categories -->
         <div id="cat-wrap" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm p-4">
             <h3 class="font-bold mb-2">Ausgaben nach Kategorie</h3>
@@ -714,6 +721,16 @@
                         <td class="p-2 md:p-3 text-right ${Number(t.net_profit) >= 0 ? "text-emerald-700" : "text-red-600"}">${money(t.net_profit)}</td>
                     </tr>`;
 
+                const replReasons = { ADJUST_REFUND: "Rückerstattung anpassen", BUYER_CANCEL: "Käufer hat storniert",
+                    DEFECTIVE_ITEM: "Artikel defekt", FOUND_CHEAPER_PRICE: "Günstigeren Preis gefunden",
+                    ITEM_NOT_AS_DESCRIBED: "Artikel entspricht nicht der Beschreibung", ITEM_NOT_RECEIVED: "Artikel nicht erhalten",
+                    ORDER_MISTAKE: "Bestellung versehentlich aufgegeben", OUT_OF_STOCK: "Artikel nicht vorrätig",
+                    SELLER_CANCEL: "Verkäufer hat storniert", SHIPPING_ADDRESS_UNCONFIRMED: "Versandadresse nicht bestätigt",
+                    TRANSACTION_ERROR: "Fehler bei der Transaktion", OTHER: "Sonstiger Grund" };
+                const repl = data.replacements_by_reason || [];
+                document.getElementById("repl-wrap").classList.toggle("hidden", repl.length === 0);
+                document.getElementById("repl-list").innerHTML = repl.map(r =>
+                    `<div class="flex justify-between gap-3"><span>${esc(replReasons[r.reason] || r.reason)} (${r.count}×)</span><span>Ware ${money(r.goods_cost)} · Porto ${money(r.postage_cost)} · <b>${money(r.total_cost)}</b></span></div>`).join("");
                 document.getElementById("cat-wrap").classList.toggle("hidden", data.expenses_by_category.length === 0);
                 document.getElementById("cat-list").innerHTML = data.expenses_by_category.map(c =>
                     `<div class="flex justify-between"><span>${esc(c.category)}</span><span>${money(c.amount)}</span></div>`).join("");
