@@ -915,10 +915,11 @@
                 const url = URL.createObjectURL(blob);
                 if (win && !win.closed) {
                     win.location.href = url;
-                    // Best effort: open the print dialog once the PDF
-                    // viewer is up. If the browser refuses, the visible
-                    // preview stays and Ctrl+P works.
-                    setTimeout(() => { try { win.focus(); win.print(); } catch (err) {} }, 1200);
+                    // No automatic print call: calling it before Chrome's
+                    // PDF viewer has loaded prints the still-blank tab
+                    // (white page with only header/footer). The label is
+                    // visible in the new tab; Ctrl+P there prints the PDF.
+                    try { win.focus(); } catch (err) {}
                     showBanner(t("orders.browserPrintOpened"), false);
                 } else {
                     showBannerLink(t("orders.browserPrintPopupBlocked"), url,
