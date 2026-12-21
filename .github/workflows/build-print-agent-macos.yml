@@ -1,0 +1,51 @@
+name: Build print agent (macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feature/print-agent-macos]
+    paths:
+      - "print-agent/**"
+      - "tests/test_agent_macos.py"
+      - ".github/workflows/build-print-agent-macos.yml"
+
+jobs:
+  build:
+    # One build per architecture: Pillow ships no universal2 wheel, so a
+    # single .dmg for every Mac is not possible. macos-15 is Apple Silicon
+    # (arm64), macos-15-intel is Intel (x86_64).
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            dmg: NettoDeskAgent-macOS-arm64.dmg
+          - runner: macos-15-intel
+            arch: x86_64
+            dmg: NettoDeskAgent-macOS-intel.dmg
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: print-agent
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Unit tests (CUPS layer, autostart, status outbox)
+        run: |
+          python3 -m pip install pytest requests pypdf pillow pypdfium2
+          python3 -m pytest --noconftest ../tests/test_agent_macos.py -q
+
+      - name: Build (${{ matrix.arch }})
+        run: bash ./build_macos.sh ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.dmg }}
+          path: print-agent/dist/${{ matrix.dmg }}
+          retention-days: 30

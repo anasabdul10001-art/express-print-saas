@@ -17,7 +17,7 @@ def watcher_module(monkeypatch):
     """folder_watcher with the Windows-only printing module and the PDF fitting faked."""
     printed = []
 
-    def print_pdf(path, printer, rotation, fit_to_page=False):
+    def print_pdf(path, printer, rotation, fit_to_page=False, paper_mm=None):
         printed.append(printer)
 
     monkeypatch.setitem(sys.modules, "printing", types.SimpleNamespace(print_pdf=print_pdf))
