@@ -98,12 +98,15 @@ def fetch(account: EbayAccount, token: str, db: Session) -> list[dict]:
         waiting = status in WAITING
         out.append({
             "type": "inquiry", "id": str(member["inquiryId"]), "buyer": member.get("buyer"),
+            "account_id": str(account.id),
             "status": STATUSES.get(status, "Status unbekannt, bitte bei eBay prüfen"),
             "open": status not in CLOSED, "waiting": waiting, "detail": "Artikel nicht erhalten",
             "date": created.isoformat() if created else None,
             "respond_by": respond_by.isoformat() if respond_by and waiting else None,
             "amount": _money(member.get("claimAmount")), "item_id": str(member.get("itemId") or "") or None,
             "order_ref": order.external_order_ref if order else None, "order_id": str(order.id) if order else None,
+            "order_items": [{"id": str(i.id), "title": i.product.title if i.product else "Artikel",
+                             "quantity": i.quantity} for i in order.items] if order else [],
         })
     out.sort(key=lambda i: i["date"] or "", reverse=True)
     out.sort(key=lambda i: (not i["waiting"], not i["open"], i["respond_by"] or "9999"))

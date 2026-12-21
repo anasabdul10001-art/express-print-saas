@@ -13,7 +13,7 @@ from app.core.deps import get_current_user, get_db
 from app.models.ebay_account import EbayAccount
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.services import ai_reply_service, ebay_return_service, return_message_service
+from app.services import ai_reply_service, buyer_chat_service, ebay_return_service, return_message_service
 
 router = APIRouter(prefix="/ebay/returns", tags=["ebay"])
 
@@ -114,5 +114,38 @@ def send_message(body: MessageIn, account_id: UUID, return_id: str = ReturnId,
     try:
         return_message_service.send(account, return_id, body.text, db)
     except (ebay_return_service.ReturnError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"sent": True}
+
+
+class BuyerMessageIn(BaseModel):
+    buyer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+
+@router.get("/{account_id}/verlauf")
+def buyer_verlauf(account_id: UUID, buyer: str, current_user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """Verlauf: the message thread with this buyer. eBay's Post-Order API has
+    no history for the return/inquiry itself, so the thread is shown and
+    labelled as the conversation with the buyer."""
+    account = _account(db, current_user, account_id)
+    try:
+        chat = buyer_chat_service.thread(account, db, buyer)
+    except (ValueError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"buyer": buyer, "messages": chat["messages"] if chat else [],
+            "can_reply": bool(chat and chat.get("reply_to"))}
+
+
+@router.post("/{account_id}/buyer-message")
+def message_buyer(body: BuyerMessageIn, account_id: UUID, current_user: User = Depends(get_current_user),
+                  db: Session = Depends(get_db)):
+    """Nachricht senden to a buyer (inquiry/return), as a reply to their
+    newest answerable message - eBay allows no cold messages."""
+    account = _account(db, current_user, account_id)
+    try:
+        buyer_chat_service.message_buyer(account, db, body.buyer, body.text)
+    except (ValueError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     return {"sent": True}

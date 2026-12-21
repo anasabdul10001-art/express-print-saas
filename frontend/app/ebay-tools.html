@@ -392,7 +392,7 @@ function renderChat() {
         <div class="nd-chat-head px-4 py-3 border-b border-slate-200 text-sm">
             <button onclick="closeChat()" class="nd-chat-back sm:hidden mb-2 block underline">← Alle Nachrichten</button>
             <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="nd-chat-close hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
-            <div><b>${esc(c.partner)}</b> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
+            <div><b>${esc(c.partner)}</b> <button onclick="blockBuyer(${JSON.stringify(c.partner)})" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
             ${c.title || c.item_id ? `<div class="nd-chat-itemline text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
         </div>
         <div id="chat-bubbles" class="bg-slate-50 p-4 space-y-3 overflow-y-auto">${bubbles}</div>
@@ -566,10 +566,12 @@ function returnCard(r, i) {
         ${r.refunded ? `<div class="nd-card-meta text-slate-600">Erstattet: ${euro(r.refunded)}</div>` : r.refund_sent ? `<div class="nd-card-meta text-slate-600">Erstattung an eBay geschickt.</div>` : r.open && r.estimated ? `<div class="nd-card-meta text-slate-600">Voraussichtliche Erstattung: ${euro(r.estimated)}</div>` : ""}
         ${r.rma ? `<div class="nd-card-meta text-slate-600">eBay verlangt hier eine Rücksendenummer.</div>` : ""}
         ${r.restocked ? `<div class="nd-ok text-emerald-700">Ware ist wieder im Lager.</div>` : ""}
-        <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">${buttons}<button id="msg-open-${i}" onclick="toggleMessage(${i})" aria-expanded="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button><a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">Bei eBay ansehen</a></div>
+        <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">${buttons}<button id="msg-open-${i}" onclick="toggleMessage(${i})" aria-expanded="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button><button onclick="toggleVerlauf('return', ${i})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>${r.open && r.order_id ? `<button onclick="toggleReplacement(${i})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-orange-300 text-orange-800">Ersatzartikel verschicken</button>` : ""}<button onclick="blockBuyer(${JSON.stringify(r.buyer || "")})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button><a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">Bei eBay ansehen</a></div>
         ${missing.length ? `<div class="nd-small-muted text-xs text-slate-500">eBay bietet für diese Rückgabe gerade nicht an: ${missing.join(", ")}.</div>` : ""}
         <div id="act-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
         <div id="msg-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
+        <div id="verlauf-box-return-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
+        <div id="repl-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
     </div>`;
 }
 // --- fixed messages about a return: the fitting ones first, nothing is sent without a click and a question ---
@@ -808,8 +810,105 @@ async function restock(i, button) {
         banner("Ware ist wieder im Lager.", false);
     } catch (e) { banner(e instanceof TypeError ? "Keine Verbindung. Bitte die Seite neu laden." : e.message, true); button.disabled = false; }
 }
-// "Artikel nicht erhalten": only shown here, the answer is given at eBay
-function inquiryCard(q) {
+
+// --- Verlauf, Nachricht an Käufer (Anfrage), Ersatzartikel, Käufer blockieren ---
+function blockBuyer(name) {
+    if (!name) return;
+    if (!confirm(`Käufer „${name}“ blockieren?\n\nDie Sperrliste verwaltet eBay selbst – NettoDesk kann sie nicht direkt ändern. Der Name wird kopiert und die eBay-Seite geöffnet: dort einfügen und „Senden“ klicken. Danach kann der Käufer nichts mehr bei dir kaufen.`)) return;
+    if (navigator.clipboard) navigator.clipboard.writeText(name).catch(() => {});
+    window.open("https://www.ebay.de/bmgt/BuyerBlock", "_blank", "noopener");
+}
+async function toggleVerlauf(kind, i) {
+    const item = kind === "return" ? RETURNS[i] : INQUIRIES[i];
+    const box = document.getElementById(`verlauf-box-${kind}-${i}`);
+    const show = box.classList.contains("hidden");
+    box.classList.toggle("hidden", !show);
+    if (!show || box.dataset.loaded) return;
+    box.innerHTML = `<p class="text-slate-500">Verlauf wird geladen …</p>`;
+    try {
+        const d = await api(`/ebay/returns/${item.account_id}/verlauf?buyer=${encodeURIComponent(item.buyer || "")}`);
+        box.dataset.loaded = "1";
+        const bubbles = d.messages.map(m => `<div class="flex ${m.mine ? "justify-end" : "justify-start"}"><div class="max-w-[85%] rounded-2xl px-3 py-2 ${m.mine ? "bg-orange-50 border border-orange-200" : "bg-white border border-slate-200"}"><div class="whitespace-pre-wrap">${esc(m.text || "Text nicht erkannt")}</div><div class="mt-1 text-xs text-slate-400">${m.mine ? "Du" : esc(item.buyer)} · ${esc(chatTime(m.date))}</div></div></div>`).join("");
+        box.innerHTML = `<div class="font-semibold">Verlauf mit ${esc(item.buyer)}</div>
+            <p class="text-xs text-slate-500">Nachrichtenverlauf mit dem Käufer – eBay gibt den Verlauf der Rückgabe/Anfrage selbst nicht heraus.</p>
+            ${bubbles || `<p class="text-slate-500">Keine Nachrichten mit diesem Käufer gefunden.</p>`}`;
+    } catch (e) { box.innerHTML = `<p class="text-red-600">${esc(e.message)}</p>`; }
+}
+function toggleInquiryMessage(i) {
+    const q = INQUIRIES[i], box = document.getElementById(`inq-msg-box-${i}`);
+    const show = box.classList.contains("hidden");
+    if (show && !box.innerHTML) box.innerHTML = `
+        <textarea id="inq-msg-text-${i}" maxlength="2000" rows="4" placeholder="Nachricht an ${esc(q.buyer)}" class="nd-textarea w-full border border-slate-300 rounded-lg p-2"></textarea>
+        <button onclick="sendInquiryMessage(${i}, this)" class="nd-btn nd-strong bg-slate-900 text-white font-semibold px-4 py-2 rounded">An ${esc(q.buyer)} senden</button>
+        <p id="inq-msg-note-${i}" role="status" class="nd-note text-sm"></p>`;
+    box.classList.toggle("hidden", !show);
+}
+async function sendInquiryMessage(i, button) {
+    const q = INQUIRIES[i], text = document.getElementById(`inq-msg-text-${i}`).value.trim();
+    const noteEl = document.getElementById(`inq-msg-note-${i}`);
+    if (!text) { noteEl.textContent = "Bitte zuerst eine Nachricht schreiben."; return; }
+    if (!confirm(`Diese Nachricht an ${q.buyer} senden?\n\n${text}`)) return;
+    button.disabled = true; noteEl.textContent = "Wird gesendet …";
+    try {
+        await api(`/ebay/returns/${q.account_id}/buyer-message`, { method: "POST", body: JSON.stringify({ buyer: q.buyer, text }) });
+        document.getElementById(`inq-msg-text-${i}`).value = "";
+        noteEl.textContent = "Gesendet.";
+        const v = document.getElementById(`verlauf-box-inquiry-${i}`); if (v) delete v.dataset.loaded;
+    } catch (e) { noteEl.textContent = e.message; }
+    button.disabled = false;
+}
+const REPL_REASONS = [["DEFECTIVE_ITEM", "Defekt"], ["ITEM_NOT_AS_DESCRIBED", "Anders als beschrieben"], ["ITEM_NOT_RECEIVED", "Artikel nicht erhalten"], ["OTHER", "Anderer Grund"]];
+function toggleReplacement(i) {
+    const r = RETURNS[i], box = document.getElementById(`repl-box-${i}`);
+    const show = box.classList.contains("hidden");
+    if (show && !box.innerHTML) {
+        const items = (r.order_items || []).map(it => `
+            <label class="flex items-center justify-between gap-2"><span>${esc(it.title)}</span>
+            <input type="number" min="0" max="${it.quantity}" step="1" value="${Math.min(r.quantity || 1, it.quantity)}" data-repl-item="${esc(it.id)}" class="nd-input p-1 border border-slate-300 rounded w-20 text-right"></label>`).join("");
+        box.innerHTML = `
+            <div class="font-semibold">Ersatzartikel verschicken</div>
+            <p class="text-slate-600">Statt Rückgabe anzunehmen oder Geld zu erstatten: Ersatzstück geht raus, Bestand und Kosten werden auf die Bestellung gebucht. Die Rückgabe bei eBay bleibt unverändert offen – bitte dem Käufer Bescheid geben.</p>
+            ${items}
+            <label class="block">Grund <select id="repl-reason-${i}" class="nd-input nd-select p-2 border border-slate-300 rounded bg-white">${REPL_REASONS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
+            <label class="block">Porto außerhalb von NettoDesk (€) <input id="repl-post-${i}" inputmode="decimal" placeholder="0,00" class="nd-input p-1 border border-slate-300 rounded w-24 text-right"></label>
+            <label class="flex items-center gap-2"><input type="checkbox" id="repl-msg-${i}" checked> Käufer per eBay-Nachricht informieren</label>
+            <textarea id="repl-msg-text-${i}" maxlength="1000" rows="4" class="nd-textarea w-full border border-slate-300 rounded-lg p-2">Guten Tag,\n\nes tut uns leid, dass mit dem Artikel etwas nicht stimmt. Wir schicken Ihnen kostenlos einen Ersatzartikel – Sie müssen nichts zurückschicken.\n\nViele Grüße</textarea>
+            <button onclick="sendReplacement(${i}, this)" class="nd-btn nd-strong bg-slate-900 text-white font-semibold px-4 py-2 rounded">Ersatzartikel eintragen</button>
+            <p id="repl-note-${i}" role="status" class="nd-note text-sm"></p>`;
+    }
+    box.classList.toggle("hidden", !show);
+}
+async function sendReplacement(i, button) {
+    const r = RETURNS[i], box = document.getElementById(`repl-box-${i}`), noteEl = document.getElementById(`repl-note-${i}`);
+    const items = [...box.querySelectorAll("[data-repl-item]")].map(inp => ({ order_item_id: inp.dataset.replItem, quantity: Number(inp.value) })).filter(x => x.quantity > 0);
+    if (!items.length) { noteEl.textContent = "Bitte mindestens ein Stück angeben."; return; }
+    const typed = document.getElementById(`repl-post-${i}`).value.trim();
+    const postage = typed === "" ? 0 : Number(typed.replace(",", "."));
+    if (!(postage >= 0) || postage > 1000) { noteEl.textContent = "Bitte ein gültiges Porto angeben."; return; }
+    const inform = document.getElementById(`repl-msg-${i}`).checked;
+    if (!confirm(`Ersatzartikel für ${r.buyer} eintragen?\n\nBestand wird abgezogen, Kosten zählen auf die Bestellung. Die Rückgabe wird NICHT angenommen und kein Geld erstattet.${inform ? "\nDer Käufer bekommt danach eine eBay-Nachricht." : ""}`)) return;
+    button.disabled = true; noteEl.textContent = "Wird eingetragen …";
+    try {
+        await api(`/orders/${r.order_id}/replacements`, { method: "POST", body: JSON.stringify({
+            reason: document.getElementById(`repl-reason-${i}`).value,
+            note: `Ersatzartikel zur Rückgabe ${r.id}`, items, postage_cost: postage.toFixed(2),
+            idempotency_key: `return-${r.id}-${Date.now()}` }) });
+        let msg = "Ersatzartikel eingetragen.";
+        if (inform) {
+            try {
+                await api(`/ebay/returns/${r.account_id}/${r.id}/message`, { method: "POST", body: JSON.stringify({ text: document.getElementById(`repl-msg-text-${i}`).value.trim() }) });
+                msg += " Käufer wurde informiert.";
+            } catch (e) { msg += " Nachricht an den Käufer hat nicht geklappt: " + e.message; }
+        }
+        noteEl.textContent = msg;
+        banner(msg, false);
+    } catch (e) { noteEl.textContent = e.message; }
+    button.disabled = false;
+}
+
+// "Artikel nicht erhalten"
+let INQUIRIES = [];
+function inquiryCard(q, i) {
     const hours = q.respond_by ? (new Date(q.respond_by) - Date.now()) / 3600000 : null;
     const urgent = hours !== null && hours <= 48;
     return `<div id="inquiry-${esc(q.id)}" class="nd-card ${urgent ? "nd-urgent-card" : ""} bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
@@ -820,14 +919,22 @@ function inquiryCard(q) {
         <div class="nd-card-meta text-slate-600">Anfrage ${esc(q.id)} · ${esc(deDate(q.date))} · ${esc(q.account)}${q.order_id ? ` · <a class="underline" href="orders.html?order=${encodeURIComponent(q.order_id)}">Bestellung ${esc(q.order_ref)}</a>` : q.item_id ? ` · Artikel ${esc(q.item_id)}` : ""}</div>
         ${q.waiting ? `<div class="${urgent ? "nd-urgent text-red-700" : "nd-next text-slate-700"}"><b>Nächster Schritt:</b> Bei eBay antworten${q.respond_by ? ` bis ${esc(deDate(q.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}. Sende die Sendungsnummer oder erstatte das Geld.</div>` : ""}
         ${q.amount ? `<div class="nd-card-meta text-slate-600">Betrag: ${euro(q.amount)}</div>` : ""}
-        ${q.open ? `<a class="nd-inline-link inline-block underline text-slate-600 py-2" target="_blank" rel="noopener" href="https://www.ebay.de/sh/ord">Bestellungen bei eBay öffnen</a>` : ""}
+        <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">
+            <button onclick="toggleInquiryMessage(${i})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht senden</button>
+            <button onclick="toggleVerlauf('inquiry', ${i})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>
+            <button onclick="blockBuyer(${JSON.stringify(q.buyer || "")})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button>
+            ${q.open ? `<a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="https://www.ebay.de/sh/ord">Bei eBay ansehen</a>` : ""}
+        </div>
+        <div id="inq-msg-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
+        <div id="verlauf-box-inquiry-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
     </div>`;
 }
 async function showCases() {
     const [back, d] = await Promise.all([api("/ebay/returns"), api("/ebay/cases").catch(e => ({ items: [], errors: [e.message] }))]);
     RETURNS = back.items; MESSAGES = back.messages; STAGES = back.stages; AI = back.ai_configured; REASONS = back.escalate_reasons; FORM = {};
     const label = { cancellation: "Stornierung", dispute: "Zahlungsstreit" };
-    const inquiries = open => d.items.filter(c => c.type === "inquiry" && c.open === open);
+    INQUIRIES = d.items.filter(c => c.type === "inquiry");
+    const inquiries = open => INQUIRIES.filter(c => c.open === open);
     const others = d.items.filter(c => c.type !== "inquiry");
     const cards = open => RETURNS.map((r, i) => r.open === open ? returnCard(r, i) : "").join("");
     const closed = RETURNS.filter(r => !r.open).length;
@@ -837,8 +944,8 @@ async function showCases() {
         ${closed ? `<details id="closed-returns" class="nd-details"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Rückgaben der letzten 90 Tage (${closed})</summary><div class="nd-details-body mt-2">${numbered(cards(false))}</div></details>` : ""}
         ${messageEditor()}
         <h2 class="nd-h2 nd-h2-pad text-lg font-bold pt-4">Artikel nicht erhalten</h2>
-        ${inquiries(true).length ? numbered(inquiries(true).map(inquiryCard).join("")) : d.errors.length ? "" : "<p class='nd-empty-text text-slate-600'>Keine offenen Anfragen.</p>"}
-        ${inquiries(false).length ? `<details id="closed-inquiries" class="nd-details"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Anfragen der letzten 90 Tage (${inquiries(false).length})</summary><div class="nd-details-body mt-2">${numbered(inquiries(false).map(inquiryCard).join(""))}</div></details>` : ""}
+        ${inquiries(true).length ? numbered(inquiries(true).map((q, i) => inquiryCard(q, INQUIRIES.indexOf(q))).join("")) : d.errors.length ? "" : "<p class='nd-empty-text text-slate-600'>Keine offenen Anfragen.</p>"}
+        ${inquiries(false).length ? `<details id="closed-inquiries" class="nd-details"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Anfragen der letzten 90 Tage (${inquiries(false).length})</summary><div class="nd-details-body mt-2">${numbered(inquiries(false).map((q, i) => inquiryCard(q, INQUIRIES.indexOf(q))).join(""))}</div></details>` : ""}
         <h2 class="nd-h2 nd-h2-pad text-lg font-bold pt-4">Stornierungen und Streitfälle</h2>
         ${others.length ? numbered(others.map(c => `
         <div class="nd-card nd-card-sm nd-card-head bg-white border border-slate-200 rounded-xl p-3 text-sm flex justify-between gap-3">
