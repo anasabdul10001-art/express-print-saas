@@ -1,0 +1,40 @@
+name: Build print agent (macOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feature/print-agent-macos]
+    paths:
+      - "print-agent/**"
+      - "tests/test_agent_macos.py"
+      - ".github/workflows/build-print-agent-macos.yml"
+
+jobs:
+  build:
+    # Apple Silicon runner; build_macos.sh targets universal2, so the one
+    # .dmg also runs on Intel Macs.
+    runs-on: macos-14
+    defaults:
+      run:
+        working-directory: print-agent
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Unit tests (CUPS layer, autostart, status outbox)
+        run: |
+          python3 -m pip install pytest requests pypdf pillow pypdfium2
+          python3 -m pytest --noconftest ../tests/test_agent_macos.py -q
+
+      - name: Build
+        run: bash ./build_macos.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NettoDeskAgent-macOS
+          path: print-agent/dist/NettoDeskAgent-macOS.dmg
+          retention-days: 30
