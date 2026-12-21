@@ -1,3 +1,4 @@
+import json
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -254,6 +255,7 @@ async def upload_label_for_order(
 class BrowserBatchPrint(BaseModel):
     order_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
     paper: str = "original"
+    format: str = "pdf"
 
 
 def _browser_paper(paper: str) -> str:
@@ -266,6 +268,7 @@ def _browser_paper(paper: str) -> str:
 def browser_print_order(
     order_id: uuid.UUID,
     paper: str = Query("original"),
+    format: str = Query("pdf"),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -283,6 +286,8 @@ def browser_print_order(
         raise HTTPException(status_code=400, detail=str(exc))
     except ValueError:
         raise HTTPException(status_code=400, detail="Das Etikett-PDF enthält nichts zum Drucken.")
+    if format == "png":
+        return browser_print_service.png_payload(pdf)
     return Response(content=pdf, media_type="application/pdf", headers={
         "Content-Disposition": 'inline; filename="etikett.pdf"', "Cache-Control": "no-store"})
 
@@ -315,7 +320,16 @@ def browser_print_batch(
         raise HTTPException(
             status_code=400,
             detail=f"Keine der {len(payload.order_ids)} Bestellungen hat ein Etikett zum Drucken.")
-    return Response(content=browser_print_service.merge(pdfs),
+    merged = browser_print_service.merge(pdfs)
+    if payload.format == "png":
+        return Response(
+            content=json.dumps(
+                browser_print_service.png_payload(merged)),
+            media_type="application/json",
+            headers={"Cache-Control": "no-store",
+                     "X-Labels-Printed": str(len(pdfs)),
+                     "X-Labels-Skipped": str(skipped)})
+    return Response(content=merged,
                     media_type="application/pdf", headers={
                         "Content-Disposition": 'inline; filename="etiketten.pdf"',
                         "Cache-Control": "no-store",

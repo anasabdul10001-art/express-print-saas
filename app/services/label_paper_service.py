@@ -351,15 +351,27 @@ def add_note(pdf: bytes, lines: list[str]) -> bytes:
 
 def render_png(pdf: bytes, pixels_per_mm: float = 4) -> bytes:
     """The first page as a picture, for the on-screen preview."""
+    return render_png_pages(pdf, pixels_per_mm)[0]
+
+
+def render_png_pages(pdf: bytes, pixels_per_mm: float = 12) -> list[bytes]:
+    """Every page as a high-resolution PNG (12 px/mm is about 300 dpi,
+    label-printer resolution). Browser printing uses these pictures: an
+    <img> is loaded before window.print() fires, unlike Chrome's PDF
+    viewer, whose print dialog raced the load and showed a blank page."""
+    pages = []
     with _RENDER_LOCK:
         document = pypdfium2.PdfDocument(pdf)
         try:
-            image = document[0].render(scale=pixels_per_mm / MM_TO_PT).to_pil()
+            for index in range(len(document)):
+                image = document[index].render(
+                    scale=pixels_per_mm / MM_TO_PT).to_pil().convert("L")
+                result = io.BytesIO()
+                image.save(result, format="PNG", optimize=True)
+                pages.append(result.getvalue())
         finally:
             document.close()
-    result = io.BytesIO()
-    image.save(result, format="PNG")
-    return result.getvalue()
+    return pages
 
 
 def fit_label(pdf: bytes, paper: str) -> tuple[bytes, int]:

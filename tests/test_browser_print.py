@@ -83,13 +83,53 @@ def test_browser_print_fitted_label_content_is_visible(client, register):
     assert "Etikett" in (page.extract_text() or "")
 
 
-def test_browser_print_does_not_auto_print_blank_tab():
-    """Regression: win.print() fired 1.2s after opening the blob tab,
-    before Chrome's PDF viewer loaded, so the dialog showed a blank page
-    with only header/footer. The label tab must stay visible for Ctrl+P."""
+def test_browser_print_png_payload_shows_label(client, register):
+    """format=png: exact page size + a high-res picture that actually
+    contains the label ink, for the auto-opening print dialog."""
+    import base64
+
+    from PIL import Image
+    headers, _ = register()
+    order = _order_with_label(client, headers, "BP-7")
+    response = client.get(
+        f"/print-jobs/browser/order/{order['id']}?paper=100x150&format=png",
+        headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert abs(data["width_mm"] - 100) < 0.5
+    assert abs(data["height_mm"] - 150) < 0.5
+    assert len(data["images"]) == 1
+    image = Image.open(io.BytesIO(base64.b64decode(data["images"][0])))
+    # 12 px/mm on 100x150 mm, and not a blank white page.
+    assert abs(image.width - 1200) <= 2 and abs(image.height - 1800) <= 2
+    assert image.convert("L").getextrema()[0] < 128
+
+    batch = client.post("/print-jobs/browser/batch", headers=headers, json={
+        "order_ids": [order["id"], order["id"]],
+        "paper": "100x150", "format": "png"})
+    assert batch.status_code == 200
+    assert len(batch.json()["images"]) == 2
+    assert batch.headers["x-labels-printed"] == "2"
+
+
+def test_browser_print_dialog_opens_with_loaded_image():
+    """Regression: printing the PDF tab raced Chrome's PDF viewer and the
+    preview was blank; Ctrl+P and any visible tab/PDF page were rejected
+    by the owner. The click must go straight to the print dialog: label
+    image on an exact-size @page inside an off-screen rendered iframe,
+    printed only after the image decoded, no new tab."""
     from pathlib import Path
     orders = (Path(__file__).parent.parent / "frontend/app/orders.html").read_text()
-    assert "win.print()" not in orders
+    section = orders[orders.index("function browserPrintHtml"):
+                     orders.index("function browserPrintSelected")]
+    assert "format=png" in section
+    assert "@page { size:" in section
+    assert "img.decode()" in section
+    assert "win.print()" in section
+    assert "left:-10000px" in section
+    assert "display:none" not in section
+    assert "window.open" not in section
+    assert "Strg+P" not in orders
 
 
 def test_browser_print_without_label_is_refused(client, register):

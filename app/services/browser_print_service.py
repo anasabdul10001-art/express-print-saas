@@ -6,6 +6,7 @@ NettoDesk already holds (a print job's file, or a bought Internetmarke) and
 fits it to the paper the seller picked, keeping the aspect ratio.
 """
 
+import base64
 import io
 import logging
 
@@ -117,3 +118,22 @@ def merge(pdfs: list[bytes]) -> bytes:
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
+
+
+def png_payload(pdf: bytes) -> dict:
+    """Fitted label PDF as print-ready pictures for the browser dialog.
+
+    Returns the exact page size in mm (from the fitted PDF, so "original"
+    keeps the label's own size) plus one base64 PNG per page. The orders
+    page puts each picture on an exact-size @page and prints once the
+    images have loaded, so the preview always shows the label data.
+    """
+    page = PdfReader(io.BytesIO(pdf)).pages[0]
+    width_mm = round(float(page.mediabox.width) * 25.4 / 72, 2)
+    height_mm = round(float(page.mediabox.height) * 25.4 / 72, 2)
+    return {
+        "width_mm": width_mm,
+        "height_mm": height_mm,
+        "images": [base64.b64encode(png).decode()
+                   for png in label_paper_service.render_png_pages(pdf)],
+    }
