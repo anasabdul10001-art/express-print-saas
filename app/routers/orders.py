@@ -20,7 +20,7 @@ from app.models.product import Product
 from app.models.replacement import REPLACEMENT_REASONS, ReplacementShipment, ReplacementShipmentItem
 from app.models.stock_movement import StockMovement
 from app.models.user import User
-from app.services import ebay_cancel_service, ebay_quantity_push, order_money
+from app.services import browser_print_service, ebay_cancel_service, ebay_quantity_push, order_money
 from app.schemas.order import LabelCostUpdate, OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, PackedUpdate, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate, ReplacementCreate, ReplacementItemOut, ReplacementOut
 router = APIRouter(prefix="/orders", tags=["orders"])
 def _is_manual(order: Order) -> bool:
@@ -59,7 +59,7 @@ def _serialize_replacement(replacement: ReplacementShipment) -> ReplacementOut:
     )
 
 
-def _serialize_order(order: Order) -> OrderOut:
+def _serialize_order(order: Order, has_browser_label: bool = False) -> OrderOut:
     """
     Builds OrderItemOut manually rather than relying on automatic ORM->schema
     mapping, because image_url/shelf_location intentionally come from the
@@ -151,6 +151,7 @@ def _serialize_order(order: Order) -> OrderOut:
         packed_at=order.packed_at,
         replacements=[_serialize_replacement(r) for r in order_money.replacements(order)],
         replacement_cost=order_money.replacement_cost(order),
+        has_browser_label=has_browser_label,
     )
 @router.get("", response_model=list[OrderOut])
 def list_orders(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
@@ -162,7 +163,9 @@ def list_orders(current_user: User = Depends(get_current_user), db: Session = De
         .order_by(func.coalesce(Order.ordered_at, Order.created_at).desc(), Order.created_at.desc())
         .all()
     )
-    return [_serialize_order(o) for o in orders]
+    with_label = browser_print_service.order_ids_with_label(
+        db, current_user.tenant_id, [o.id for o in orders])
+    return [_serialize_order(o, o.id in with_label) for o in orders]
 
 
 BERLIN = ZoneInfo("Europe/Berlin")

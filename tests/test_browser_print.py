@@ -1,0 +1,109 @@
+"""Browser printing: existing labels printed from the browser dialog.
+
+Reads only - no postage bought, no order changed - and strictly tenant-scoped.
+"""
+
+import io
+
+from fpdf import FPDF
+from pypdf import PdfReader
+
+
+def _label_pdf(text="Etikett"):
+    pdf = FPDF(unit="mm", format=(100, 150))
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 20)
+    pdf.cell(0, 20, text)
+    return bytes(pdf.output())
+
+
+def _order_with_label(client, headers, sku):
+    product = client.post("/products", headers=headers, json={
+        "sku": sku, "title": "Browser Print Product", "selling_price": 20,
+        "purchase_price": 10, "stock_quantity": 10}).json()
+    client.post("/print-agents", headers=headers, json={"name": "Agent"})
+    order = client.post("/orders", headers=headers,
+                        json={"items": [{"product_id": product["id"], "quantity": 1}]}).json()
+    ok = client.post(f"/print-jobs/order/{order['id']}/upload-label", headers=headers,
+                     files={"file": ("label.pdf", _label_pdf(), "application/pdf")})
+    assert ok.status_code == 201, ok.text
+    return order
+
+
+def _order_without_label(client, headers, sku):
+    product = client.post("/products", headers=headers, json={
+        "sku": sku, "title": "No Label Product", "selling_price": 20,
+        "purchase_price": 10, "stock_quantity": 10}).json()
+    return client.post("/orders", headers=headers,
+                       json={"items": [{"product_id": product["id"], "quantity": 1}]}).json()
+
+
+def _page_mm(pdf_bytes):
+    page = PdfReader(io.BytesIO(pdf_bytes)).pages[0]
+    return float(page.mediabox.width) * 25.4 / 72, float(page.mediabox.height) * 25.4 / 72
+
+
+def test_browser_print_single_label_original_and_fitted(client, register):
+    headers, _ = register()
+    order = _order_with_label(client, headers, "BP-1")
+    status_before = client.get("/orders", headers=headers).json()[0]["status"]
+
+    original = client.get(f"/print-jobs/browser/order/{order['id']}", headers=headers)
+    assert original.status_code == 200
+    assert original.headers["content-type"] == "application/pdf"
+    assert "inline" in original.headers["content-disposition"]
+    width, height = _page_mm(original.content)
+    assert abs(width - 100) < 1 and abs(height - 150) < 1
+
+    for paper, expected in (("100x150", (100, 150)), ("a6", (105, 148)), ("a4", (210, 297))):
+        fitted = client.get(f"/print-jobs/browser/order/{order['id']}?paper={paper}", headers=headers)
+        assert fitted.status_code == 200
+        width, height = _page_mm(fitted.content)
+        assert abs(width - expected[0]) < 1 and abs(height - expected[1]) < 1
+
+    assert client.get(f"/print-jobs/browser/order/{order['id']}?paper=letter",
+                      headers=headers).status_code == 422
+    # Reading the label changed nothing about the order.
+    assert client.get("/orders", headers=headers).json()[0]["status"] == status_before
+    assert client.get("/orders", headers=headers).json()[0]["has_browser_label"] is True
+
+
+def test_browser_print_without_label_is_refused(client, register):
+    headers, _ = register()
+    order = _order_without_label(client, headers, "BP-2")
+    response = client.get(f"/print-jobs/browser/order/{order['id']}", headers=headers)
+    assert response.status_code == 400
+    assert "kein Etikett" in response.json()["detail"]
+    assert client.get("/orders", headers=headers).json()[0]["has_browser_label"] is False
+
+
+def test_browser_print_batch_skips_orders_without_label(client, register):
+    headers, _ = register()
+    with_label = _order_with_label(client, headers, "BP-3")
+    without = _order_without_label(client, headers, "BP-4")
+
+    response = client.post("/print-jobs/browser/batch", headers=headers, json={
+        "order_ids": [with_label["id"], without["id"]], "paper": "100x150"})
+    assert response.status_code == 200
+    assert response.headers["x-labels-printed"] == "1"
+    assert response.headers["x-labels-skipped"] == "1"
+    assert len(PdfReader(io.BytesIO(response.content)).pages) == 1
+
+    none = client.post("/print-jobs/browser/batch", headers=headers,
+                       json={"order_ids": [without["id"]]})
+    assert none.status_code == 400
+
+
+def test_browser_print_is_tenant_scoped_and_authenticated(client, register):
+    headers, _ = register()
+    order = _order_with_label(client, headers, "BP-5")
+    other_headers, _ = register()
+
+    assert client.get(f"/print-jobs/browser/order/{order['id']}",
+                      headers=other_headers).status_code == 404
+    batch = client.post("/print-jobs/browser/batch", headers=other_headers,
+                        json={"order_ids": [order["id"]]})
+    assert batch.status_code == 400  # skipped as not theirs, nothing leaked
+    assert client.get(f"/print-jobs/browser/order/{order['id']}").status_code == 401
+    assert client.post("/print-jobs/browser/batch",
+                       json={"order_ids": [order["id"]]}).status_code == 401

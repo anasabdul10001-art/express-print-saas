@@ -275,6 +275,20 @@
                 <button type="button" data-filter="all" onclick="setFilter('all')" class="px-3 py-1.5 rounded-full border transition"></button>
             </div>
             <!-- Pick list: every shelf and how many pieces to take from it, for all orders not packed yet. -->
+            <span class="flex flex-wrap items-center gap-2">
+                <label class="text-xs text-slate-600"><span data-i18n="orders.browserPaper">Papier</span>
+                    <select id="browser-paper" class="p-1.5 text-xs rounded-lg border border-slate-300 bg-white">
+                        <option value="original" data-i18n="orders.browserPaperOriginal">Originalgröße</option>
+                        <option value="100x150">100 × 150 mm</option>
+                        <option value="a6">A6 (105 × 148 mm)</option>
+                        <option value="a4">A4</option>
+                    </select></label>
+                <button type="button" id="browser-batch-btn" onclick="browserPrintSelected()"
+                        class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-4 rounded-lg transition">
+                    <span data-i18n="orders.browserPrintSelected">Ausgewählte im Browser drucken</span>
+                    <span id="browser-selected-count"></span>
+                </button>
+            </span>
             <button type="button" id="pick-list-btn" onclick="openPickList()"
                     class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-4 rounded-lg transition">
                 <span data-i18n="orders.pickListButton">Pickliste (Regal + Menge)</span>
@@ -835,6 +849,58 @@
             }
         }
 
+        // Browser printing: the label that already exists, printed from the
+        // browser's own dialog - nothing to install, nothing bought.
+        const browserSelected = new Set();
+
+        function browserSelectionChanged(orderId, box) {
+            if (box.checked) browserSelected.add(orderId); else browserSelected.delete(orderId);
+            const el = document.getElementById("browser-selected-count");
+            if (el) el.textContent = browserSelected.size ? ` (${browserSelected.size})` : "";
+        }
+
+        async function browserPrint(orderIds) {
+            const paper = document.getElementById("browser-paper").value;
+            try {
+                const response = orderIds.length === 1
+                    ? await fetch(`${API_URL}/print-jobs/browser/order/${orderIds[0]}?paper=${paper}`,
+                                  { headers: authHeaders() })
+                    : await fetch(`${API_URL}/print-jobs/browser/batch`, {
+                          method: "POST",
+                          headers: { ...authHeaders(), "Content-Type": "application/json" },
+                          body: JSON.stringify({ order_ids: orderIds, paper }),
+                      });
+                if (response.status === 401) { logout(); return; }
+                if (!response.ok) {
+                    const data = await response.json().catch(() => ({}));
+                    showBanner(data.detail || t("orders.browserPrintFailed"), true);
+                    return;
+                }
+                const skipped = Number(response.headers.get("X-Labels-Skipped") || 0);
+                const blob = await response.blob();
+                const url = URL.createObjectURL(blob);
+                const frame = document.createElement("iframe");
+                frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+                frame.src = url;
+                frame.onload = () => {
+                    try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+                    catch (err) { window.open(url, "_blank"); }
+                };
+                document.body.appendChild(frame);
+                setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 60000);
+                if (skipped > 0) {
+                    showBanner(t("orders.browserPrintSkipped").replace("{n}", skipped), true);
+                }
+            } catch (err) {
+                showBanner(t("orders.serverErrorRetry"), true);
+            }
+        }
+
+        function browserPrintSelected() {
+            if (!browserSelected.size) { showBanner(t("orders.browserPrintNoneSelected"), true); return; }
+            browserPrint([...browserSelected]);
+        }
+
         async function shipOrder(orderId) {
             const tracking = document.getElementById(`trk-${orderId}`).value.trim();
             const carrier = document.getElementById(`car-${orderId}`).value;
@@ -1294,6 +1360,9 @@ async function markAll() {
                     <div class="bg-white border border-slate-200 border-l-4 ${isPrinted(order) ? "border-l-emerald-500" : isClosed(order) ? "border-l-slate-300" : "border-l-amber-400"} rounded-xl shadow-sm overflow-hidden">
                         <div class="p-4 flex items-center justify-between bg-slate-50 border-b border-slate-200">
                             <div>
+                                <input type="checkbox" class="mr-2 align-middle" ${browserSelected.has(order.id) ? "checked" : ""}
+                                       onchange='browserSelectionChanged(${JSON.stringify(order.id)}, this)'
+                                       title="${t("orders.browserSelect")}" aria-label="${t("orders.browserSelect")}">
                                 <span data-item-number></span><span class="font-semibold">${order.external_order_ref || t("orders.noReference")}</span>
                                 ${order.ebay_account_name ? `<span class="ml-2 px-2 py-1 rounded text-xs bg-sky-100 text-sky-800">${order.ebay_account_name}</span>` : ""}
                                 ${order.shopify_account_name ? `<span class="ml-2 px-2 py-1 rounded text-xs bg-green-100 text-green-800">Shopify · ${order.shopify_account_name}</span>` : ""}
@@ -1312,6 +1381,13 @@ async function markAll() {
                                         Etikett-PDF hochladen &amp; drucken
                                         <input type="file" accept="application/pdf" class="hidden" onchange='uploadLabel(${JSON.stringify(order.id)}, this)'>
                                     </label>
+                                ` : ""}
+                                ${order.has_browser_label ? `
+                                    <button onclick='browserPrint([${JSON.stringify(order.id)}])'
+                                            class="ml-3 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold py-1 px-3 rounded transition"
+                                            title="${t("orders.browserPrintHint")}">
+                                        ${t("orders.browserPrint")}
+                                    </button>
                                 ` : ""}
                                 ${Internetmarke.button(order)}
                                 ${order.external_order_ref && order.status !== "shipped" && !isClosed(order) ? `
