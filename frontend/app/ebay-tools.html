@@ -61,6 +61,11 @@
         #chat-view.empty, .open #chat-side { display: none; }
         #chat-split { background: #fff; border: 1px solid #F0DFCE; border-radius: 18px; overflow: hidden; box-shadow: 0 1px 2px rgba(28,20,19,.04), 0 8px 24px -12px rgba(168,67,31,.14); }
         .nd-chat-search { padding: .75rem; border-bottom: 1px solid #F0DFCE; }
+        .nd-chat-filter { display: flex; gap: .5rem; padding: .75rem .75rem 0; }
+        .nd-chat-filter button { display: inline-flex; align-items: center; gap: .375rem; padding: .375rem .75rem; border-radius: 999px; border: 1px solid #F0DFCE; background: #fff; color: #6E5847; font-size: .8125rem; font-weight: 600; }
+        .nd-chat-filter button[aria-pressed="true"] { background: #F48050; border-color: transparent; color: #fff; }
+        .nd-chat-filter .nd-filter-count { min-width: 1.25rem; padding: 0 .3125rem; border-radius: 999px; background: #FBE3D3; color: #A8431F; font-size: .75rem; font-weight: 700; text-align: center; }
+        .nd-chat-filter button[aria-pressed="true"] .nd-filter-count { background: #fff; color: #A8431F; }
         #chat-search { width: 100%; padding: .5rem 1rem; font-size: .875rem; border: 1px solid #F0DFCE; border-radius: 999px; background: #FCF4EC; font: inherit; }
         #chat-list > button { display: flex; width: 100%; gap: .75rem; padding: .75rem 1rem; text-align: left; border-bottom: 1px solid #F6E8D8; background: #fff; }
         #chat-list > button:hover { background: #FDF0E4; }
@@ -268,6 +273,8 @@ function setLang(v) {
 }
 // --- Nachrichten: conversations like a chat, with an optional translation and a drafted answer ---
 let CHATS = [], NOTICES = [], AI = false, AI_AUTO = false, CHAT = null, CHAT_ERRORS = [];
+let CHAT_FILTER = "all"; // "all" | "unread" — kept across Aktualisieren
+function setChatFilter(v) { CHAT_FILTER = v; renderList(); }
 const DRAFTS = {}, RUNNING = {};
 const CHAT_LINES = 8; // ai_reply_service.CHAT_LINES
 const chatId = c => c.account_id + "|" + c.partner.toLowerCase();
@@ -300,6 +307,7 @@ async function showMessages(keep) {
         </div>
         <div id="chat-split" class="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
             <div id="chat-side">
+                <div id="chat-filter" class="nd-chat-filter" role="group" aria-label="Nachrichten filtern"></div>
                 <div class="nd-chat-search p-3 border-b border-slate-200"><input id="chat-search" type="search" aria-label="Nachrichten durchsuchen" placeholder="Nachrichten durchsuchen" oninput="renderList()" class="w-full px-4 py-2 text-sm border border-slate-300 rounded-full bg-slate-50"></div>
                 <div id="chat-list"></div>
                 <div id="chat-notices"></div>
@@ -317,7 +325,13 @@ function renderList() {
     const list = document.getElementById("chat-list");
     if (!list) return; // another tab is open by now
     const place = list.scrollTop, wanted = document.getElementById("chat-search").value.trim().toLowerCase();
-    const found = CHATS.filter(c => !wanted || [c.partner, c.title, ...c.messages.map(m => m.text)].some(s => (s || "").toLowerCase().includes(wanted)));
+    const unreadTotal = CHATS.filter(c => c.unread).length;
+    const chips = document.getElementById("chat-filter");
+    if (chips) chips.innerHTML = `
+        <button onclick="setChatFilter('all')" aria-pressed="${CHAT_FILTER === "all"}">Alle</button>
+        <button onclick="setChatFilter('unread')" aria-pressed="${CHAT_FILTER === "unread"}">Ungelesen${unreadTotal ? `<span class="nd-filter-count">${unreadTotal}</span>` : ""}</button>`;
+    const found = CHATS.filter(c => (CHAT_FILTER !== "unread" || c.unread || c === CHAT) &&
+        (!wanted || [c.partner, c.title, ...c.messages.map(m => m.text)].some(s => (s || "").toLowerCase().includes(wanted))));
     document.getElementById("chat-split").classList.toggle("open", !!CHAT);
     list.innerHTML = found.map(c => {
         const last = c.messages[c.messages.length - 1], letter = esc([...c.partner][0].toUpperCase());
@@ -326,18 +340,19 @@ function renderList() {
                 ${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy" onerror="this.nextElementSibling.remove(); this.remove()" class="absolute inset-0 w-14 h-14 rounded-lg object-cover bg-white">
                 <span class="nd-chat-badge absolute -right-1 -bottom-1 w-7 h-7 rounded-full border-2 border-white bg-orange-100 text-brand-deep text-xs font-bold flex items-center justify-center">${letter}</span>` : ""}</span>
             <span class="nd-chat-item-body min-w-0 flex-1 text-sm">
-                <span class="nd-chat-item-head flex items-center gap-2">${c.open ? `<span class="nd-chat-dot w-2 h-2 shrink-0 rounded-full bg-blue-600" title="Antwort offen"></span>` : ""}<b class="nd-chat-name truncate flex-1">${esc(c.partner)}</b><span class="nd-chat-time shrink-0 text-xs text-slate-500">${esc(chatTime(c.date))}</span></span>
+                <span class="nd-chat-item-head flex items-center gap-2">${c.unread || c.open ? `<span class="nd-chat-dot w-2 h-2 shrink-0 rounded-full bg-blue-600" title="${c.unread ? "Ungelesen" : "Antwort offen"}"></span>` : ""}<b class="nd-chat-name truncate flex-1">${esc(c.partner)}</b><span class="nd-chat-time shrink-0 text-xs text-slate-500">${esc(chatTime(c.date))}</span></span>
                 ${c.title ? `<span class="nd-chat-line block truncate text-slate-500">${esc(c.title)}</span>` : ""}
-                <span class="nd-chat-preview block truncate ${c.open ? "nd-open font-bold" : "text-slate-700"}">${c.open ? `<span class="sr-only">Antwort offen: </span>` : ""}${last.mine ? `<span title="Deine Antwort">↩︎ <span class="sr-only">Du: </span></span>` : ""}${esc(last.text || "Text nicht erkannt")}</span>
+                <span class="nd-chat-preview block truncate ${c.open || c.unread ? "nd-open font-bold" : "text-slate-700"}">${c.unread ? `<span class="sr-only">Ungelesen: </span>` : c.open ? `<span class="sr-only">Antwort offen: </span>` : ""}${last.mine ? `<span title="Deine Antwort">↩︎ <span class="sr-only">Du: </span></span>` : ""}${esc(last.text || "Text nicht erkannt")}</span>
             </span>
         </button>`;
-    }).join("") || `<p class="nd-list-empty p-4 text-sm text-slate-500">${wanted ? "Nichts gefunden." : "Keine Nachrichten in den letzten 60 Tagen."}</p>`;
+    }).join("") || `<p class="nd-list-empty p-4 text-sm text-slate-500">${wanted ? "Nichts gefunden." : CHAT_FILTER === "unread" ? "Keine ungelesenen Nachrichten." : "Keine Nachrichten in den letzten 60 Tagen."}</p>`;
     list.scrollTop = place;
 }
 let LIST_PLACE = 0; // where the page was before a phone switched from the list to the conversation
 function openChat(i) {
     if (!CHAT) LIST_PLACE = window.scrollY;
     CHAT = CHATS[i];
+    CHAT.unread = false; CHAT.unread_count = 0;
     renderList();
     renderChat();
     const split = document.getElementById("chat-split");

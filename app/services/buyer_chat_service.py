@@ -41,7 +41,7 @@ def _headers(account: EbayAccount, token: str, folder: int, now: datetime) -> li
         f"<Pagination><EntriesPerPage>{HEADERS}</EntriesPerPage><PageNumber>1</PageNumber></Pagination>")
     return ebay_extras_service.newest_first([
         {"id": _t(h, "e:MessageID"), "sender": _t(h, "e:Sender") or "", "subject": _t(h, "e:Subject") or "",
-         "date": _t(h, "e:ReceiveDate")}
+         "date": _t(h, "e:ReceiveDate"), "read": _t(h, "e:Read") == "true"}
         for h in root.findall("e:Messages/e:Message", NS) if _t(h, "e:MessageID")])
 
 
@@ -76,7 +76,8 @@ def _full(account: EbayAccount, token: str, ids: list[str], known: dict[str, str
                 "recipient": _recipient(account, m, _t(m, "e:Subject") or "", known or {}),
                 "subject": _t(m, "e:Subject") or "", "date": _t(m, "e:ReceiveDate"),
                 "text": ebay_extras_service.typed_text(_t(m, "e:Text")), "item_id": _t(m, "e:ItemID"),
-                "replied": _t(m, "e:Replied") == "true", "external_id": _t(m, "e:ExternalMessageID"),
+                "replied": _t(m, "e:Replied") == "true", "read": _t(m, "e:Read") == "true",
+                "external_id": _t(m, "e:ExternalMessageID"),
                 "can_reply": bool(_t(m, "e:ExternalMessageID"))
                 and _t(m, "e:ResponseDetails/e:ResponseEnabled") != "false"})
     return out
@@ -113,6 +114,9 @@ def _conversation(account: EbayAccount, partner: str, messages: list[dict], acke
         "own_purchase": bool(own) and any(m["subject"].lower().removeprefix("betreff: ").startswith(f"{own} hat eine")
                                           for m in incoming),
         "date": messages[-1]["date"], "open": not answered, "reply_to": reply_to,
+        # eBay's own read flag on the incoming messages (from the headers, fetched before the texts)
+        "unread": any(m.get("read") is False for m in incoming),
+        "unread_count": sum(m.get("read") is False for m in incoming),
         "messages": [{"id": m["id"], "mine": m["mine"], "auto": m["auto"], "text": m["text"], "date": m["date"],
                       "ack_failed": acked.get(m["id"]) == "failed"} for m in messages],
     }
@@ -125,7 +129,9 @@ def inbox(account: EbayAccount, db: Session, ack_text: str, now: datetime | None
     heads = _headers(account, token, INBOX, now)
     notices = [h for h in heads if _from_ebay(h["sender"])][:MAX_NOTICES]
     member_ids = [h["id"] for h in heads if not _from_ebay(h["sender"])][:MAX_MESSAGES]
-    received = [dict(m, mine=False, partner=m["sender"]) for m in _full(account, token, member_ids)]
+    header_read = {h["id"]: h["read"] for h in heads}
+    received = [dict(m, mine=False, partner=m["sender"], read=header_read.get(m["id"], m["read"]))
+                for m in _full(account, token, member_ids)]
     errors, sent = [], []
     try:
         ids = [h["id"] for h in _headers(account, token, SENT, now)][:MAX_MESSAGES]
