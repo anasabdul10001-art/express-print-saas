@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nettodesk_app_name">NettoDesk</string>
+    <string name="launch_url">https://express-print-saas.onrender.com/app/dashboard.html</string>
+    <string name="asset_statements">[{
+        \"relation\": [\"delegate_permission/common.handle_all_urls\"],
+        \"target\": {
+            \"namespace\": \"web\",
+            \"site\": \"https://express-print-saas.onrender.com\"
+        }
+    }]</string>
+    <string name="shortcut_orders">Bestellungen</string>
+    <string name="shortcut_messages">Kundennachrichten</string>
+    <string name="shortcut_print">Print-Agents</string>
+</resources>

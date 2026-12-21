@@ -1,0 +1,52 @@
+plugins {
+    id "com.android.application"
+}
+
+// Signing secrets live OUTSIDE the repo (~/workspace/user/nettodesk-android/
+// on the build machine). CI provides them via environment variables.
+def keystorePath = System.getenv("NETTODESK_KEYSTORE") ?: ""
+def keystorePassword = System.getenv("NETTODESK_KEYSTORE_PASSWORD") ?: ""
+def keyAlias = System.getenv("NETTODESK_KEY_ALIAS") ?: "upload"
+def keyPassword = System.getenv("NETTODESK_KEY_PASSWORD") ?: keystorePassword
+
+android {
+    namespace "de.nettodesk.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "de.nettodesk.app"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        if (keystorePath) {
+            release {
+                storeFile file(keystorePath)
+                storePassword keystorePassword
+                keyAlias keyAlias
+                keyPassword keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystorePath) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.6.2"
+}
