@@ -68,9 +68,13 @@ sends its version (`X-Agent-Version`).
 
 To publish a new version: raise `VERSION` in `version.py`, merge to main
 (the two "Build print agent" workflows build the .exe and both .dmgs),
-then create a release with the tag `print-agent-v<VERSION>` and **all three**
-assets: `PrintAgentSetup.exe`, `NettoDeskAgent-macOS-arm64.dmg` and
-`NettoDeskAgent-macOS-intel.dmg`. The
+then dispatch the "Release print agent" workflow (it must already be on
+`main` - GitHub does not run `workflow_dispatch` workflows that only exist
+on a branch) with the tag `print-agent-v<VERSION>`. It builds and attaches
+**all four** assets: `NettoDesk-Print-Agent-Setup.exe` (the Windows
+installer merchants download), `PrintAgentSetup.exe` (portable fallback,
+also the file the self-updater swaps in), `NettoDeskAgent-macOS-arm64.dmg`
+and `NettoDeskAgent-macOS-intel.dmg`. The
 dashboard's download buttons point at
 `releases/latest/download/<asset>`, so a release missing one asset breaks
 that system's download.
@@ -104,7 +108,16 @@ missing. From inside this folder, in PowerShell:
 .\build.ps1
 ```
 
-This produces a single file: `dist\PrintAgentSetup.exe`.
+This produces the portable single file: `dist\PrintAgentSetup.exe`.
+`build_installer.ps1` (Inno Setup 6, `installer.iss`) then wraps it into
+`dist-installer\NettoDesk-Print-Agent-Setup.exe`, the installer merchants
+download: per-user install into `%LOCALAPPDATA%\Programs\NettoDesk
+Print-Agent` (no admin prompt, and the self-updater can still replace the
+.exe in place), Start menu entry, uninstaller under Windows Settings >
+Apps, optional desktop shortcut, autostart on login via the same HKCU Run
+value the program itself manages. Pairing/config in
+`%APPDATA%\ExpressPrintAgent` is never touched by install, upgrade or
+uninstall.
 
 macOS: from inside this folder, on a Mac:
 

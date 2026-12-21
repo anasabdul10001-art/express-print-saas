@@ -14,7 +14,7 @@ import time
 import httpx
 
 RELEASES_API = "https://api.github.com/repos/anasabdul10001-art/express-print-saas/releases/latest"
-DOWNLOAD_URL = "https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/PrintAgentSetup.exe"
+DOWNLOAD_URL = "https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/NettoDesk-Print-Agent-Setup.exe"
 TAG_PREFIX = "print-agent-v"
 
 CACHE_SECONDS = 3600
