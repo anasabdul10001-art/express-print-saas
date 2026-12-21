@@ -17,7 +17,7 @@ from app import schema_updates
 from app.database import SessionLocal
 from app.services import operator_service, public_pages, site_page_fixes
 from app import models  # noqa: F401 - import registers all models with Base, needed for schema_updates below
-from app.routers import account_data, accounting, admin, admin_customers, affiliate_portal, alerts, amazon, amazon_listing, auth, billing, dhl, ebay, ebay_auto_ack, ebay_chat, ebay_create_listing, ebay_feedback, ebay_offers, ebay_returns, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, sales_invoices, shopify, stock_sync, tenants, uploads, ustva
+from app.routers import account_data, accounting, admin, admin_customers, affiliate_portal, alerts, amazon, amazon_listing, auth, billing, dhl, ebay, ebay_auto_ack, ebay_chat, ebay_create_listing, ebay_feedback, ebay_offers, ebay_returns, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, push, pwa_icons, sales_invoices, shopify, stock_sync, tenants, uploads, ustva
 
 # Before the app is created: a no-op until settings.sentry_dsn is set (see
 # app/core/sentry.py) - safe to always call.
@@ -101,6 +101,8 @@ app.include_router(internetmarke.router)
 app.include_router(porto_journal.router)
 app.include_router(affiliate_portal.router)
 app.include_router(billing.router)
+app.include_router(push.router)
+app.include_router(pwa_icons.router)
 
 
 @app.get("/health")

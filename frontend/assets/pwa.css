@@ -1,0 +1,53 @@
+/* NettoDesk as an installable app: install banner, push button, mobile
+   bottom navigation and finger-friendly basics. Identity colours only. */
+
+#nd-install-banner {
+  position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 1200;
+  display: flex; align-items: center; gap: 12px;
+  background: #1C1413; color: #FCF4EC; border-radius: 16px;
+  padding: 12px 14px; box-shadow: 0 12px 32px rgba(28, 20, 19, .35);
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+}
+#nd-install-banner img { width: 44px; height: 44px; border-radius: 11px; flex-shrink: 0; }
+#nd-install-banner .nd-install-text { flex: 1; min-width: 0; font-size: .9rem; line-height: 1.35; }
+#nd-install-banner .nd-install-text strong { display: block; font-size: .98rem; }
+#nd-install-banner button { border: 0; cursor: pointer; min-height: 44px; border-radius: 11px;
+  font-weight: 700; font-size: .92rem; padding: 0 16px; }
+#nd-install-banner .nd-install-go { background: #F48050; color: #1C1413; }
+#nd-install-banner .nd-install-close { background: transparent; color: #FCF4EC; padding: 0 8px; font-size: 1.15rem; }
+
+#nd-push-button {
+  display: flex; align-items: center; gap: .75rem; width: 100%;
+  padding: .625rem .75rem; border-radius: .5rem; border: 0; background: transparent;
+  font-size: .875rem; font-weight: 600; color: #475569; cursor: pointer; text-align: left;
+  min-height: 44px;
+}
+#nd-push-button:hover { background: #f8fafc; color: #A8431F; }
+#nd-push-button[aria-pressed="true"] { color: #A8431F; }
+#nd-push-button svg { flex-shrink: 0; }
+
+#nd-bottom-nav { display: none; }
+
+@media (max-width: 767px) {
+  /* Bottom navigation in the app (thumb reach), above the install banner. */
+  #nd-bottom-nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100;
+    display: flex; background: #FCF4EC; border-top: 1px solid #ead9c8;
+    padding-bottom: env(safe-area-inset-bottom);
+    font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  }
+  #nd-bottom-nav a {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    padding: 8px 2px 6px; min-height: 56px; color: #5b4a44; text-decoration: none;
+    font-size: .68rem; font-weight: 600;
+  }
+  #nd-bottom-nav a.nd-active { color: #A8431F; }
+  #nd-bottom-nav svg { width: 22px; height: 22px; }
+  body.nd-has-bottom-nav { padding-bottom: 72px; }
+  body.nd-has-bottom-nav #nd-install-banner { bottom: 84px; }
+
+  /* Finger-friendly: real touch targets, tables scroll instead of breaking. */
+  main button, main a[role="button"], main input, main select { min-height: 44px; }
+  main table { display: block; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  main img { max-width: 100%; }
+}

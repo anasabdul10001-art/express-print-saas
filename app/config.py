@@ -146,5 +146,11 @@ class Settings(BaseSettings):
     # Background order sync every N minutes (0 = off). The orders page also
     # syncs by itself while it is open.
     auto_sync_minutes: int = 0
+    # --- Web push (PWA notifications, app/services/push_service.py) ---
+    # Optional: without these, one VAPID pair is generated and kept encrypted
+    # in the database. Private key = PEM text. Subject = mailto: or https: URL.
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:support@nettodesk.example"
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=False)
 settings = Settings()

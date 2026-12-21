@@ -21,3 +21,4 @@ sentry-sdk[fastapi]>=2.0.0
 slowapi>=0.1.9
 stripe>=17.1,<18
 tzdata>=2024.1
+pywebpush>=2.0.0
