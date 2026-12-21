@@ -1186,6 +1186,10 @@ window.TRANSLATIONS = {
         "adminCustomers.confirmBlock": "{email} jetzt sperren?",
         "adminCustomers.blocked": "Konto gesperrt.",
         "adminCustomers.unblocked": "Sperre aufgehoben.",
+        "adminCustomers.colActions": "Aktion",
+        "adminCustomers.delete": "Löschen",
+        "adminCustomers.confirmDelete": "{name} ({email}) endgültig löschen? Das Konto und alle seine Daten werden unwiderruflich gelöscht.",
+        "adminCustomers.deleted": "Kunde gelöscht.",
     },
     en: {
         "plan.name.Unbegrenzt": "Unlimited",
@@ -2370,5 +2374,9 @@ window.TRANSLATIONS = {
         "adminCustomers.confirmBlock": "Block {email} now?",
         "adminCustomers.blocked": "Account blocked.",
         "adminCustomers.unblocked": "Account unblocked.",
+        "adminCustomers.colActions": "Action",
+        "adminCustomers.delete": "Delete",
+        "adminCustomers.confirmDelete": "Permanently delete {name} ({email})? The account and all its data will be deleted irreversibly.",
+        "adminCustomers.deleted": "Customer deleted.",
     },
 };

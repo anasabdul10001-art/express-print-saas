@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_superadmin, get_db, trial_expired
 from app.core.security import hash_password
+from app.models.invoice import Invoice
 from app.models.market_research import TrackedSearch
 from app.models.password_reset_token import PasswordResetToken
 from app.models.plan import Plan
@@ -262,3 +263,25 @@ def set_customer_active(
     owner.is_active = payload.active
     db.commit()
     return _detail(db, tenant, owner)
+
+
+@router.delete("/{tenant_id}", status_code=204)
+def delete_customer(
+    tenant_id: uuid.UUID,
+    current_user: User = Depends(get_current_superadmin),
+    db: Session = Depends(get_db),
+):
+    """Deletes the customer account with all its data (tenant cascade). Admin accounts are
+    never deleted here, so neither oneself nor another Super Admin. Accounts with invoices
+    that have to be kept, or a running Stripe subscription, are refused: block them instead."""
+    if tenant_id == current_user.tenant_id:
+        raise HTTPException(status_code=403, detail="Das eigene Konto kann hier nicht gelöscht werden.")
+    tenant, _owner = _find_to_change(db, tenant_id)
+    if customer_deal.stripe_running(tenant):
+        raise HTTPException(status_code=409, detail="Für dieses Konto läuft ein Abo über Stripe, das weiter abbucht. "
+                                                    "Bitte zuerst das Abo in Stripe beenden.")
+    if db.query(Invoice.id).filter(Invoice.tenant_id == tenant_id).first():
+        raise HTTPException(status_code=409, detail="Für dieses Konto gibt es Rechnungen, die aufbewahrt werden "
+                                                    "müssen. Es kann nicht gelöscht werden; bitte stattdessen sperren.")
+    db.delete(tenant)
+    db.commit()

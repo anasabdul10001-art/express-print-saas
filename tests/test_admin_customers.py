@@ -69,7 +69,8 @@ def test_only_a_superadmin_gets_in(client, customer, plans):
                                ("PUT", f"{customer.url}/permissions", {}),
                                ("POST", f"{customer.url}/password", {"new_password": "neuespasswort"}),
                                ("POST", f"{customer.url}/password-link", None),
-                               ("PUT", f"{customer.url}/active", {"active": False})):
+                               ("PUT", f"{customer.url}/active", {"active": False}),
+                               ("DELETE", customer.url, None)):
         assert client.request(method, path, headers=customer.headers, json=json).status_code == 403, path
         assert client.request(method, path, json=json).status_code == 401, path
 
@@ -81,6 +82,7 @@ def test_admin_accounts_are_listed_but_never_changed(client, admin):
     assert client.put(f"{url}/active", headers=admin, json={"active": False}).status_code == 403
     assert client.post(f"{url}/password", headers=admin, json={"new_password": "neuespasswort"}).status_code == 403
     assert client.patch(url, headers=admin, json={"email": "x@example.com"}).status_code == 403
+    assert client.delete(url, headers=admin).status_code == 403  # oneself / a Super Admin
     assert client.get("/auth/me", headers=admin).status_code == 200
 
 
@@ -315,3 +317,22 @@ def test_own_limits_come_before_the_plan_and_the_rest_follows_it(client, admin, 
 def test_an_order_limit_works_without_any_plan(client, admin, customer):
     client.put(f"{customer.url}/permissions", headers=admin, json={"order_limit": 3})
     assert client.get("/tenants/me", headers=customer.headers).json()["order_limit"] == 3
+
+
+def test_a_customer_can_be_deleted_with_all_data(client, admin, customer):
+    assert client.delete(customer.url, headers=admin).status_code == 204
+    assert client.get(customer.url, headers=admin).status_code == 404
+    assert [r["email"] for r in client.get("/admin/customers", headers=admin).json()] == ["chef@example.com"]
+    assert _login(client, customer.email).status_code == 401
+
+
+def test_a_customer_with_invoices_cannot_be_deleted(client, admin, customer):
+    from datetime import date
+    from app.database import SessionLocal
+    from app.models.invoice import Invoice
+    with SessionLocal() as db:
+        db.add(Invoice(tenant_id=customer.id, invoice_number="2026-9999", issue_date=date(2026, 12, 21),
+                       description="Plan", net_amount=10, vat_rate=19, vat_amount="1.90", gross_amount="11.90"))
+        db.commit()
+    assert client.delete(customer.url, headers=admin).status_code == 409
+    assert client.get(customer.url, headers=admin).status_code == 200
