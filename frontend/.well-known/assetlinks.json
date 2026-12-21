@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "de.nettodesk.app",
+    "sha256_cert_fingerprints": [
+      "77:5A:12:80:26:02:AF:FE:DC:63:04:ED:CE:BE:6F:AF:51:7D:C7:77:DE:43:DA:22:DC:16:3A:2B:F8:D6:99:CB"
+    ]
+  }
+}]

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="orders"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_orders"
+        android:shortcutLongLabel="@string/shortcut_orders">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://express-print-saas.onrender.com/app/orders.html"
+            android:targetPackage="de.nettodesk.app"
+            android:targetClass="de.nettodesk.app.LauncherActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="messages"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_messages"
+        android:shortcutLongLabel="@string/shortcut_messages">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://express-print-saas.onrender.com/app/ebay-tools.html"
+            android:targetPackage="de.nettodesk.app"
+            android:targetClass="de.nettodesk.app.LauncherActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="print"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_print"
+        android:shortcutLongLabel="@string/shortcut_print">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="https://express-print-saas.onrender.com/app/print-agents.html"
+            android:targetPackage="de.nettodesk.app"
+            android:targetClass="de.nettodesk.app.LauncherActivity" />
+    </shortcut>
+</shortcuts>
