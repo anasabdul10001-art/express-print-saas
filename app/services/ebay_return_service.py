@@ -239,6 +239,8 @@ def fetch(account: EbayAccount, db: Session) -> list[dict]:
             "date": filed.isoformat() if filed else None, "item_id": item.get("itemId"), "quantity": quantity,
             "title": order.items[0].product.title if order and len(order.items) == 1 and order.items[0].product else None,
             "order_ref": member.get("orderId"), "order_id": str(order.id) if order else None,
+            "order_items": [{"id": str(i.id), "title": i.product.title if i.product else "Artikel",
+                             "quantity": i.quantity} for i in order.items] if order else [],
             "due": DUE.get(due.get("activityDue")) if waiting else None,
             "respond_by": respond_by.isoformat() if respond_by and waiting else None,
             "estimated": _money(refund.get("estimatedRefundAmount")), "refunded": refunded,

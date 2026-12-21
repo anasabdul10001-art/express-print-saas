@@ -190,3 +190,26 @@ def reply(account: EbayAccount, db: Session, message_id: str, text: str) -> None
             found["sender"].lower() == (account.ebay_user_id or "").lower()):
         raise ValueError("eBay bietet für diese Nachricht keine Antwort an.")
     auto_ack_service.send_answer(account, token, found["external_id"], found["item_id"], found["sender"], text)
+
+
+def thread(account: EbayAccount, db: Session, buyer: str) -> dict | None:
+    """The conversation with one member, for the Verlauf on returns/inquiries.
+    eBay's Post-Order API gives no message history for a return or inquiry
+    itself, so this is the buyer's message thread with this account."""
+    wanted = (buyer or "").strip().lower()
+    if not wanted:
+        return None
+    for chat in inbox(account, db, "")["chats"]:
+        if chat["partner"].lower() == wanted:
+            return chat
+    return None
+
+
+def message_buyer(account: EbayAccount, db: Session, buyer: str, text: str) -> None:
+    """Sends a message by answering the buyer's newest answerable message.
+    eBay only allows replies, no cold messages to a member."""
+    chat = thread(account, db, buyer)
+    if not chat or not chat.get("reply_to"):
+        raise ValueError("eBay bietet für diesen Käufer hier keine Nachricht an. "
+                         "Bitte direkt bei eBay schreiben.")
+    reply(account, db, chat["reply_to"], text)

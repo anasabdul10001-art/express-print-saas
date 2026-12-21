@@ -258,3 +258,28 @@ def test_a_conversation_shows_the_picture_of_the_own_product(register, client, m
             db.get(Product, uuid.UUID(product["id"])).ebay_item_id = "111"
             db.commit()
     assert _chats(client, headers)["chats"][0]["image"] == "https://example.com/own.jpg"
+
+
+def test_verlauf_and_message_buyer_use_the_thread(client, register, monkeypatch):
+    headers, tid, account_id = _connect(register, client, monkeypatch)
+    fake = FakeEbay([_msg(1, "buyer1", 10, "Wo ist mein Paket?")])
+    monkeypatch.setattr(ebay_extras_service, "_trading", fake)
+    monkeypatch.setattr(buyer_chat_service.ebay_oauth_service, "get_valid_access_token", lambda a, d: "t")
+    got = client.get(f"/ebay/returns/{account_id}/verlauf", params={"buyer": "Buyer1"}, headers=headers)
+    assert got.status_code == 200, got.text
+    assert [m["text"] for m in got.json()["messages"]] == ["Wo ist mein Paket?"]
+    assert got.json()["can_reply"] is True
+    sent = client.post(f"/ebay/returns/{account_id}/buyer-message", headers=headers,
+                       json={"buyer": "buyer1", "text": "Es ist unterwegs."})
+    assert sent.status_code == 200, sent.text
+    assert any("Es ist unterwegs." in body for body in fake.out)
+    missing = client.post(f"/ebay/returns/{account_id}/buyer-message", headers=headers,
+                          json={"buyer": "nobody", "text": "Hallo"})
+    assert missing.status_code == 502
+
+
+def test_returns_page_has_replacement_verlauf_and_block():
+    page = open("frontend/app/ebay-tools.html", encoding="utf-8").read()
+    for text in ("Ersatzartikel verschicken", "Verlauf", "Nachricht senden", "Käufer blockieren",
+                 "bmgt/BuyerBlock", "/verlauf?buyer=", "/buyer-message", "/replacements"):
+        assert text in page
