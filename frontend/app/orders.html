@@ -280,6 +280,7 @@
                     <select id="browser-paper" class="p-1.5 text-xs rounded-lg border border-slate-300 bg-white">
                         <option value="original" data-i18n="orders.browserPaperOriginal">Originalgröße</option>
                         <option value="100x150">100 × 150 mm</option>
+                        <option value="100x200">100 × 200 mm</option>
                         <option value="a6">A6 (105 × 148 mm)</option>
                         <option value="a4">A4</option>
                     </select></label>
@@ -367,6 +368,13 @@
         }
         loadSidebarProfile();
 
+        // Browser printing defaults to the label paper set in the settings
+        // (tenant.label_paper); the seller can still change it per print.
+        let browserPaperTouched = false;
+        document.getElementById("browser-paper").addEventListener("change", () => {
+            browserPaperTouched = true;
+        });
+
         async function loadLimitBanner() {
             try {
                 const response = await fetch(`${API_URL}/tenants/me`, { headers: authHeaders() });
@@ -374,6 +382,12 @@
                 const tenant = await response.json();
                 const full = tenant.order_limit !== null && tenant.order_limit !== undefined && tenant.orders_used >= tenant.order_limit;
                 document.getElementById("limit-banner").classList.toggle("hidden", !full);
+                // Settings name the A6 paper by its size, the select by "a6".
+                const paper = { "100x150": "100x150", "105x148": "a6",
+                                "100x200": "100x200", "original": "original" }[tenant.label_paper];
+                if (paper && !browserPaperTouched) {
+                    document.getElementById("browser-paper").value = paper;
+                }
             } catch (err) { /* the orders still work without it */ }
         }
         loadLimitBanner();
