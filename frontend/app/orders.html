@@ -289,6 +289,10 @@
                     <span id="browser-selected-count"></span>
                 </button>
             </span>
+                <button type="button" id="email-batch-btn" onclick="emailPrintSelected()"
+                        class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-4 rounded-lg transition">
+                    <span data-i18n="orders.emailPrintSelected">Ausgewählte per E-Mail drucken</span>
+                </button>
             <button type="button" id="pick-list-btn" onclick="openPickList()"
                     class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-4 rounded-lg transition">
                 <span data-i18n="orders.pickListButton">Pickliste (Regal + Menge)</span>
@@ -901,6 +905,45 @@
             browserPrint([...browserSelected]);
         }
 
+
+        // E-mail printing (Beta): existing label as PDF to the printer's
+        // own e-mail address - no computer, no program, nothing bought.
+        async function emailPrint(orderIds) {
+            const key = `ui-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+            try {
+                const response = orderIds.length === 1
+                    ? await fetch(`${API_URL}/email-print/order/${orderIds[0]}`, {
+                          method: "POST",
+                          headers: { ...authHeaders(), "Content-Type": "application/json" },
+                          body: JSON.stringify({ idempotency_key: key }),
+                      })
+                    : await fetch(`${API_URL}/email-print/batch`, {
+                          method: "POST",
+                          headers: { ...authHeaders(), "Content-Type": "application/json" },
+                          body: JSON.stringify({ order_ids: orderIds, idempotency_key: key }),
+                      });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    showBanner(data.detail || t("orders.emailPrintFailed"), true);
+                    return;
+                }
+                showBanner(data.status === "sent" ? t("orders.emailPrintSent")
+                                                  : t("orders.emailPrintQueued"),
+                           data.status !== "sent");
+                if (data.skipped > 0) {
+                    showBanner(t("orders.emailPrintSkipped").replace("{n}", data.skipped), true);
+                }
+            } catch (err) {
+                showBanner(t("orders.serverErrorRetry"), true);
+            }
+        }
+
+        function emailPrintSelected() {
+            if (!browserSelected.size) { showBanner(t("orders.browserPrintNoneSelected"), true); return; }
+            emailPrint([...browserSelected]);
+        }
+
         async function shipOrder(orderId) {
             const tracking = document.getElementById(`trk-${orderId}`).value.trim();
             const carrier = document.getElementById(`car-${orderId}`).value;
@@ -1387,6 +1430,13 @@ async function markAll() {
                                             class="ml-3 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold py-1 px-3 rounded transition"
                                             title="${t("orders.browserPrintHint")}">
                                         ${t("orders.browserPrint")}
+                                    </button>
+                                ` : ""}
+                                ${order.has_browser_label ? `
+                                    <button onclick='emailPrint([${JSON.stringify(order.id)}])'
+                                            class="ml-3 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold py-1 px-3 rounded transition"
+                                            title="${t("orders.emailPrintHint")}">
+                                        ${t("orders.emailPrint")}
                                     </button>
                                 ` : ""}
                                 ${Internetmarke.button(order)}

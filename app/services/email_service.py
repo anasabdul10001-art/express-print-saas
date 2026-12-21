@@ -210,3 +210,42 @@ def send_alert_email(to_email: str, alerts: list[dict], app_url: str) -> None:
 
     if response.status_code not in (200, 201):
         raise RuntimeError(f"resend_send_failed: {response.text}")
+
+
+def sender_address() -> str:
+    """The From address label e-mails go out with - the seller may have to
+    allow-list exactly this address at their printer."""
+    return settings.resend_from_email
+
+
+def send_label_email(to_email: str, subject: str, pdf_bytes: bytes,
+                     filename: str = "etikett.pdf") -> None:
+    """One label PDF to a printer's e-mail address. Plain body, no buyer
+    data in subject or text - the label itself is the attachment.
+    Raises RuntimeError on failure; the queue retries with backoff."""
+    if not settings.resend_api_key:
+        raise RuntimeError("RESEND_API_KEY ist nicht konfiguriert.")
+
+    response = httpx.post(
+        RESEND_API_URL,
+        headers={
+            "Authorization": f"Bearer {settings.resend_api_key}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "from": settings.resend_from_email,
+            "to": [to_email],
+            "subject": subject,
+            "text": "Versandetikett im Anhang (PDF). Gesendet von NettoDesk.",
+            "attachments": [
+                {
+                    "filename": filename,
+                    "content": base64.b64encode(pdf_bytes).decode("ascii"),
+                }
+            ],
+        },
+        timeout=20.0,
+    )
+
+    if response.status_code not in (200, 201):
+        raise RuntimeError(f"resend_send_failed: {response.text}")
