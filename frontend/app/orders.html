@@ -1348,7 +1348,6 @@ async function markAll() {
     if (!ok) lock(false);
 }
 <\/script>
-<script src="../assets/pwa.js?v=pwa1" defer></script>
 </body></html>`;
             const win = window.open("", "_blank");
             if (!win) { showBanner(t("orders.pickListPopup"), true); return; }
@@ -1559,5 +1558,6 @@ async function markAll() {
         startAutoSync(loadOrders);
     </script>
     <script src="toast.js"></script>
+    <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>
