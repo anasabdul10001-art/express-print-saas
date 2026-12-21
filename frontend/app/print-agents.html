@@ -213,7 +213,7 @@
         <!-- All printing options -->
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
             <h3 class="text-lg font-bold" data-i18n="printAgents.optionsTitle">Alle Druckwege im Überblick</h3>
-            <div class="grid gap-3 sm:grid-cols-3">
+            <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <div class="border border-slate-200 rounded-lg p-4 space-y-2">
                     <h4 class="font-bold text-sm" data-i18n="printAgents.optionAgentTitle">Automatisch mit Print-Agent</h4>
                     <p class="text-sm text-slate-600" data-i18n="printAgents.optionAgentText">Das kleine Programm läuft neben deinem Drucker und druckt neue Etiketten von selbst, sobald eine Bestellung kommt. Am besten für viele Bestellungen am Tag.</p>
@@ -224,9 +224,60 @@
                     <a href="orders.html" class="inline-block bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-3 rounded transition" data-i18n="printAgents.optionBrowserButton">Zu den Bestellungen</a>
                 </div>
                 <div class="border border-slate-200 rounded-lg p-4 space-y-2">
+                    <h4 class="font-bold text-sm" data-i18n="printAgents.optionEmailTitle">Per E-Mail drucken (Beta) – ohne Rechner</h4>
+                    <p class="text-sm text-slate-600" data-i18n="printAgents.optionEmailText">Dein Drucker hat eine eigene E-Mail-Adresse (viele HP-, Epson- und Brother-Drucker). NettoDesk schickt das Etikett als PDF dorthin und der Drucker druckt es selbst – kein Rechner, kein Programm. Unten einrichten und mit der Test-E-Mail prüfen.</p>
+                    <a href="#email-print" class="inline-block bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-3 rounded transition" data-i18n="printAgents.emailTitle">E-Mail-Druck (Beta)</a>
+                </div>
+                <div class="border border-slate-200 rounded-lg p-4 space-y-2">
                     <h4 class="font-bold text-sm" data-i18n="printAgents.optionPdfTitle">PDF herunterladen</h4>
                     <p class="text-sm text-slate-600" data-i18n="printAgents.optionPdfText">Das Etikett-PDF speichern und später selbst drucken oder weitergeben, zum Beispiel wenn der Drucker an einem anderen Rechner steht.</p>
                 </div>
+            </div>
+        </div>
+
+
+        <!-- E-mail printing (Beta): label PDF to the printer's own address -->
+        <div id="email-print" class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+            <h3 class="text-lg font-bold" data-i18n="printAgents.emailTitle">E-Mail-Druck (Beta)</h3>
+            <p class="text-sm text-slate-600" data-i18n="printAgents.emailIntro">Für Drucker mit eigener E-Mail-Adresse: NettoDesk sendet das vorhandene Etikett als PDF an diese Adresse, der Drucker druckt den Anhang. Es wird nichts gekauft und keine Bestellung verändert.</p>
+            <div class="grid gap-3 sm:grid-cols-2">
+                <div>
+                    <label class="block text-sm mb-1" data-i18n="printAgents.emailAddress">E-Mail-Adresse des Druckers</label>
+                    <input type="email" id="email-printer-address" data-i18n-placeholder="printAgents.emailAddressPlaceholder" placeholder="z. B. mein-drucker@hpeprint.com"
+                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-sm mb-1" data-i18n="printAgents.emailPaper">Papiergröße</label>
+                    <select id="email-paper" class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900">
+                        <option value="original" data-i18n="orders.browserPaperOriginal">Originalgröße</option>
+                        <option value="100x150" selected>100 × 150 mm</option>
+                        <option value="a6">A6 (105 × 148 mm)</option>
+                        <option value="a4">A4</option>
+                    </select>
+                </div>
+            </div>
+            <label class="flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" id="email-enabled" class="w-4 h-4">
+                <span data-i18n="printAgents.emailEnabled">E-Mail-Druck einschalten</span>
+            </label>
+            <label class="flex items-center gap-2 text-sm text-slate-700">
+                <input type="checkbox" id="email-auto" class="w-4 h-4" onchange="emailAutoWarn()">
+                <span data-i18n="printAgents.emailAuto">Automatisch senden, sobald ein Etikett bereit ist</span>
+            </label>
+            <p id="email-auto-warn" class="hidden text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3" data-i18n="printAgents.emailAutoWarn">Achtung: Dein Print-Agent ist auch aktiv – mit beiden zusammen wird jedes Etikett zweimal gedruckt. Für automatischen E-Mail-Druck den Print-Agent deaktivieren oder hier nur von Hand senden.</p>
+            <p class="text-xs text-slate-500"><span data-i18n="printAgents.emailHint">Wichtig am Drucker: PDF-Anhänge drucken einschalten und, falls der Drucker nur erlaubte Absender annimmt, diese Absenderadresse erlauben:</span>
+                <strong id="email-sender" class="text-slate-700">–</strong></p>
+            <div class="flex flex-wrap gap-3">
+                <button onclick="saveEmailPrint()" class="bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded transition">
+                    <span data-i18n="printAgents.emailSave">Speichern</span>
+                </button>
+                <button onclick="sendEmailTest()" class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold py-2 px-4 rounded transition">
+                    <span data-i18n="printAgents.emailTest">Test-E-Mail senden</span>
+                </button>
+            </div>
+            <div class="space-y-2">
+                <h4 class="font-bold text-sm" data-i18n="printAgents.emailLogTitle">Gesendete Druck-E-Mails</h4>
+                <div id="email-log" class="text-sm text-slate-600 space-y-1"></div>
             </div>
         </div>
 
@@ -601,6 +652,107 @@
                 if (lastAgents) renderAgents(lastAgents);
             } catch (err) { /* no hint without the newest version */ }
         }
+
+
+        // E-mail printing (Beta)
+        let emailPrintAgentActive = false;
+
+        function emailAutoWarn() {
+            const show = document.getElementById("email-auto").checked && emailPrintAgentActive;
+            document.getElementById("email-auto-warn").classList.toggle("hidden", !show);
+        }
+
+        async function loadEmailPrint() {
+            try {
+                const response = await fetch(`${API_URL}/email-print/settings`, { headers: authHeaders() });
+                if (response.status === 401) { logout(); return; }
+                if (!response.ok) return;
+                const cfg = await response.json();
+                document.getElementById("email-printer-address").value = cfg.printer_email || "";
+                document.getElementById("email-paper").value = cfg.paper || "100x150";
+                document.getElementById("email-enabled").checked = !!cfg.enabled;
+                document.getElementById("email-auto").checked = !!cfg.auto_enabled;
+                document.getElementById("email-sender").innerText = cfg.sender_address || "–";
+                emailPrintAgentActive = !!cfg.print_agent_active;
+                emailAutoWarn();
+            } catch (err) { /* section stays with defaults */ }
+            loadEmailLog();
+        }
+
+        async function saveEmailPrint() {
+            try {
+                const response = await fetch(`${API_URL}/email-print/settings`, {
+                    method: "PUT",
+                    headers: authHeaders(true),
+                    body: JSON.stringify({
+                        printer_email: document.getElementById("email-printer-address").value.trim() || null,
+                        paper: document.getElementById("email-paper").value,
+                        enabled: document.getElementById("email-enabled").checked,
+                        auto_enabled: document.getElementById("email-auto").checked,
+                    }),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    showBanner(data.detail || t("printAgents.emailSaveFailed"), true);
+                    return;
+                }
+                emailPrintAgentActive = !!data.print_agent_active;
+                emailAutoWarn();
+                showBanner(t("printAgents.emailSaved"), false);
+            } catch (err) {
+                showBanner(t("printAgents.serverErrorRetry"), true);
+            }
+        }
+
+        async function sendEmailTest() {
+            await saveEmailPrint();
+            try {
+                const response = await fetch(`${API_URL}/email-print/test`, {
+                    method: "POST",
+                    headers: authHeaders(true),
+                    body: JSON.stringify({ idempotency_key: `test-${Date.now()}` }),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) {
+                    showBanner(data.detail || t("printAgents.emailSaveFailed"), true);
+                    return;
+                }
+                showBanner(data.status === "sent" ? t("printAgents.emailTestSent")
+                                                  : t("printAgents.emailTestQueued"),
+                           data.status !== "sent");
+                loadEmailLog();
+            } catch (err) {
+                showBanner(t("printAgents.serverErrorRetry"), true);
+            }
+        }
+
+        async function loadEmailLog() {
+            const box = document.getElementById("email-log");
+            try {
+                const response = await fetch(`${API_URL}/email-print/jobs`, { headers: authHeaders() });
+                if (!response.ok) return;
+                const jobs = await response.json();
+                if (!jobs.length) {
+                    box.innerHTML = `<p class="text-slate-400">${t("printAgents.emailLogEmpty")}</p>`;
+                    return;
+                }
+                const kindLabel = { test: "printAgents.emailKindTest", auto: "printAgents.emailKindAuto",
+                                    batch: "printAgents.emailKindBatch", label: "printAgents.emailKindLabel" };
+                const statusLabel = { pending: "printAgents.emailStatusPending",
+                                      sent: "printAgents.emailStatusSent",
+                                      failed: "printAgents.emailStatusFailed" };
+                box.innerHTML = jobs.map(j => `
+                    <div class="flex flex-wrap gap-x-3 border-b border-slate-100 py-1">
+                        <span class="text-slate-400">${formatDate(j.sent_at || j.created_at)}</span>
+                        <span>${escapeHtml(t(kindLabel[j.kind] || "printAgents.emailKindLabel"))}${j.order_refs ? " · " + escapeHtml(j.order_refs) : ""}${j.label_count > 1 ? " (" + j.label_count + ")" : ""}</span>
+                        <span class="${j.status === "sent" ? "text-emerald-600" : j.status === "failed" ? "text-red-600" : "text-amber-600"} font-semibold">${escapeHtml(t(statusLabel[j.status] || j.status))}</span>
+                    </div>`).join("");
+            } catch (err) { /* log is informational */ }
+        }
+
+        loadEmailPrint();
 
         loadAgents();
         loadLatestVersion();
