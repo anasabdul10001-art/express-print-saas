@@ -28,9 +28,9 @@ def _connect(register, client, monkeypatch):
     return headers, tid, account_id
 
 
-def _msg(i, sender, day, text=None, to="myshop", subject="Frage", ext=True, replied=False):
+def _msg(i, sender, day, text=None, to="myshop", subject="Frage", ext=True, replied=False, read=True):
     return {"id": str(i), "sender": sender, "to": to, "date": f"2026-12-{day:02d}T08:00:00.000Z", "text": text,
-            "subject": subject, "ext": ext, "replied": replied}
+            "subject": subject, "ext": ext, "replied": replied, "read": read}
 
 
 class FakeEbay:
@@ -57,7 +57,7 @@ class FakeEbay:
             f"<Message><MessageID>{m['id']}</MessageID><Sender>{m['sender']}</Sender><RecipientUserID>myshop</RecipientUserID>"
             + (f"<SendToName>{m['to']}</SendToName>" if m["to"] else "") +
             f"<Subject>{escape(m['subject'])}</Subject><ReceiveDate>{m['date']}</ReceiveDate><ItemID>111</ItemID>"
-            f"<Replied>{str(m['replied']).lower()}</Replied>"
+            f"<Replied>{str(m['replied']).lower()}</Replied><Read>{str(m['read']).lower()}</Read>"
             + (f"<Text>{escape(m['text'])}</Text>" if m["text"] else "")
             + (f"<ExternalMessageID>e{m['id']}</ExternalMessageID>" if m["ext"] else "") + "</Message>"
             for m in rows) + "</Messages></R>")
@@ -75,7 +75,7 @@ def test_messages_become_conversations(register, client, monkeypatch):
          _msg(3, "Anna", 5, "Und wann kommt es?", replied=True),
          _msg(4, "bert", 4, "Danke", replied=True),
          _msg(5, "shop2", 3, "Abholung gewählt", subject="Betreff: myshop hat eine Nachricht gesendet zu Spray #18522905"),
-         _msg(6, "carl", 6, "Storno bitte", replied=True)],
+         _msg(6, "carl", 6, "Storno bitte", replied=True, read=False)],
         [_msg(7, "myshop", 2, "Ja, passt.", to="anna"),
          _msg(8, "myshop", 6, auto_ack_service.DEFAULT_TEXT.replace("\n\n", "\n"), to="carl")])
     monkeypatch.setattr(ebay_extras_service, "_trading", fake)
@@ -94,6 +94,9 @@ def test_messages_become_conversations(register, client, monkeypatch):
     # only the automatic confirmation went out: still waiting for an answer
     assert chats["carl"]["open"] is True and chats["carl"]["messages"][-1]["auto"] is True
     assert chats["shop2"]["open"] is True and chats["shop2"]["own_purchase"] is True and anna["own_purchase"] is False
+    # eBay's read flag: only carl's incoming message is unread
+    assert chats["carl"]["unread"] is True and chats["carl"]["unread_count"] == 1
+    assert anna["unread"] is False and anna["unread_count"] == 0 and chats["bert"]["unread"] is False
     assert data["ai_auto"] is False
     client.patch("/tenants/me/notifications", headers=headers, json={"ai_chat_enabled": True})
     assert _chats(client, headers)["ai_auto"] is True
