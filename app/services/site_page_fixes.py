@@ -39,7 +39,8 @@ def _replacement(slug: str, content: str) -> str | None:
         return legal_texts.IMPRESSUM
     if slug == "contact" and draft:
         return legal_texts.CONTACT
-    if slug == "policies" and draft:
+    if slug == "policies" and (draft or "kostenlose Testphase" in " ".join(content.split())):
+        # pricing model changed 22.12.2026: free plan instead of a trial
         return legal_texts.policies()
     if slug == "withdrawal" and (draft or "Muster-Widerrufsformular" in content):
         return legal_texts.WITHDRAWAL
