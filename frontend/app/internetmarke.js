@@ -119,6 +119,14 @@ const Internetmarke = (() => {
         if (kept) return '<span class="ml-2 text-xs text-emerald-700">Marke aufgehoben – wird für die nächste passende Bestellung verwendet</span>'
             + make("unkeep", kept.id, "Rückgängig");
         if (order.status === "shipped" || order.status === "canceled" || order.fully_refunded) return "";
+        if (plans[order.id]?.waiting_for_balance) {
+            // The automatic purchase failed for lack of balance: after the top-up
+            // NettoDesk buys and prints by itself - or right now with this button.
+            return `<div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <span class="font-semibold text-amber-700">Wartet auf Portokasse-Guthaben – wird nach dem Aufladen automatisch gekauft &amp; gedruckt.</span>
+                <button type="button" class="bg-slate-900 hover:bg-slate-700 text-white font-semibold py-1 px-3 rounded transition disabled:opacity-50" data-im="balance-retry" data-id="${esc(order.id)}">Aufgeladen – jetzt versuchen</button>
+            </div>` + choiceBox(order, country);
+        }
         return choiceBox(order, country);
     }
 
@@ -275,6 +283,14 @@ const Internetmarke = (() => {
             if (!target) return;
             const { im, id } = target.dataset;
             try {
+                if (im === "balance-retry") {
+                    target.disabled = true;
+                    target.textContent = "Portokasse wird geprüft …";
+                    const result = await api("/balance-retry", { method: "POST" });
+                    showBanner(result.message, !!result.error || result.waiting > 0);
+                    await refresh();
+                    return;
+                }
                 if (im === "buy") { openBuyDialog(id, target.dataset.country, refresh); return; }
                 if (im === "print") {
                     // Exactly the stamp shown next to the order, at the price shown.
@@ -734,7 +750,8 @@ const Internetmarke = (() => {
             <label class="flex gap-2"><input type="radio" name="im-mode" value="manual" ${manual ? "checked" : ""}>
                 <span><b>Mit einem Klick:</b> in der Bestellliste auf „Marke kaufen &amp; drucken“ klicken. Gekauft, adressiert und gedruckt wird in einem Schritt.</span></label>
             <label class="flex gap-2"><input type="radio" name="im-mode" value="auto" ${manual ? "" : "checked"}>
-                <span><b>Automatisch:</b> sobald eine neue Bestellung eintrifft, wird die Marke gekauft und gedruckt. Bestellungen ohne eingerichtetes Porto, nur mit dem Standard-Porto oder mit mehreren verschiedenen Produkten (Porto ist dort vorausgewählt) bleiben für deinen Klick stehen.</span></label>
+                <span><b>Automatisch:</b> sobald eine neue Bestellung eintrifft, wird die Marke gekauft und gedruckt. Bestellungen ohne eingerichtetes Porto, nur mit dem Standard-Porto oder mit mehreren verschiedenen Produkten (Porto ist dort vorausgewählt) bleiben für deinen Klick stehen. Reicht das Guthaben deiner Portokasse einmal nicht, wartet die Bestellung – nach dem Aufladen kauft und druckt NettoDesk die Marke von selbst.</span></label>
+            <div data-balance class="p-3 border border-slate-300 rounded space-y-2"></div>
             <label class="flex gap-2"><input type="checkbox" data-own-address ${status.own_address ? "checked" : ""}>
                 <span><b>Adresse selbst drucken (Marke ohne Adresse kaufen):</b> NettoDesk kauft die Marke ohne Adresse und druckt Absender und Empfänger daneben. Wird eine Bestellung storniert oder erstattet und der Brief nicht verschickt, kannst du die Marke aufheben – sie wird dann für die nächste Bestellung mit dem gleichen Porto verwendet, statt eine neue zu kaufen. Gilt für Briefe innerhalb Deutschlands ohne Einschreiben; Einschreiben, Ausland und Adressen mit Sonderzeichen druckt weiter die Deutsche Post.</span></label>
             <div data-kept class="hidden p-3 border border-slate-300 rounded space-y-1"></div>
@@ -783,6 +800,39 @@ const Internetmarke = (() => {
                 report(out, radio.value === "auto" ? "Automatisch gespeichert." : "Klick-Modus gespeichert.", false);
             } catch (e) { report(out, e.message, true); }
         }));
+        showBalance(box.querySelector("[data-balance]"));
+    }
+
+    // Last known Portokasse balance, stamps waiting for a top-up, and the button
+    // that checks at once instead of waiting for the background check.
+    function showBalance(panel) {
+        const known = status.wallet_cents !== null && status.wallet_cents !== undefined;
+        const low = known && status.wallet_cents < (status.low_balance_cents || 500);
+        const when = status.wallet_checked_at
+            ? new Date(status.wallet_checked_at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+            : null;
+        panel.innerHTML = `
+            <p class="font-semibold">Portokasse-Guthaben</p>
+            <p class="${low ? "font-semibold text-amber-700" : "text-slate-500"}">${known
+                ? `Zuletzt bekannt: ${price(status.wallet_cents)}${when ? ` (Stand ${esc(when)})` : ""}${low ? " – bitte bald aufladen." : ""}`
+                : "Noch nicht bekannt – wird beim nächsten Kauf oder mit dem Knopf unten geprüft."}</p>
+            ${status.waiting_for_balance ? `<p class="font-semibold text-amber-700">${status.waiting_for_balance} Bestellung(en) warten auf Guthaben. Nach dem Aufladen werden die Marken automatisch gekauft und gedruckt.</p>` : ""}
+            <button type="button" data-balance-retry class="${secondary}">Aufgeladen – jetzt versuchen</button>`;
+        panel.querySelector("[data-balance-retry]").addEventListener("click", async (event) => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            button.textContent = "Portokasse wird geprüft …";
+            try {
+                const result = await api("/balance-retry", { method: "POST" });
+                status = await api("/status");
+                showBalance(panel);
+                showToast(result.message, !!result.error || result.waiting > 0);
+            } catch (e) {
+                showToast(e.message, true);
+                button.disabled = false;
+                button.textContent = "Aufgeladen – jetzt versuchen";
+            }
+        });
     }
 
     // Stamps kept from cancelled orders, waiting for the next order with the same postage.

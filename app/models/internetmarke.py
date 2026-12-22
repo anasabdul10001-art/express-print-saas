@@ -14,6 +14,8 @@ from app.database import Base
 
 # A purchase in one of these states has cost money, or might have.
 BLOCKING_STATES = ("PENDING", "UNKNOWN", "BOUGHT")
+# Below this known balance the seller is warned before the Portokasse runs dry.
+LOW_BALANCE_CENTS = 500
 # Everything about a purchase that leads to the buyer: the label shows name and
 # address, the link opens it, the numbers identify the shipment. What was paid stays.
 BUYER_DATA = ("label_pdf", "label_link", "voucher_id", "track_id", "error")
@@ -49,6 +51,13 @@ class InternetmarkeAccount(Base):
     # Buy stamps without the address in them and print the address next to the stamp, so a stamp
     # whose letter was never sent can go on the next one. Off until the seller turns it on.
     own_address = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # Last balance Deutsche Post told us (login or checkout), and when. Only ever
+    # refreshed when we talk to Deutsche Post anyway, or while stamps wait for a top-up.
+    wallet_cents = Column(Integer, nullable=True)
+    wallet_checked_at = Column(DateTime(timezone=True), nullable=True)
+    # After a failed balance check (login refused, Deutsche Post down, plan limit):
+    # the background check waits until then instead of asking every few minutes.
+    balance_retry_after = Column(DateTime(timezone=True), nullable=True)
     terms_accepted_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

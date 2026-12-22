@@ -19,6 +19,7 @@ from app.models.channel_stock import ChannelStock
 from app.models.ebay_account import EbayAccount
 from app.models.ebay_inquiry import EbayInquiry
 from app.models.ebay_return import EbayReturn
+from app.models.internetmarke import LOW_BALANCE_CENTS, InternetmarkeAccount
 from app.models.order import Order, OrderItem
 from app.models.product import Product
 from app.models.seller_watch import (SellerDay, SellerListing, SellerListingDay, TrackedItem, TrackedItemDay,
@@ -150,6 +151,37 @@ def _inquiry_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
                    "ebay-tools.html?tab=cases")]
 
 
+def _portokasse_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
+    """Stamps that could not be bought for lack of Portokasse balance, and a
+    balance that is about to run dry. Both disappear once the seller tops up
+    (the waiting stamps are then bought by themselves)."""
+    account = db.query(InternetmarkeAccount).filter(
+        InternetmarkeAccount.tenant_id == tenant_id).first()
+    if account is None:
+        return []
+    waiting = (db.query(Order).filter(Order.tenant_id == tenant_id,
+                                      Order.postage_waiting_since.isnot(None),
+                                      Order.status.in_(("new", "ready_to_print")))
+               .order_by(Order.postage_waiting_since.asc()).all())
+    if waiting:
+        how = ("wird nach dem Aufladen automatisch gekauft und gedruckt"
+               if account.print_mode == "auto"
+               else "wartet auf Guthaben – bei den Bestellungen „Aufgeladen – jetzt versuchen“ klicken")
+        return [_listed("portokasse_waiting", "critical",
+                        "Briefmarken warten auf Portokasse-Guthaben",
+                        [(f"{order.external_order_ref or 'Bestellung'}: Marke {how}", str(order.id))
+                         for order in waiting],
+                        "orders.html", "order")]
+    if (account.wallet_cents is not None and account.wallet_cents < LOW_BALANCE_CENTS
+            and account.wallet_checked_at is not None
+            and _aware(account.wallet_checked_at) >= now - timedelta(days=7)):
+        return [_alert("portokasse_low", "warning", "Portokasse-Guthaben wird knapp",
+                       [(f"Guthaben: {_euro(account.wallet_cents / 100)} – bitte aufladen, damit "
+                         "Briefmarken weiter automatisch gekauft werden können.", "settings.html")],
+                       "settings.html")]
+    return []
+
+
 def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items: int = MAX_ITEMS) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     sold_at = func.coalesce(Order.ordered_at, Order.created_at)
@@ -178,6 +210,7 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items:
 
     alerts += _return_alerts(db, tenant_id, now)
     alerts += _inquiry_alerts(db, tenant_id, now)
+    alerts += _portokasse_alerts(db, tenant_id, now)
 
     # Connections that stopped working or are about to.
     broken, expiring = [], []

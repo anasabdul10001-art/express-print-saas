@@ -79,6 +79,10 @@ class Order(Base):
     postage_code = Column(Integer, nullable=True)
     postage_price_cents = Column(Integer, nullable=True)
     postage_reason = Column(String(255), nullable=True)
+    # Set when the automatic stamp purchase clearly failed for lack of Portokasse
+    # balance (nothing was charged): the stamp is bought and printed by itself once
+    # the seller has topped up. Cleared when bought, handled by hand, or given up.
+    postage_waiting_since = Column(DateTime(timezone=True), nullable=True)
     # Why eBay was not told that this printed order has shipped (cleared once it is). The orders page
     # shows it, so a broken eBay connection does not leave printed orders open at eBay unnoticed.
     ebay_report_error = Column(String(500), nullable=True)

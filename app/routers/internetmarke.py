@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,8 +16,8 @@ from app.core.crypto import decrypt_token, encrypt_token
 from app.core.deps import get_current_user, get_db
 from app.core.rate_limit import limiter
 from app.config import settings
-from app.models.internetmarke import (BLOCKING_STATES, InternetmarkeAccount, InternetmarkePurchase,
-                                       ProductPostageTier)
+from app.models.internetmarke import (BLOCKING_STATES, LOW_BALANCE_CENTS, InternetmarkeAccount,
+                                       InternetmarkePurchase, ProductPostageTier)
 from app.models.order import Order, OrderItem
 from app.models.product import Product
 from app.models.print_agent import PrintAgent
@@ -28,8 +29,8 @@ from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeChoice, In
                                        InternetmarkePrintSettings, InternetmarkeSendStampNumber, PostageTiers, PostageWeight, DefaultPostage)
 from app.services import internetmarke_products, internetmarke_service, label_paper_service, order_money, plan_limit, postage_auto, stamp_ship_service
 from app.services.dhl_service import _to_alpha3
-from app.services.internetmarke_service import (ADDRESS_ZONE, FRANKING_ZONE, InternetmarkeError,
-                                                InternetmarkeOutcomeUnknown)
+from app.services.internetmarke_service import (ADDRESS_ZONE, FRANKING_ZONE, InsufficientBalance,
+                                                InternetmarkeError, InternetmarkeOutcomeUnknown)
 
 router = APIRouter(prefix="/internetmarke", tags=["internetmarke"])
 log = logging.getLogger("internetmarke")
@@ -37,6 +38,20 @@ log = logging.getLogger("internetmarke")
 TERMS_REQUIRED = "Bitte bestätige zuerst die AGB INTERNETMARKE der Deutschen Post."
 # After this long a PENDING purchase is no longer "still running".
 STUCK_AFTER_SECONDS = 600
+MAX_AUTO_PER_RUN = 20
+# A stamp waiting for a top-up is given up after this long, so no money is spent
+# unattended on a long-forgotten order. The seller was alerted the whole time.
+BALANCE_WAIT_MAX_DAYS = 14
+# Orders that already failed for lack of balance before this waiting state existed
+# carry no mark. Recent imported orders without any purchase or print job are
+# picked up as waiting; older ones were presumably handled by hand meanwhile.
+LEGACY_PICKUP_HOURS = 48
+# Pauses after a failed balance check, so Deutsche Post is not asked every 5 minutes
+# while the login is refused, the service is down, or the plan limit is reached.
+BALANCE_LOGIN_BACKOFF = timedelta(minutes=30)
+BALANCE_LOGIN_REFUSED_BACKOFF = timedelta(hours=2)
+BALANCE_FAILURE_BACKOFF = timedelta(hours=1)
+BALANCE_LIMIT_BACKOFF = timedelta(hours=6)
 
 
 def _account(db: Session, tenant_id) -> InternetmarkeAccount | None:
@@ -53,6 +68,24 @@ def _require_account(db: Session, tenant_id) -> InternetmarkeAccount:
 def _login(account: InternetmarkeAccount):
     return internetmarke_service.login(decrypt_token(account.username_encrypted),
                                        decrypt_token(account.password_encrypted))
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    return value.replace(tzinfo=timezone.utc) if value is not None and value.tzinfo is None else value
+
+
+def _remember_wallet(account: InternetmarkeAccount, wallet_cents: int | None) -> None:
+    """Keeps the last balance Deutsche Post told us, for the low-balance warning.
+    The caller commits."""
+    if wallet_cents is not None:
+        account.wallet_cents = wallet_cents
+        account.wallet_checked_at = datetime.now(timezone.utc)
+
+
+def _mark_waiting_for_balance(db: Session, order: Order) -> None:
+    if order.postage_waiting_since is None:
+        order.postage_waiting_since = datetime.now(timezone.utc)
+    db.commit()
 
 
 # What the samples show in the note, so the seller sees where it will be printed.
@@ -160,9 +193,17 @@ def _purchase_out(p: InternetmarkePurchase) -> dict:
 def get_status(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Never returns the Portokasse credentials."""
     account = _account(db, current_user.tenant_id)
+    waiting = (db.query(Order.id).filter(Order.tenant_id == current_user.tenant_id,
+                                         Order.postage_waiting_since.isnot(None),
+                                         Order.status.in_(("new", "ready_to_print"))).count()
+               if account else 0)
     return {
         "configured": internetmarke_service.is_configured(),
         "connected": account is not None,
+        "wallet_cents": account.wallet_cents if account else None,
+        "wallet_checked_at": account.wallet_checked_at if account else None,
+        "low_balance_cents": LOW_BALANCE_CENTS,
+        "waiting_for_balance": waiting,
         "page_format_id": account.page_format_id if account else None,
         "print_settings": _print_settings(account) if account else None,
         "print_mode": account.print_mode if account else "manual",
@@ -202,6 +243,7 @@ def connect(request: Request, payload: InternetmarkeConnect,
     account.sender_zip = payload.sender_zip
     account.sender_city = payload.sender_city
     account.terms_accepted_at = datetime.now(timezone.utc)
+    _remember_wallet(account, session.wallet_cents)
     db.commit()
     return {"connected": True, "wallet_cents": session.wallet_cents}
 
@@ -220,6 +262,8 @@ def get_page_formats(request: Request, current_user: User = Depends(get_current_
     account = _require_account(db, current_user.tenant_id)
     try:
         session = _login(account)
+        _remember_wallet(account, session.wallet_cents)
+        db.commit()
         return {"wallet_cents": session.wallet_cents, "formats": internetmarke_service.page_formats(session)}
     except InternetmarkeError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
@@ -482,6 +526,8 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
     plan_limit.ensure_can_print(db, account.tenant_id, order.id)  # before any money is spent
     spare = _take_spare(db, account, order, product)
     if spare is not None:
+        order.postage_waiting_since = None
+        db.commit()
         return {**_fetch_label_kept(base_url, db, spare, unattended), "wallet_cents": None}
     layout = _layout_for(account, order, product)
     sender = {"name": account.sender_name, "addressLine1": account.sender_street,
@@ -489,10 +535,15 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
 
     try:
         session = _login(account)
+        _remember_wallet(account, session.wallet_cents)
         if session.wallet_cents is not None and session.wallet_cents < product.price_cents:
-            raise InternetmarkeError("Das Guthaben deiner Portokasse reicht nicht aus.")
+            db.commit()  # the known balance stays on record for the warning
+            raise InsufficientBalance(session.wallet_cents, product.price_cents)
         shop_order_id = internetmarke_service.create_cart(session)
+    except InsufficientBalance:
+        raise
     except InternetmarkeError as exc:
+        db.commit()
         raise HTTPException(status_code=502, detail=str(exc))
 
     purchase = InternetmarkePurchase(
@@ -512,6 +563,7 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
                                                 receiver if layout == ADDRESS_ZONE else None, layout)
     except InternetmarkeOutcomeUnknown as exc:
         purchase.status, purchase.error = "UNKNOWN", str(exc)
+        order.postage_waiting_since = None  # unclear whether charged: never retried by itself
         db.commit()
         raise HTTPException(status_code=502, detail=(
             f"{exc} Es ist unklar, ob bezahlt wurde. Bitte NICHT erneut kaufen, sondern in der Portokasse unter "
@@ -525,10 +577,31 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
     purchase.label_link = result.label_link
     purchase.voucher_id = result.voucher_id
     purchase.track_id = result.track_id
+    order.postage_waiting_since = None
+    _remember_wallet(account, result.wallet_cents if result.wallet_cents is not None
+                     else (session.wallet_cents - product.price_cents
+                           if session.wallet_cents is not None else None))
     if result.track_id and not order.tracking_number:
         order.tracking_number = result.track_id[:50]
     db.commit()
     return {**_fetch_label(base_url, db, purchase, wait_if_offline=unattended), "wallet_cents": result.wallet_cents}
+
+
+def _manual_buy(base_url: str, db: Session, account: InternetmarkeAccount, order: Order, product,
+                terms_accepted_at) -> dict:
+    """A click that fails for lack of balance: only a seller who already chose
+    automatic buying gets the waiting state (their consent to unattended spending
+    is on record). In manual mode nothing is bought later without a new click."""
+    try:
+        return _execute_buy(base_url, db, account, order, product, terms_accepted_at)
+    except InsufficientBalance as exc:
+        if account.print_mode == "auto":
+            _mark_waiting_for_balance(db, order)
+            detail = (f"{exc} Die Bestellung wartet jetzt: Sobald du deine Portokasse aufgeladen hast, "
+                      "kauft und druckt NettoDesk die Marke automatisch.")
+        else:
+            detail = f"{exc} Bitte lade deine Portokasse auf und klicke dann erneut."
+        raise HTTPException(status_code=502, detail=detail)
 
 
 def _take_spare(db: Session, account: InternetmarkeAccount, order: Order, product) -> InternetmarkePurchase | None:
@@ -612,7 +685,7 @@ def buy(request: Request, order_id: uuid.UUID, payload: InternetmarkeBuy,
     if product.price_cents != payload.price_cents:
         raise HTTPException(status_code=409, detail="Der Preis hat sich geändert. Bitte die Seite neu laden.")
     _check_product_for_order(order, product)
-    return _execute_buy(str(request.base_url), db, account, order, product, datetime.now(timezone.utc))
+    return _manual_buy(str(request.base_url), db, account, order, product, datetime.now(timezone.utc))
 
 
 # ---- which stamp an order gets: the product's tiers by number of pieces ----
@@ -780,6 +853,7 @@ def orders_plan(current_user: User = Depends(get_current_user), db: Session = De
                                   "price_cents": plan["product"].price_cents, "weight_g": plan.get("weight_g"),
                                   "is_default": plan.get("is_default", False), "mixed": plan.get("mixed", False)}
                                  if plan["ok"] else {"ok": False, "reason": plan["reason"]})
+        result[str(order.id)]["waiting_for_balance"] = order.postage_waiting_since is not None
     if changed:
         db.commit()
     return result
@@ -916,42 +990,63 @@ def print_stamp(request: Request, order_id: uuid.UUID, payload: InternetmarkeCho
         if product.price_cents != payload.price_cents:
             raise HTTPException(status_code=409, detail="Der Preis hat sich geändert. Bitte die Seite neu laden.")
         _check_product_for_order(order, product)
-        return _execute_buy(str(request.base_url), db, account, order, product, account.terms_accepted_at)
+        return _manual_buy(str(request.base_url), db, account, order, product, account.terms_accepted_at)
     plan = plan_for_order(db, order)
     if not plan["ok"]:
         raise HTTPException(status_code=422, detail=plan["reason"])
-    return _execute_buy(str(request.base_url), db, account, order, plan["product"], account.terms_accepted_at)
+    return _manual_buy(str(request.base_url), db, account, order, plan["product"], account.terms_accepted_at)
 
 
-MAX_AUTO_PER_RUN = 20
+def _auto_plan(db: Session, order: Order) -> dict | None:
+    """The stamp plan if this order may be bought unattended, else None. The same
+    rules at arrival, while waiting for a top-up, and on every retry: open order,
+    not fully refunded, and a stamp the seller set up for this very product -
+    never the default stamp alone, never a guess across several products."""
+    if order.status not in ("new", "ready_to_print") or order_money.fully_refunded(order):
+        return None
+    plan = plan_for_order(db, order)
+    if not plan["ok"]:
+        log.info("auto stamp skipped for order %s: %s", order.id, plan["reason"])
+        return None
+    if plan.get("is_default"):
+        log.info("auto stamp skipped for order %s: only the default stamp applies", order.id)
+        return None
+    if plan.get("mixed"):
+        log.info("auto stamp skipped for order %s: several different products", order.id)
+        return None
+    return plan
 
 
 def auto_print_orders(db: Session, tenant_id, order_ids) -> None:
-    """Called after new orders arrived. Only for sellers who chose "automatic"; orders that need the
-    seller's choice, or that fail, are left for the orders page. Never raises."""
+    """Called after new orders arrived. Only for sellers who chose "automatic".
+    An order whose stamp clearly failed for lack of Portokasse balance is marked
+    as waiting: after the seller tops up, run_balance_retries buys and prints it
+    by itself. Orders that need the seller's choice stay for the orders page.
+    Never raises."""
     try:
         account = _account(db, tenant_id)
         if not account or account.print_mode != "auto" or account.page_format_id is None:
             return
+        balance_short = False
         for order_id in list(order_ids)[:MAX_AUTO_PER_RUN]:
             try:
                 order = db.get(Order, order_id)
-                if not order or order.status in ("canceled", "shipped") or getattr(order, "fully_refunded", False):
+                if not order or order.tenant_id != tenant_id:
                     continue
-                plan = plan_for_order(db, order)
-                if not plan["ok"]:
-                    log.info("auto stamp skipped for order %s: %s", order_id, plan["reason"])
+                plan = _auto_plan(db, order)
+                if plan is None:
                     continue
-                if plan.get("is_default"):
-                    # Money is only spent unattended where the seller set up this very product.
-                    log.info("auto stamp skipped for order %s: only the default stamp applies", order_id)
+                if balance_short:
+                    # The balance is known to be too small; do not ask Deutsche
+                    # Post again for every order of this batch.
+                    _mark_waiting_for_balance(db, order)
                     continue
-                if plan.get("mixed"):
-                    # Several products: the stamp is a careful guess, so the seller confirms it with one click.
-                    log.info("auto stamp skipped for order %s: several different products", order_id)
-                    continue
-                _execute_buy(settings.public_base_url, db, account, order, plan["product"], account.terms_accepted_at,
-                             unattended=True)
+                _execute_buy(settings.public_base_url, db, account, order, plan["product"],
+                             account.terms_accepted_at, unattended=True)
+            except InsufficientBalance:
+                _mark_waiting_for_balance(db, order)
+                balance_short = True
+                log.info("auto stamp for order %s waits for a Portokasse top-up", order_id)
             except HTTPException as exc:
                 db.rollback()
                 log.warning("auto stamp for order %s not done: %s", order_id, exc.detail)
@@ -961,6 +1056,229 @@ def auto_print_orders(db: Session, tenant_id, order_ids) -> None:
     except Exception:  # noqa: BLE001 - order import must never fail because of stamps
         db.rollback()
         log.exception("auto stamps failed")
+
+
+# ---- stamps waiting for a Portokasse top-up ----
+
+def _waiting_orders(db: Session, tenant_id) -> list[Order]:
+    return (db.query(Order).filter(Order.tenant_id == tenant_id,
+                                   Order.postage_waiting_since.isnot(None))
+            .order_by(Order.postage_waiting_since.asc(), Order.created_at.asc()).all())
+
+
+def _discover_legacy_waiting(db: Session, account: InternetmarkeAccount, now: datetime) -> int:
+    """Orders that failed for lack of balance before the waiting mark existed:
+    recent imported orders, still new, with a stamp plan stored at arrival, and
+    no purchase or print job at all (a balance failure before checkout leaves
+    neither). Anything already handled by hand looks different and is left alone.
+    They are marked waiting, so the seller sees them and the retry buys them."""
+    if account.print_mode != "auto":
+        return 0
+    has_purchase = select(InternetmarkePurchase.id).where(
+        InternetmarkePurchase.order_id == Order.id).exists()
+    has_job = select(PrintJob.id).where(PrintJob.order_id == Order.id).exists()
+    candidates = (db.query(Order).filter(
+        Order.tenant_id == account.tenant_id, Order.status == "new",
+        Order.ebay_account_id.isnot(None), Order.postage_code.isnot(None),
+        Order.postage_waiting_since.is_(None),
+        Order.created_at >= now - timedelta(hours=LEGACY_PICKUP_HOURS),
+        ~has_purchase, ~has_job)
+        .order_by(Order.created_at.asc()).limit(MAX_AUTO_PER_RUN).all())
+    marked = 0
+    for order in candidates:
+        if _auto_plan(db, order) is not None:
+            order.postage_waiting_since = now
+            marked += 1
+    if marked:
+        db.commit()
+        log.info("marked %s recent order(s) as waiting for a Portokasse top-up", marked)
+    return marked
+
+
+def _try_account_lock(account: InternetmarkeAccount):
+    """One balance retry per account at a time, also across app instances, so a
+    top-up is never spent twice by two runs racing each other. The lock lives on
+    its own connection for the whole run: the work session commits along the way
+    and may continue on another pooled connection, which would strand a
+    session lock. Returns the locking connection, or None if another run holds
+    it. The unique index on purchases is the second line of defence."""
+    from app.database import engine
+    connection = engine.connect()
+    try:
+        locked = bool(connection.execute(
+            text("SELECT pg_try_advisory_lock(727001, hashtext(:account))"),
+            {"account": str(account.id)}).scalar())
+        connection.commit()
+    except Exception:  # noqa: BLE001 - a database without advisory locks still has the unique index
+        connection.close()
+        return False
+    if not locked:
+        connection.close()
+        return None
+    return connection
+
+
+def _release_account_lock(connection, account: InternetmarkeAccount) -> None:
+    if connection is False or connection is None:
+        return
+    try:
+        connection.execute(text("SELECT pg_advisory_unlock(727001, hashtext(:account))"),
+                           {"account": str(account.id)})
+        connection.commit()
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        connection.close()
+
+
+def _retry_waiting(db: Session, account: InternetmarkeAccount, now: datetime) -> dict:
+    """One account: check the balance, then buy the waiting stamps oldest first
+    while it lasts. Never raises; the result says what happened."""
+    waiting = _waiting_orders(db, account.tenant_id)
+    result = {"bought": 0, "waiting": len(waiting), "wallet_cents": account.wallet_cents, "error": None}
+    lock = _try_account_lock(account)
+    if lock is None:
+        result["error"] = "läuft bereits"
+        return result
+    try:
+        try:
+            session = _login(account)
+        except InternetmarkeError as exc:
+            account.balance_retry_after = now + (BALANCE_LOGIN_REFUSED_BACKOFF
+                                                 if exc.status_code == 401 else BALANCE_LOGIN_BACKOFF)
+            db.commit()
+            result["error"] = str(exc)
+            log.warning("balance check for tenant %s failed: %s", account.tenant_id, exc)
+            return result
+        _remember_wallet(account, session.wallet_cents)
+        account.balance_retry_after = None
+        db.commit()
+        result["wallet_cents"] = session.wallet_cents
+        remaining = session.wallet_cents
+        for order in waiting[:MAX_AUTO_PER_RUN]:
+            db.refresh(order)
+            expired = _aware(order.postage_waiting_since) < now - timedelta(days=BALANCE_WAIT_MAX_DAYS)
+            blocking = db.query(InternetmarkePurchase.id).filter(
+                InternetmarkePurchase.order_id == order.id,
+                InternetmarkePurchase.status.in_(BLOCKING_STATES)).first()
+            plan = None if (expired or blocking) else _auto_plan(db, order)
+            if plan is None:
+                # Bought meanwhile, cancelled, shipped, refunded, no longer
+                # unambiguous, or waiting too long: no unattended money here.
+                order.postage_waiting_since = None
+                db.commit()
+                continue
+            price = plan["product"].price_cents
+            if remaining is not None and remaining < price:
+                # A kept stamp of exactly this postage costs nothing: still try.
+                spare = db.query(InternetmarkePurchase.id).filter(
+                    InternetmarkePurchase.tenant_id == account.tenant_id,
+                    InternetmarkePurchase.status == "BOUGHT",
+                    InternetmarkePurchase.spare_since.isnot(None),
+                    InternetmarkePurchase.order_id.is_(None),
+                    InternetmarkePurchase.product_code == plan["product"].code,
+                    InternetmarkePurchase.price_cents == price).first()
+                if spare is None:
+                    break  # oldest first; the rest keep waiting quietly
+            try:
+                bought = _execute_buy(settings.public_base_url, db, account, order, plan["product"],
+                                      account.terms_accepted_at, unattended=True)
+            except InsufficientBalance as exc:
+                remaining = exc.wallet_cents
+                result["wallet_cents"] = exc.wallet_cents
+                break
+            except HTTPException as exc:
+                db.rollback()
+                log.warning("waiting stamp for order %s not bought: %s", order.id, exc.detail)
+                if exc.status_code == plan_limit.LIMIT_STATUS:
+                    account.balance_retry_after = now + BALANCE_LIMIT_BACKOFF
+                elif exc.status_code == 409:
+                    order.postage_waiting_since = None  # a purchase exists meanwhile
+                else:
+                    # A clear rejection or Deutsche Post unreachable: keep waiting,
+                    # but do not ask again every few minutes. An UNKNOWN purchase
+                    # already cleared the mark inside _execute_buy.
+                    account.balance_retry_after = now + BALANCE_FAILURE_BACKOFF
+                db.commit()
+                break
+            result["bought"] += 1
+            remaining = bought["wallet_cents"] if bought["wallet_cents"] is not None else (
+                remaining - price if remaining is not None else None)
+            result["wallet_cents"] = remaining if remaining is not None else result["wallet_cents"]
+        result["waiting"] = len(_waiting_orders(db, account.tenant_id))
+        if result["bought"]:
+            log.info("bought %s waiting stamp(s) for tenant %s after a top-up",
+                     result["bought"], account.tenant_id)
+        return result
+    except Exception:  # noqa: BLE001 - the background loop must keep working
+        db.rollback()
+        log.exception("balance retry for tenant %s failed", account.tenant_id)
+        result["error"] = "unerwarteter Fehler"
+        return result
+    finally:
+        _release_account_lock(lock, account)
+
+
+def run_balance_retries(db: Session, now: datetime | None = None, tenant_id=None,
+                        manual: bool = False) -> dict:
+    """The background check (every few minutes) and the seller's "aufgeladen,
+    jetzt versuchen" button. Only accounts with waiting stamps are asked at
+    Deutsche Post - plus, in automatic mode, recent orders that failed before
+    the waiting mark existed. A manual click also refreshes the known balance
+    and ignores the failure pause. Never raises."""
+    now = now or datetime.now(timezone.utc)
+    totals = {"bought": 0, "waiting": 0, "wallet_cents": None, "error": None}
+    try:
+        query = db.query(InternetmarkeAccount).filter(InternetmarkeAccount.page_format_id.isnot(None))
+        if tenant_id is not None:
+            query = query.filter(InternetmarkeAccount.tenant_id == tenant_id)
+        elif not manual:
+            query = query.filter(InternetmarkeAccount.print_mode == "auto")
+        for account in query.all():
+            _discover_legacy_waiting(db, account, now)
+            waiting = _waiting_orders(db, account.tenant_id)
+            if not waiting and not manual:
+                continue
+            if not manual and _aware(account.balance_retry_after) and account.balance_retry_after > now:
+                totals["waiting"] += len(waiting)
+                continue
+            result = _retry_waiting(db, account, now)
+            totals["bought"] += result["bought"]
+            totals["waiting"] += result["waiting"]
+            totals["wallet_cents"] = result["wallet_cents"]
+            totals["error"] = totals["error"] or result["error"]
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("balance retries failed")
+        totals["error"] = totals["error"] or "unerwarteter Fehler"
+    return totals
+
+
+@router.post("/balance-retry")
+@limiter.limit("6/minute")
+def balance_retry_now(request: Request, current_user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """„Aufgeladen – jetzt versuchen“: check the Portokasse at once and buy the
+    waiting stamps, instead of waiting for the next background check."""
+    account = _require_account(db, current_user.tenant_id)
+    if account.page_format_id is None:
+        raise HTTPException(status_code=400, detail="Bitte zuerst in den Einstellungen ein Druckformat wählen.")
+    result = run_balance_retries(db, tenant_id=current_user.tenant_id, manual=True)
+    wallet = result["wallet_cents"]
+    balance = (f"Guthaben: {wallet / 100:.2f} €. ".replace(".", ",") if wallet is not None else "")
+    if result["error"] and not result["bought"]:
+        message = f"{balance}Die Portokasse konnte nicht geprüft werden: {result['error']}"
+    elif result["bought"] and not result["waiting"]:
+        message = f"{balance}{result['bought']} wartende Marke(n) gekauft und an den Drucker gesendet."
+    elif result["bought"]:
+        message = (f"{balance}{result['bought']} Marke(n) gekauft. {result['waiting']} Bestellung(en) "
+                   "warten noch auf Guthaben.")
+    elif result["waiting"]:
+        message = (f"{balance}Das Guthaben reicht noch nicht: {result['waiting']} Bestellung(en) warten. "
+                   "Nach dem Aufladen kauft NettoDesk automatisch.")
+    else:
+        message = f"{balance}Keine Bestellung wartet auf Guthaben."
+    return {**result, "message": message}
 
 
 @router.post("/orders/{order_id}/report-to-ebay")
