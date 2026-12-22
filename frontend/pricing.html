@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de" data-de-only>
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
     <title data-i18n="title.pricing">Preise — NettoDesk</title>
-    <meta name="description" content="Wähle den Plan, der zu deinem Versandvolumen passt. Monatlich kündbar." data-i18n-content="pricing.subtitle" />
+    <meta name="description" content="Gratis starten mit 30 Bestellungen im Monat oder alles offen für 9,99 € Einführungspreis. Keine Gebühr pro Bestellung." data-i18n-content="pricing.subtitle" />
     <link rel="stylesheet" href="assets/tailwind.css?v=tw1" />
     <script src="assets/nettodesk.js?v=4"></script>
     <script src="cookie-notice.js"></script>
@@ -49,7 +49,7 @@
     <main class="max-w-6xl mx-auto px-6 py-16">
         <div class="text-center max-w-2xl mx-auto mb-14">
             <h1 class="text-3xl sm:text-4xl font-bold" data-i18n="pricing.title">Einfache, transparente Preise</h1>
-            <p class="text-slate-500 mt-3" data-i18n="pricing.subtitle">Wähle den Plan, der zu deinem Versandvolumen passt. Monatlich kündbar.</p>
+            <p class="text-slate-500 mt-3" data-i18n="pricing.subtitle">Starte kostenlos und wechsle, wann du willst. Ein Plan, alles drin, keine Gebühr pro Bestellung.</p>
         </div>
 
         <div id="loading-state" class="text-center text-slate-400 py-12" data-i18n="pricing.loading">Preise werden geladen...</div>
@@ -67,8 +67,44 @@
             <div id="payment-methods-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6"></div>
         </div>
 
+
+        <section class="mt-16 max-w-2xl mx-auto bg-white border border-line rounded-3xl p-8 shadow-sm">
+            <h2 class="text-xl font-bold text-center">Was zahlst du anderswo?</h2>
+            <p class="text-slate-500 text-sm text-center mt-2">Viele Anbieter rechnen eine Grundgebühr plus eine Gebühr pro Bestellung. Trag deine Bestellungen pro Monat ein und vergleiche.</p>
+            <label class="block mt-6 text-sm font-semibold" for="calc-orders">Bestellungen pro Monat: <span id="calc-orders-label">100</span></label>
+            <input id="calc-orders" type="range" min="10" max="2000" step="10" value="100" class="w-full mt-2" />
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6 text-center">
+                <div class="bg-cream rounded-2xl p-4"><p class="text-xs text-slate-500">Andere Anbieter, geschätzt</p><p id="calc-competitor" class="text-2xl font-bold mt-1">–</p><p class="text-xs text-slate-400">pro Monat, zzgl. MwSt.</p></div>
+                <div class="bg-cream rounded-2xl p-4"><p class="text-xs text-slate-500">NettoDesk</p><p class="text-2xl font-bold mt-1">9,99&nbsp;€</p><p class="text-xs text-slate-400">pro Monat inkl. MwSt.</p></div>
+                <div class="bg-cream rounded-2xl p-4"><p class="text-xs text-slate-500">Deine Ersparnis</p><p id="calc-saving" class="text-2xl font-bold mt-1 text-brand-deep">–</p><p id="calc-saving-year" class="text-xs text-slate-400"></p></div>
+            </div>
+            <p class="text-slate-400 text-xs mt-4">Schätzung auf Basis öffentlich einsehbarer Preismodelle mit Grundgebühr und Gebühr pro Bestellung (Stand Dezember 2026), ohne Nennung einzelner Anbieter. Der tatsächliche Preis hängt vom Anbieter und Tarif ab.</p>
+        </section>
+        <script>
+            (function () {
+                const input = document.getElementById("calc-orders");
+                const eur = v => v.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+                function competitor(orders) {
+                    // Rough public-market curve: ~9 € base + per-order fee that
+                    // falls with volume (≈46 € at 100 orders, ≈115 € at 500).
+                    return 9 + orders * Math.max(0.08, 0.822 - 0.226 * Math.log10(Math.max(orders, 10)));
+                }
+                function update() {
+                    const orders = Number(input.value);
+                    document.getElementById("calc-orders-label").textContent = orders.toLocaleString("de-DE");
+                    const comp = competitor(orders);
+                    const saving = Math.max(0, comp - 9.99);
+                    document.getElementById("calc-competitor").textContent = "ca. " + eur(comp);
+                    document.getElementById("calc-saving").textContent = eur(saving) + " / Monat";
+                    document.getElementById("calc-saving-year").textContent = eur(saving * 12) + " pro Jahr";
+                }
+                input.addEventListener("input", update);
+                update();
+            })();
+        </script>
+
         <p class="text-center text-slate-400 text-xs mt-14">
-            <span data-i18n="pricing.footNote">Angebot nur für Unternehmer. Alle Preise ohne Umsatzsteuer gemäß § 19 UStG. Fragen?</span>
+            <span data-i18n="pricing.footNote">Angebot nur für Unternehmer. 9,99 € ist der Einführungspreis inkl. MwSt. (Endpreis); der reguläre Preis danach beträgt 19,99 € / Monat. Die ersten 100 Abonnenten behalten 9,99 €, solange ihr Abo läuft. Gemäß § 19 UStG wird derzeit keine Umsatzsteuer ausgewiesen. Fragen?</span>
             <a href="impressum.html" class="text-brand-deep font-semibold" data-i18n="pricing.contactUs">Kontaktiere uns</a>.
         </p>
     </main>
@@ -125,7 +161,7 @@
                         <span class="text-3xl font-bold">${price.amount}</span>
                         ${price.suffix ? `<span class="text-slate-400 text-sm ml-1">${price.suffix}</span>` : ""}
                     </div>
-                    ${plan.trial_days ? `<p class="text-emerald-600 text-sm font-semibold mb-4">${tn("pricing.trialDays", plan.trial_days)}</p>` : '<div class="mb-4"></div>'}
+                    <div class="mb-4"></div>
                     <ul class="space-y-3 flex-1">
                         ${limits}
                         ${features}

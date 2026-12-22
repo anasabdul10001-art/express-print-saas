@@ -15,7 +15,7 @@ from app.core.rate_limit import limiter
 from app.core.sentry import init_sentry
 from app import schema_updates
 from app.database import SessionLocal
-from app.services import operator_service, public_pages, site_page_fixes
+from app.services import operator_service, pricing_plans, public_pages, site_page_fixes
 from app import models  # noqa: F401 - import registers all models with Base, needed for schema_updates below
 from app.routers import account_data, accounting, admin, admin_customers, affiliate_portal, alerts, amazon, amazon_listing, auth, billing, dhl, ebay, ebay_auto_ack, ebay_chat, ebay_create_listing, ebay_feedback, email_print, ebay_offers, ebay_returns, eks, euer, expenses, internetmarke, item_watch, market_research, orders, seller_watch, plans, porto_journal, pricing, print_agents, print_jobs, products, purchases, push, pwa_icons, sales_invoices, shopify, stock_sync, tenants, uploads, ustva
 
@@ -57,6 +57,7 @@ app.add_middleware(
 # Wrong passages in the public pages stored in the database (see the service).
 with SessionLocal() as _session:
     site_page_fixes.apply(_session)
+    pricing_plans.apply(_session)
     _missing = operator_service.missing(operator_service.details(_session))
 if _missing:
     logging.getLogger("uvicorn.error").warning(

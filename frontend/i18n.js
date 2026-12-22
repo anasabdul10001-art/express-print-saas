@@ -14,7 +14,10 @@
         return SUPPORTED.includes(browserLang) ? browserLang : "de";
     }
 
-    let currentLang = detectLang();
+    // Pages whose body exists in German only (data-de-only) stay fully
+    // German instead of mixing a translated nav with a German body.
+    const deOnly = document.documentElement.hasAttribute("data-de-only");
+    let currentLang = deOnly ? "de" : detectLang();
 
     function t(key) {
         const dict = window.TRANSLATIONS || {};
@@ -81,6 +84,7 @@
             el.setAttribute("content", t(el.getAttribute("data-i18n-content")));
         });
         document.querySelectorAll("[data-lang-btn]").forEach((btn) => {
+            if (deOnly) btn.hidden = true;
             const active = btn.getAttribute("data-lang-btn") === currentLang;
             btn.classList.toggle("text-brand-deep", active);
             btn.classList.toggle("text-slate-400", !active);
