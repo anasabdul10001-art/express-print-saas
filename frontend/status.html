@@ -36,7 +36,33 @@
     <main class="max-w-3xl mx-auto p-6 py-12 space-y-4 text-slate-600 text-sm leading-relaxed">
         <h1 id="page-title" class="text-3xl font-bold text-slate-900">{{page_title}}</h1>
         <div id="page-content" class="space-y-4 [&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-slate-900 [&_h2]:pt-2 [&_h3]:font-bold [&_h3]:text-slate-900 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5">{{page_content}}</div>
+        <div class="bg-cream border border-line rounded-2xl p-4 mt-6">
+            <p class="font-bold text-slate-900">Live-Prüfung</p>
+            <p id="health-status" class="text-sm text-slate-600">Wird geprüft …</p>
+        </div>
     </main>
+    <script>
+    (function () {
+        var el = document.getElementById('health-status');
+        var done = false;
+        var timer = setTimeout(function () {
+            if (!done) { done = true; el.textContent = 'Der Server antwortet gerade nicht. Bitte versuche es in ein paar Minuten erneut oder schreib uns über die Kontaktseite.'; }
+        }, 15000);
+        fetch('/health', { cache: 'no-store' }).then(function (r) {
+            return r.ok ? r.json() : Promise.reject(new Error(r.status));
+        }).then(function (data) {
+            if (done) return;
+            done = true; clearTimeout(timer);
+            el.textContent = data && data.status === 'ok'
+                ? 'NettoDesk ist erreichbar. Der Server hat gerade geantwortet.'
+                : 'Der Server hat geantwortet, meldet aber keinen normalen Status.';
+        }).catch(function () {
+            if (done) return;
+            done = true; clearTimeout(timer);
+            el.textContent = 'Der Server antwortet gerade nicht. Bitte versuche es in ein paar Minuten erneut oder schreib uns über die Kontaktseite.';
+        });
+    })();
+    </script>
 
     <!-- include:footer -->
 <script src="assets/pwa.js?v=pwa1" defer></script>

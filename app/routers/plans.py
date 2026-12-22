@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.services import legal_texts, operator_service, site_page_fixes
+from app.services import legal_texts, operator_service, public_texts, site_page_fixes
 from app.core.deps import get_db
 from app.models.payment_method import PaymentMethod
 from app.models.plan import Plan, SiteSettings
@@ -12,14 +12,13 @@ from app.schemas.site_page import SitePageOut
 router = APIRouter(tags=["public"])
 
 # The fixed, known set of admin-editable content pages (see app/models/site_page.py's
-# docstring for why this isn't an open-ended CMS). Placeholder copy, meant to
-# be rewritten from the Super Admin panel before real customers see it.
+# docstring for why this isn't an open-ended CMS). The published texts live in
+# services/public_texts.py and services/legal_texts.py; the admin can still
+# rewrite a page from the Super Admin panel.
 DEFAULT_SITE_PAGES = {
     "about": {
         "title": "Über uns",
-        "content": (
-            "NettoDesk hilft eBay-Verkäufern, Bestellungen, Produkte und den Versand an einem Ort zu verwalten."
-        ),
+        "content": public_texts.ABOUT,
     },
     "policies": {
         "title": "Allgemeine Geschäftsbedingungen (AGB)",
@@ -31,17 +30,11 @@ DEFAULT_SITE_PAGES = {
     },
     "contact": {
         "title": "Kontakt",
-        "content": legal_texts.CONTACT,
+        "content": public_texts.CONTACT,
     },
     "faq": {
         "title": "Häufige Fragen",
-        "content": (
-            "Frage: Wie verbinde ich mein eBay-Konto?\n"
-            "Antwort: Gehe im Dashboard auf \"Mit eBay verbinden\" und folge den Anweisungen.\n\n"
-            "Frage: Wie drucke ich ein Versandetikett?\n"
-            "Antwort: Öffne eine Bestellung in \"Bestellungen\" und klicke auf \"Etikett drucken\".\n\n"
-            "Weitere Fragen beantworten wir gern über die Kontaktseite (/contact.html)."
-        ),
+        "content": public_texts.FAQ,
     },
     "impressum": {
         "title": "Impressum",
@@ -53,49 +46,23 @@ DEFAULT_SITE_PAGES = {
     },
     "careers": {
         "title": "Karriere",
-        "content": (
-            "NettoDesk wächst - aktuell haben wir keine offenen Stellen ausgeschrieben, freuen "
-            "uns aber jederzeit über Initiativbewerbungen.\n\n"
-            "Warum bei uns arbeiten?\n\n"
-            "Direkter Einfluss auf ein Produkt, das echten eBay-Verkäufern täglich Zeit spart. "
-            "Kurze Entscheidungswege, keine Bürokratie. Remote-freundlich.\n\n"
-            "Interesse? Schreib uns an {{operator_email}} - gerne mit ein paar Zeilen "
-            "zu dir und was dich reizt."
-        ),
+        "content": public_texts.CAREERS,
     },
     "help": {
         "title": "Hilfe-Center",
-        "content": (
-            "Hier findest du die schnellsten Wege zu Antworten:\n\n"
-            "Häufige Fragen (/faq.html) - Antworten auf die häufigsten Fragen.\n\n"
-            "Systemstatus (/status.html) - aktueller Betriebsstatus von NettoDesk.\n\n"
-            "Änderungsprotokoll (/changelog.html) - was sich zuletzt geändert hat.\n\n"
-            "Direkter E-Mail-Support: {{operator_email}} - für alles, was hier nicht "
-            "beantwortet wird."
-        ),
+        "content": public_texts.HELP,
     },
     "status": {
         "title": "Systemstatus",
-        "content": legal_texts.STATUS,
+        "content": public_texts.STATUS,
     },
     "changelog": {
         "title": "Änderungsprotokoll",
-        "content": (
-            "Bald verfügbar: weitere Marktplatz-Integrationen, erweiterte "
-            "Marktrecherche-Funktionen."
-        ),
+        "content": public_texts.CHANGELOG,
     },
     "integrations": {
         "title": "Integrationen",
-        "content": (
-            "NettoDesk verbindet sich direkt mit den Werkzeugen, die du als eBay-Verkäufer "
-            "bereits nutzt.\n\n"
-            "Verfügbar: eBay (automatische Synchronisierung deiner Bestellungen über die "
-            "offizielle eBay-API), DHL (Versandetiketten direkt aus NettoDesk), lokale "
-            "Etikettendrucker über den NettoDesk-Print-Agent.\n\n"
-            "Geplant: weitere Marktplatz- und Buchhaltungs-Integrationen. Wünsche? Schreib uns "
-            "an {{operator_email}}."
-        ),
+        "content": public_texts.INTEGRATIONS,
     },
     "customers": {
         "title": "Erfolgsgeschichten",
@@ -103,21 +70,11 @@ DEFAULT_SITE_PAGES = {
     },
     "partners": {
         "title": "Partnerprogramm",
-        "content": (
-            "Du berätst eBay-Verkäufer oder betreibst eine Agentur im E-Commerce-Umfeld? Als "
-            "NettoDesk-Partner empfiehlst du unseren Dienst weiter und profitierst davon.\n\n"
-            "Wie es funktioniert: Du empfiehlst NettoDesk an deine Kunden oder dein Netzwerk, "
-            "wir stimmen die Konditionen individuell mit dir ab.\n\n"
-            "Interesse? Melde dich unter {{operator_email}} - wir melden uns zeitnah "
-            "zurück."
-        ),
+        "content": public_texts.PARTNERS,
     },
     "blog": {
         "title": "Blog",
-        "content": (
-            "Hier werden künftig Tipps rund um eBay-Verkauf, Versand und Lagerverwaltung sowie "
-            "Produkt-Neuigkeiten geteilt."
-        ),
+        "content": public_texts.BLOG,
     },
 }
 
