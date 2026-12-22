@@ -9,7 +9,7 @@ not been reviewed by a lawyer.
 
 from app.config import settings
 
-TERMS_VERSION = "2026-11-25"
+TERMS_VERSION = "2026-12-22"
 
 IMPRESSUM = """<h1>Impressum</h1>
 <h2>Angaben gemäß § 5 DDG</h2>
@@ -74,7 +74,10 @@ monatlichen Preise. """ + _price_sentence() + """ Die Abrechnung erfolgt monatli
 Rechnungen werden elektronisch als PDF bereitgestellt und per E-Mail gesendet; der Kunde ist damit
 einverstanden. Der kostenlose Plan umfasst 30 Bestellungen pro Monat und erneuert sich monatlich;
 er geht nicht automatisch in eine Zahlungspflicht über. Ein Wechsel in den kostenpflichtigen Plan
-ist jederzeit möglich. Es wird keine Gebühr pro Bestellung berechnet.</p>
+ist jederzeit möglich. Es wird keine Gebühr pro Bestellung berechnet. Der kostenpflichtige Plan
+kostet derzeit als Einführungspreis 9,99 € im Monat; der reguläre Preis beträgt 19,99 € im Monat.
+Die ersten 100 Abonnenten behalten den Einführungspreis, solange ihr Abonnement ununterbrochen
+läuft.</p>
 <h2>§ 5 Laufzeit und Kündigung</h2>
 <p>Der Vertrag läuft auf unbestimmte Zeit. Beide Seiten können ihn jederzeit zum Ende der laufenden
 monatlichen Abrechnungsperiode in Textform (z. B. per E-Mail) kündigen. Das Recht zur Kündigung aus
@@ -106,7 +109,7 @@ für beide Seiten bestehen.</p>
 <p>Es gilt deutsches Recht unter Ausschluss des UN-Kaufrechts. Ist der Kunde Kaufmann, ist
 Gerichtsstand der Sitz des Anbieters. Sollten einzelne Bestimmungen unwirksam sein, bleibt der Vertrag
 im Übrigen wirksam.</p>
-<p>Stand: """ + "25.11.2026" + """</p>
+<p>Stand: """ + "22.12.2026" + """</p>
 """
 
 
@@ -124,8 +127,3 @@ liegen nur Angaben, die für die von dir gewünschten Funktionen nötig sind (§
 <p>Mehr dazu in der <a href="privacy.html">Datenschutzerklärung</a>.</p>
 """
 
-STATUS = """<h1>Systemstatus</h1>
-<p>Diese Seite wird nicht automatisch aktualisiert und zeigt keinen Live-Status. Wenn etwas nicht
-funktioniert, schreib uns über die <a href="contact.html">Kontaktseite</a>.</p>
-<p>Der Server kann nach längerer Inaktivität einige Sekunden zum Aufwachen brauchen.</p>
-"""

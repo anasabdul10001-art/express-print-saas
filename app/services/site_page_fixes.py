@@ -12,7 +12,24 @@ import re
 from sqlalchemy.orm import Session
 
 from app.models.site_page import SitePage
-from app.services import legal_texts
+from app.services import legal_texts, public_texts
+
+# Phase 2 (22.12.2026): pages still carrying their old placeholder text are
+# replaced by the published text in public_texts.py. The marker is a sentence
+# only the old placeholder had; a page rewritten by the admin in their own
+# words does not carry it and is left alone.
+OLD_PLACEHOLDERS = {
+    "about": ("hilft eBay-Verkäufern, Bestellungen, Produkte und den Versand an einem Ort", public_texts.ABOUT),
+    "contact": ("Wir helfen dir gerne weiter", public_texts.CONTACT),
+    "faq": ("Frage: Wie verbinde ich mein eBay-Konto?", public_texts.FAQ),
+    "help": ("Hier findest du die schnellsten Wege zu Antworten", public_texts.HELP),
+    "partners": ("profitierst davon", public_texts.PARTNERS),
+    "changelog": ("Bald verfügbar: weitere Marktplatz-Integrationen", public_texts.CHANGELOG),
+    "integrations": ("Geplant: weitere Marktplatz- und Buchhaltungs-Integrationen", public_texts.INTEGRATIONS),
+    "careers": ("NettoDesk wächst", public_texts.CAREERS),
+    "blog": ("Hier werden künftig Tipps", public_texts.BLOG),
+    "status": ("wird nicht automatisch aktualisiert", public_texts.STATUS),
+}
 
 DRAFT = "[PLATZHALTER"
 
@@ -21,8 +38,11 @@ INVENTED_QUOTE = re.compile(r"mehrere\s+Stunden\s+manuellen\s+Etikettendruck\s+e
 
 CUSTOMERS_PAGE = (
     "<h1>Erfolgsgeschichten</h1>\n"
-    "<p>Hier veröffentlichen wir Erfahrungsberichte, sobald es echte gibt.</p>\n"
-    '<p>Du nutzt NettoDesk und möchtest berichten? <a href="contact.html">Schreib uns</a>.</p>'
+    "<p>Hier veröffentlichen wir Erfahrungsberichte, sobald es echte gibt. Erfundene "
+    "Zitate oder Zahlen von Kunden, die es nicht gibt, wirst du hier nicht finden.</p>\n"
+    "<p>Du nutzt NettoDesk und möchtest berichten, was es dir im Alltag bringt – zum "
+    "Beispiel beim Etikettendruck oder beim Gewinn pro Artikel? "
+    '<a href="contact.html">Schreib uns</a>, wir freuen uns über jede echte Rückmeldung.</p>'
 )
 
 # the withdrawal page no longer applies, so the FAQ must not point to it
@@ -39,16 +59,23 @@ def _replacement(slug: str, content: str) -> str | None:
         return legal_texts.IMPRESSUM
     if slug == "contact" and draft:
         return legal_texts.CONTACT
-    if slug == "policies" and (draft or "kostenlose Testphase" in " ".join(content.split())):
-        # pricing model changed 22.12.2026: free plan instead of a trial
+    if slug == "policies" and (draft or "kostenlose Testphase" in " ".join(content.split())
+                               or ("30 Bestellungen pro Monat" in content and "Einführungspreis" not in content)):
+        # pricing model changed 22.12.2026: free plan instead of a trial,
+        # then the launch price was written into § 4 (phase 2)
         return legal_texts.policies()
+    if slug in OLD_PLACEHOLDERS:
+        marker, published = OLD_PLACEHOLDERS[slug]
+        if marker in " ".join(content.split()):
+            return published
     if slug == "withdrawal" and (draft or "Muster-Widerrufsformular" in content):
         return legal_texts.WITHDRAWAL
     if slug == "cookies" and ("Sitzungs-Token" in content or "insbesondere" in content or OLD_COOKIE_ITEM in content):
         return legal_texts.COOKIES
     if slug == "status" and "per E-Mail an betroffene" in " ".join(content.split()):
-        return legal_texts.STATUS
-    if slug == "customers" and INVENTED_QUOTE.search(content):
+        return public_texts.STATUS
+    if slug == "customers" and (INVENTED_QUOTE.search(content)
+                                or ("sobald es echte gibt" in content and "Erfundene" not in content)):
         return CUSTOMERS_PAGE
     return None
 
