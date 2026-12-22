@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+from app.database import SessionLocal
+from app.models.site_page import SitePage
 from app.routers.plans import DEFAULT_SITE_PAGES
 from app.services import legal_texts, public_texts, site_page_fixes
 
@@ -73,11 +75,106 @@ def test_old_placeholder_pages_are_replaced_but_admin_text_is_kept():
     assert site_page_fixes.corrected("partners", old_partners) == public_texts.PARTNERS
 
 
+def test_live_seed_pages_are_replaced():
+    """The stored texts the live check found after the phase 2 deploy.
+
+    The database was seeded with an earlier generation of defaults than the
+    ones the first markers were taken from, so faq, changelog and
+    integrations kept showing the old text live. These are the exact old
+    sentences seen live; each must now become the phase 2 text.
+    """
+    live_faq = ("<h2>Unterstützt ihr andere Marktplätze außer eBay?</h2>"
+                "<p>Aktuell liegt unser Fokus auf eBay. Weitere Marktplätze sind geplant.</p>")
+    fixed = site_page_fixes.corrected("faq", live_faq)
+    assert fixed == public_texts.FAQ
+    assert "Welche Plattformen kann ich verbinden?" in fixed and "Heute eBay" in fixed
+
+    live_changelog = ("<h2>2026-09 — Erste öffentliche Version</h2>"
+                      "<p>Diese Seite wird laufend über die Seitenverwaltung im "
+                      "Super-Admin-Bereich aktualisiert.</p>")
+    fixed = site_page_fixes.corrected("changelog", live_changelog)
+    assert fixed == public_texts.CHANGELOG
+    assert "Dezember 2026" in fixed and "Ersatzlieferungen" in fixed
+
+    live_integrations = ("<h2>Geplant</h2><p>Weitere Marktplatz- und "
+                         "Buchhaltungs-Integrationen sind in Planung.</p>")
+    fixed = site_page_fixes.corrected("integrations", live_integrations)
+    assert fixed == public_texts.INTEGRATIONS
+    assert "noch <strong>nicht verfügbar</strong>" in fixed
+
+
+def test_seed_generation_of_the_other_pages_is_replaced_too():
+    """about, careers and contact carried the same seed generation."""
+    seed_about = ("<p>Express Print wurde aus einem ganz konkreten Problem heraus "
+                  "gebaut: Als eBay-Verkäufer verbringt man zu viel Zeit.</p>")
+    assert site_page_fixes.corrected("about", seed_about) == public_texts.ABOUT
+    seed_careers = "<p>Express Print wächst - aktuell haben wir keine offenen Stellen.</p>"
+    assert site_page_fixes.corrected("careers", seed_careers) == public_texts.CAREERS
+    seed_contact = ("<p>Wir sind für dich da - schreib uns einfach.</p>"
+                    "<p>[PLATZHALTER: Firmenname]</p>")
+    assert site_page_fixes.corrected("contact", seed_contact) == public_texts.CONTACT
+    # the short legal contact text an earlier correction stored also upgrades
+    assert site_page_fixes.corrected("contact", legal_texts.CONTACT) == public_texts.CONTACT
+    seed_help = "<h2>Print-Agent-Probleme</h2><p>Prüfe zuerst, ob dein Print-Agent online ist.</p>"
+    assert site_page_fixes.corrected("help", seed_help) == public_texts.HELP
+    seed_status = "<p>Diese Seite wird manuell durch das Express-Print-Team aktualisiert.</p>"
+    assert site_page_fixes.corrected("status", seed_status) == public_texts.STATUS
+    seed_blog = "<p>Der Blog startet in Kürze.</p>"
+    assert site_page_fixes.corrected("blog", seed_blog) == public_texts.BLOG
+    seed_customers = "<p>Platzhalter-Inhalt - hier können echte Kundenstimmen ergänzt werden.</p>"
+    assert site_page_fixes.corrected("customers", seed_customers) == site_page_fixes.CUSTOMERS_PAGE
+
+
+def test_admin_written_pages_are_not_touched_by_the_new_markers():
+    own = {
+        "faq": "<h2>Wie erreiche ich euch?</h2><p>Am schnellsten per E-Mail, wir antworten selbst.</p>",
+        "changelog": "<h2>Januar 2027</h2><p>Unser eigener Eintrag, von Hand geschrieben.</p>",
+        "integrations": "<p>Wir binden an, was unsere Kunden wirklich nutzen - mehr dazu bald hier.</p>",
+        "about": "Wir sind ein kleines Team aus Sachsen und schreiben das selbst.",
+        "careers": "<p>Gerade suchen wir niemanden, aber schreib uns gern trotzdem.</p>",
+        "contact": "<p>Ruf uns einfach an, die Nummer steht im Impressum.</p>",
+    }
+    for slug, text in own.items():
+        assert site_page_fixes.corrected(slug, text) == text, slug
+
+
+def test_published_phase2_texts_are_idempotent():
+    for slug, (_markers, published) in site_page_fixes.OLD_PLACEHOLDERS.items():
+        assert site_page_fixes.corrected(slug, published) == published, slug
+
+
 def test_phase1_policies_gain_the_launch_price():
     phase1 = "<p>Der kostenlose Plan umfasst 30 Bestellungen pro Monat.</p>"
     fixed = site_page_fixes.corrected("policies", phase1)
     assert "Einführungspreis 9,99 €" in fixed
     assert site_page_fixes.corrected("policies", fixed) == fixed  # idempotent
+
+
+def test_apply_replaces_the_stored_live_pages_once(client):
+    stored = {
+        "faq": "<h2>Unterstützt ihr andere Marktplätze außer eBay?</h2>"
+               "<p>Aktuell liegt unser Fokus auf eBay.</p>",
+        "changelog": "<h2>2026-09 — Erste öffentliche Version</h2>",
+        "integrations": "<p>Weitere Marktplatz- und Buchhaltungs-Integrationen "
+                        "sind in Planung.</p>",
+        "about": "<p>Express Print wurde aus einem ganz konkreten Problem "
+                 "heraus gebaut.</p>",
+        "careers": "<p>Express Print wächst.</p>",
+        "blog": "Unser eigener Blog-Text, von Hand geschrieben.",
+    }
+    with SessionLocal() as db:
+        for slug, content in stored.items():
+            db.add(SitePage(slug=slug, title=slug, content=content))
+        db.commit()
+        assert site_page_fixes.apply(db) == 5
+        assert site_page_fixes.apply(db) == 0  # idempotent
+        pages = {p.slug: p.content for p in db.query(SitePage).all()}
+    assert "Heute eBay" in pages["faq"]
+    assert "Dezember 2026" in pages["changelog"] and "Ersatzlieferungen" in pages["changelog"]
+    assert "nicht verfügbar" in pages["integrations"]
+    assert pages["about"] == public_texts.ABOUT
+    assert pages["careers"] == public_texts.CAREERS
+    assert pages["blog"] == stored["blog"]  # admin text untouched
 
 
 def test_internal_links_in_public_texts_open():
