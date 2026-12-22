@@ -338,6 +338,31 @@ html.nav-collapsed body.nd-dash .nav a,html.nav-collapsed body.nd-dash .nav-togg
 html.nav-collapsed body.nd-dash .logout{justify-content:center;padding-left:0;padding-right:0}
 html.nav-collapsed body.nd-dash .user-card{justify-content:center;padding-left:0;padding-right:0}
 html.nav-collapsed body.nd-dash .side-actions{justify-content:center;padding:0}
+/* Short laptop windows: the sticky 100vh sidebar is taller than its content
+   (nav alone ~595px), so the foot with "Abmelden" used to sit below the fold
+   with no way to scroll to it. Let the nav shrink and scroll internally and
+   keep logo, toggle and foot (user card, language, Admin, Abmelden) pinned
+   and always visible instead. */
+body.nd-dash .sidebar{min-height:0}
+body.nd-dash .sidebar .logo,body.nd-dash .sidebar .nav-toggle,
+body.nd-dash .side-foot{flex:0 0 auto}
+body.nd-dash .sidebar .nav{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;
+  scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+/* The Admin link is injected into this row for superadmins; without wrapping
+   it squeezed "Abmelden" past the sidebar edge. Wrap instead of overflowing. */
+body.nd-dash .side-actions{flex-wrap:wrap}
+body.nd-dash .side-actions a[href="admin.html"]{display:inline-flex;align-items:center;gap:6px;
+  font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap;min-height:36px}
+body.nd-dash .side-actions a[href="admin.html"]:hover{color:var(--orange-dark)}
+body.nd-dash .side-actions a[href="admin.html"] svg{flex:0 0 18px}
+/* Collapsed rail: the label is hidden there, so the icon must show — it was
+   display:none everywhere, leaving a 0px-wide invisible logout button. */
+html.nav-collapsed body.nd-dash .logout{display:inline-flex;align-items:center;
+  justify-content:center;min-width:36px}
+html.nav-collapsed body.nd-dash .logout svg{display:block;width:18px;height:18px}
+@media (max-width:820px){
+  body.nd-dash .sidebar .nav{flex:none;overflow:visible}
+}
 body.nd-dash .user-card{width:100%;text-align:left}
 body.nd-dash .user-card .avatar{overflow:hidden}
 body.nd-dash .user-card .avatar img{width:100%;height:100%;object-fit:cover}
