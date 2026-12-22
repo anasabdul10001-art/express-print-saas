@@ -34,6 +34,16 @@ class InternetmarkeOutcomeUnknown(InternetmarkeError):
     """The checkout was sent, but whether money was taken is not known."""
 
 
+class InsufficientBalance(InternetmarkeError):
+    """The Portokasse balance is known and too small: clearly nothing was charged,
+    so the purchase may safely wait for a top-up and then run by itself."""
+
+    def __init__(self, wallet_cents: int, price_cents: int):
+        super().__init__("Das Guthaben deiner Portokasse reicht nicht aus.")
+        self.wallet_cents = wallet_cents
+        self.price_cents = price_cents
+
+
 @dataclass
 class Session:
     token: str

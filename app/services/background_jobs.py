@@ -1,8 +1,10 @@
 """One background loop for the small recurring services: the morning alert e-mail
 (alert_email_service.py), the automatic buyer feedback (feedback_service.py), the
 replies to positive feedback (feedback_reply_service.py), the automatic acknowledgement of new buyer messages (auto_ack_service.py), the daily
-data point of tracked search terms (market_snapshot_service.py) and the open returns
-and inquiries for the bell (ebay_return_service.py, ebay_inquiry_service.py).
+data point of tracked search terms (market_snapshot_service.py), the open returns
+and inquiries for the bell (ebay_return_service.py, ebay_inquiry_service.py) and
+the stamps waiting for a Portokasse top-up (routers/internetmarke.py - only
+accounts with waiting stamps are asked at Deutsche Post).
 Off with BACKGROUND_JOBS_ENABLED=false (the tests run each service themselves)."""
 
 import logging
@@ -17,8 +19,16 @@ log = logging.getLogger("background_jobs")
 LOOP_SECONDS = 300  # buyers should get the acknowledgement quickly; the other jobs pace themselves
 
 
+def _portokasse_balance(db) -> None:
+    from app.routers import internetmarke  # late: the router itself imports a lot of the app
+    internetmarke.run_balance_retries(db)
+
+
 def run_once() -> None:
-    for name, job in (("alert e-mail", alert_email_service.run_due), ("feedback", feedback_service.run_due),
+    # The Portokasse check runs first, so its timing after a restart is the
+    # loop's own first tick (90 seconds after start, see start() below).
+    for name, job in (("portokasse balance", _portokasse_balance),
+                      ("alert e-mail", alert_email_service.run_due), ("feedback", feedback_service.run_due),
                       ("feedback replies", feedback_reply_service.run_due),
                       ("auto ack", auto_ack_service.run_due), ("market snapshot", market_snapshot_service.run_due),
                       ("returns", ebay_return_service.run_due), ("inquiries", ebay_inquiry_service.run_due),
