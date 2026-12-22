@@ -15,20 +15,47 @@ from app.models.site_page import SitePage
 from app.services import legal_texts, public_texts
 
 # Phase 2 (22.12.2026): pages still carrying their old placeholder text are
-# replaced by the published text in public_texts.py. The marker is a sentence
-# only the old placeholder had; a page rewritten by the admin in their own
-# words does not carry it and is left alone.
+# replaced by the published text in public_texts.py. The markers are sentences
+# only the old texts had; a page rewritten by the admin in their own words
+# does not carry them and is left alone.
+#
+# There are two generations of old text: the defaults that used to live in
+# routers/plans.py, and the earlier seed texts the live database was actually
+# filled with (found by the live check after the phase 2 deploy: faq,
+# changelog and integrations still showed the seed generation, and about,
+# careers and contact carried the same generation). Every slug therefore
+# lists markers from both generations, including the exact sentences seen
+# live, so either stored version is recognised.
 OLD_PLACEHOLDERS = {
-    "about": ("hilft eBay-Verkäufern, Bestellungen, Produkte und den Versand an einem Ort", public_texts.ABOUT),
-    "contact": ("Wir helfen dir gerne weiter", public_texts.CONTACT),
-    "faq": ("Frage: Wie verbinde ich mein eBay-Konto?", public_texts.FAQ),
-    "help": ("Hier findest du die schnellsten Wege zu Antworten", public_texts.HELP),
-    "partners": ("profitierst davon", public_texts.PARTNERS),
-    "changelog": ("Bald verfügbar: weitere Marktplatz-Integrationen", public_texts.CHANGELOG),
-    "integrations": ("Geplant: weitere Marktplatz- und Buchhaltungs-Integrationen", public_texts.INTEGRATIONS),
-    "careers": ("NettoDesk wächst", public_texts.CAREERS),
-    "blog": ("Hier werden künftig Tipps", public_texts.BLOG),
-    "status": ("wird nicht automatisch aktualisiert", public_texts.STATUS),
+    "about": (("hilft eBay-Verkäufern, Bestellungen, Produkte und den Versand an einem Ort",
+               "wurde aus einem ganz konkreten Problem heraus gebaut",
+               "Fokus auf die Kernprobleme von eBay-Verkäufern"), public_texts.ABOUT),
+    "contact": (("Wir helfen dir gerne weiter",
+                 "Wir sind für dich da"), public_texts.CONTACT),
+    "faq": (("Frage: Wie verbinde ich mein eBay-Konto?",
+             "Unterstützt ihr andere Marktplätze außer eBay?",
+             "Aktuell liegt unser Fokus auf eBay"), public_texts.FAQ),
+    "help": (("Hier findest du die schnellsten Wege zu Antworten",
+              "Print-Agent-Probleme"), public_texts.HELP),
+    "partners": (("profitierst davon",
+                  "Konditionen individuell mit dir ab"), public_texts.PARTNERS),
+    "changelog": (("Bald verfügbar: weitere Marktplatz-Integrationen",
+                   "Erste öffentliche Version",
+                   "Neue Preisseite mit live geladenen Plänen",
+                   "wird laufend über die Seitenverwaltung"), public_texts.CHANGELOG),
+    "integrations": (("Geplant: weitere Marktplatz- und Buchhaltungs-Integrationen",
+                      "Weitere Marktplatz- und Buchhaltungs-Integrationen sind in Planung",
+                      "verbindet sich direkt mit den Werkzeugen, die du als eBay-Verkäufer"),
+                     public_texts.INTEGRATIONS),
+    "careers": (("NettoDesk wächst",
+                 "Express Print wächst",
+                 "Direkter Einfluss auf ein Produkt, das echten eBay-Verkäufern täglich Zeit spart"),
+                public_texts.CAREERS),
+    "blog": (("Hier werden künftig Tipps",
+              "Der Blog startet in Kürze"), public_texts.BLOG),
+    "status": (("wird nicht automatisch aktualisiert",
+                "wird manuell durch das",
+                "per E-Mail an betroffene"), public_texts.STATUS),
 }
 
 DRAFT = "[PLATZHALTER"
@@ -57,6 +84,14 @@ def _replacement(slug: str, content: str) -> str | None:
     draft = DRAFT in content
     if slug == "impressum" and (draft or "consumers/odr" in content):
         return legal_texts.IMPRESSUM
+    if slug in OLD_PLACEHOLDERS:
+        # before the contact draft rule, so the stored seed contact page
+        # (placeholder address, old wording) becomes the phase 2 text in
+        # one pass instead of the short legal text first
+        markers, published = OLD_PLACEHOLDERS[slug]
+        flat = " ".join(content.split())
+        if any(marker in flat for marker in markers):
+            return published
     if slug == "contact" and draft:
         return legal_texts.CONTACT
     if slug == "policies" and (draft or "kostenlose Testphase" in " ".join(content.split())
@@ -64,17 +99,12 @@ def _replacement(slug: str, content: str) -> str | None:
         # pricing model changed 22.12.2026: free plan instead of a trial,
         # then the launch price was written into § 4 (phase 2)
         return legal_texts.policies()
-    if slug in OLD_PLACEHOLDERS:
-        marker, published = OLD_PLACEHOLDERS[slug]
-        if marker in " ".join(content.split()):
-            return published
     if slug == "withdrawal" and (draft or "Muster-Widerrufsformular" in content):
         return legal_texts.WITHDRAWAL
     if slug == "cookies" and ("Sitzungs-Token" in content or "insbesondere" in content or OLD_COOKIE_ITEM in content):
         return legal_texts.COOKIES
-    if slug == "status" and "per E-Mail an betroffene" in " ".join(content.split()):
-        return public_texts.STATUS
     if slug == "customers" and (INVENTED_QUOTE.search(content)
+                                or "Platzhalter-Inhalt - hier können echte Kundenstimmen" in content
                                 or ("sobald es echte gibt" in content and "Erfundene" not in content)):
         return CUSTOMERS_PAGE
     return None
