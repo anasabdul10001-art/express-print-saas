@@ -119,7 +119,7 @@ def test_browser_print_dialog_opens_with_loaded_image():
     image on an exact-size @page inside an off-screen rendered iframe,
     printed only after the image decoded, no new tab."""
     from pathlib import Path
-    orders = (Path(__file__).parent.parent / "frontend/app/orders.html").read_text()
+    orders = (Path(__file__).parent.parent / "frontend/app/orders.html").read_text(encoding="utf-8")
     section = orders[orders.index("function browserPrintHtml"):
                      orders.index("function browserPrintSelected")]
     assert "format=png" in section
@@ -127,7 +127,8 @@ def test_browser_print_dialog_opens_with_loaded_image():
     assert "img.decode()" in section
     assert "win.print()" in section
     assert "left:-10000px" in section
-    assert "display:none" not in section
+    code = "\n".join(line for line in section.splitlines() if not line.strip().startswith("//"))
+    assert "display:none" not in code  # a comment there explains why
     assert "window.open" not in section
     assert "Strg+P" not in orders
 

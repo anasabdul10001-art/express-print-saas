@@ -115,6 +115,12 @@ def test_seed_generation_of_the_other_pages_is_replaced_too():
     assert site_page_fixes.corrected("contact", seed_contact) == public_texts.CONTACT
     # the short legal contact text an earlier correction stored also upgrades
     assert site_page_fixes.corrected("contact", legal_texts.CONTACT) == public_texts.CONTACT
+
+
+def test_an_edited_contact_page_is_not_reset_at_the_next_start():
+    edited = public_texts.CONTACT.replace("<h2>Damit", "<p>Montag bis Freitag, 9 bis 17 Uhr.</p>\n<h2>Damit")
+    assert edited != public_texts.CONTACT
+    assert site_page_fixes.corrected("contact", edited) == edited
     seed_help = "<h2>Print-Agent-Probleme</h2><p>Prüfe zuerst, ob dein Print-Agent online ist.</p>"
     assert site_page_fixes.corrected("help", seed_help) == public_texts.HELP
     seed_status = "<p>Diese Seite wird manuell durch das Express-Print-Team aktualisiert.</p>"
