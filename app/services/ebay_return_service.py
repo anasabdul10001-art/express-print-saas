@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.models.ebay_account import EbayAccount
 from app.models.ebay_return import EbayReturn
 from app.models.order import Order
+from app.models.replacement import ReplacementShipment
 from app.services import ebay_oauth_service, ebay_signing_service
 
 log = logging.getLogger("ebay_returns")
@@ -218,6 +219,15 @@ def fetch(account: EbayAccount, db: Session) -> list[dict]:
     _remember(db, account, members, orders)
     sent = {r for (r,) in db.query(EbayReturn.return_id).filter(
         EbayReturn.ebay_account_id == account.id, EbayReturn.refund_sent_at.isnot(None))}
+    # Replacement shipments recorded in NettoDesk for these orders, so the page can
+    # show "Ersatzartikel geschickt" as its own section (eBay knows nothing of them).
+    replacements: dict = {}
+    if orders:
+        for shipment in db.query(ReplacementShipment).filter(
+                ReplacementShipment.tenant_id == account.tenant_id,
+                ReplacementShipment.order_id.in_([o.id for o in orders.values()]),
+        ).order_by(ReplacementShipment.created_at).all():
+            replacements.setdefault(shipment.order_id, []).append(shipment)
     out = []
     for member in members:
         created = member.get("creationInfo") or {}
@@ -250,6 +260,11 @@ def fetch(account: EbayAccount, db: Session) -> list[dict]:
             "restockable": bool((refunded or status == "ITEM_DELIVERED") and order and not order.item_returned_to_stock and order.status != "canceled"
                                 and quantity == sum(i.quantity for i in order.items)),
             "restocked": bool(order and order.item_returned_to_stock),
+            "replacement_sent": bool(order and replacements.get(order.id)),
+            "replacement_count": len(replacements.get(order.id, [])) if order else 0,
+            "replacement_date": (replacements[order.id][-1].created_at.isoformat()
+                                 if order and replacements.get(order.id)
+                                 and replacements[order.id][-1].created_at else None),
         })
     out.sort(key=lambda r: r["date"] or "", reverse=True)
     out.sort(key=lambda r: (r["respond_by"] or "9998") if r["open"] else "9999")  # stable: closed ones stay by date

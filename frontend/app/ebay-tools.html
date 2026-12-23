@@ -47,6 +47,25 @@
         .nd-details-body { margin-top: .5rem; }
         .nd-ring { box-shadow: 0 0 0 2px rgba(244,128,80,.55) !important; }
 
+        /* returns-clear-sections-v1: open first, then refunded / replacement / closed,
+           a time filter on top, and secondary card actions behind one "Mehr" button */
+        .nd-case-filter { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+        .nd-case-filter .nd-filter-label { font-size: .875rem; font-weight: 700; color: #6E5847; }
+        .nd-case-filter button { padding: .375rem .75rem; border-radius: 999px; border: 1px solid #F0DFCE; background: #fff; color: #6E5847; font-size: .8125rem; font-weight: 600; }
+        .nd-case-filter button[aria-pressed="true"] { background: #F48050; border-color: transparent; color: #fff; }
+        .nd-case-filter button:focus-visible { outline: 3px solid rgba(244,128,80,.55); outline-offset: 2px; }
+        .nd-filter-note { font-size: .75rem; line-height: 1rem; color: #8A7466; }
+        .nd-section { margin-top: 1.25rem; }
+        .nd-section-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+        .nd-section-head h2 { font-size: 1.125rem; line-height: 1.75rem; font-weight: 800; }
+        .nd-count { min-width: 1.5rem; padding: .0625rem .5rem; border-radius: 999px; background: #FBE3D3; color: #A8431F; font-size: .8125rem; font-weight: 800; text-align: center; }
+        .nd-section-open .nd-count { background: #F48050; color: #fff; }
+        .nd-section-hint { font-size: .8125rem; line-height: 1.125rem; color: #8A7466; margin-bottom: .5rem; }
+        .nd-subhead { font-size: .9375rem; font-weight: 700; color: #6E5847; margin: .75rem 0 .5rem; }
+        .nd-empty-box { padding: .75rem 1rem; border: 1px dashed #F0DFCE; border-radius: 14px; background: #fff; font-size: .875rem; color: #8A7466; }
+        .nd-more-row { border-top: 1px solid #F6E8D8; margin-top: .25rem; padding-top: .5rem; }
+        .nd-btn.nd-more-toggle { border-style: dashed; color: #6E5847; }
+
         /* --- Nachrichten toolbar --- */
         .nd-chat-toolbar { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1.25rem; row-gap: .5rem; font-size: .875rem; line-height: 1.25rem; color: #6E5847; }
         .nd-chat-tool { display: flex; align-items: center; gap: .5rem; }
@@ -627,15 +646,23 @@ function returnCard(r, i) {
     const button = (action, text, strong) => `<button onclick="answerReturn(${i}, '${action}', this)" aria-pressed="false" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
     const form = (action, text, strong) => `<button onclick="openForm(${i}, '${action}', this)" aria-pressed="false" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
     const missing = r.due ? [["refund", "Geld erstatten"], ["partial", "Teilerstattung"], ["decline", "Ablehnen"]].filter(([a]) => !r.actions.includes(a)).map(([, t]) => t) : [];
-    const buttons = [
+    // Only the next step and the message stay visible; everything else is behind "Mehr".
+    const primary = [
         r.actions.includes("approve") ? button("approve", "Rückgabe annehmen", true) : "",
         r.actions.includes("received") ? button("received", "Ware ist angekommen", true) : "",
-        r.actions.includes("rma") ? form("rma", "Rücksendenummer angeben…") : "",
-        r.actions.includes("refund") ? form("refund", "Geld erstatten…", !r.actions.includes("approve") && !r.actions.includes("received")) : "",
+        r.actions.includes("rma") ? form("rma", "Rücksendenummer angeben…", true) : "",
+        r.actions.includes("refund") ? form("refund", "Geld erstatten…", !r.actions.includes("approve") && !r.actions.includes("received") && !r.actions.includes("rma")) : "",
+        r.restockable ? `<button onclick="restock(${i}, this)" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Ware zurück ins Lager</button>` : "",
+        `<button id="msg-open-${i}" onclick="toggleMessage(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button>`,
+    ].join("");
+    const more = [
         r.actions.includes("partial") ? form("partial", "Teilerstattung anbieten…") : "",
         r.actions.includes("decline") ? form("decline", "Ablehnen…") : "",
         r.actions.includes("escalate") ? form("escalate", "eBay einschalten…") : "",
-        r.restockable ? `<button onclick="restock(${i}, this)" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Ware zurück ins Lager</button>` : "",
+        r.open && r.order_id ? `<button onclick="toggleReplacement(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-orange-300 text-orange-800">Ersatzartikel verschicken</button>` : "",
+        `<button onclick="toggleVerlauf('return', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>`,
+        `<button onclick="blockBuyer(${JSON.stringify(r.buyer || "")}, this)" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button>`,
+        `<a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">Bei eBay ansehen</a>`,
     ].join("");
     return `<div id="return-${esc(r.id)}" class="nd-card ${urgent ? "nd-urgent-card" : ""} bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
         <div class="nd-card-head flex flex-wrap justify-between gap-2">
@@ -648,7 +675,9 @@ function returnCard(r, i) {
         ${r.refunded ? `<div class="nd-card-meta text-slate-600">Erstattet: ${euro(r.refunded)}</div>` : r.refund_sent ? `<div class="nd-card-meta text-slate-600">Erstattung an eBay geschickt.</div>` : r.open && r.estimated ? `<div class="nd-card-meta text-slate-600">Voraussichtliche Erstattung: ${euro(r.estimated)}</div>` : ""}
         ${r.rma ? `<div class="nd-card-meta text-slate-600">eBay verlangt hier eine Rücksendenummer.</div>` : ""}
         ${r.restocked ? `<div class="nd-ok text-emerald-700">Ware ist wieder im Lager.</div>` : ""}
-        <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">${buttons}<button id="msg-open-${i}" onclick="toggleMessage(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button><button onclick="toggleVerlauf('return', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>${r.open && r.order_id ? `<button onclick="toggleReplacement(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-orange-300 text-orange-800">Ersatzartikel verschicken</button>` : ""}<button onclick="blockBuyer(${JSON.stringify(r.buyer || "")}, this)" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button><a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">Bei eBay ansehen</a></div>
+        ${r.replacement_sent ? `<div class="nd-ok text-emerald-700">Ersatzartikel geschickt${r.replacement_date ? ` am ${esc(deDate(r.replacement_date))}` : ""}${r.replacement_count > 1 ? ` (${esc(r.replacement_count)}×)` : ""}.</div>` : ""}
+        <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">${primary}<button onclick="toggleMore('return', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-more-toggle text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Mehr ▾</button></div>
+        <div id="more-box-return-${i}" class="nd-btn-row nd-more-row hidden flex flex-wrap items-center gap-2">${more}</div>
         ${missing.length ? `<div class="nd-small-muted text-xs text-slate-500">eBay bietet für diese Rückgabe gerade nicht an: ${missing.join(", ")}.</div>` : ""}
         <div id="act-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
         <div id="msg-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
@@ -906,6 +935,16 @@ async function restock(i, button) {
     } catch (e) { banner(e instanceof TypeError ? "Keine Verbindung. Bitte die Seite neu laden." : e.message, true); setBusy(button, false); }
 }
 
+// Secondary actions of a card, behind one clear "Mehr" button.
+function toggleMore(kind, i, button) {
+    const box = document.getElementById(`more-box-${kind}-${i}`);
+    const show = box.classList.contains("hidden");
+    box.classList.toggle("hidden", !show);
+    button.setAttribute("aria-expanded", show);
+    button.textContent = show ? "Weniger ▴" : "Mehr ▾";
+    if (show) markSelected(button); else unmark(button);
+}
+
 // --- Verlauf, Nachricht an Käufer (Anfrage), Ersatzartikel, Käufer blockieren ---
 async function blockBuyer(name, button) {
     if (!name) return;
@@ -1023,6 +1062,9 @@ function inquiryCard(q, i) {
         ${q.amount ? `<div class="nd-card-meta text-slate-600">Betrag: ${euro(q.amount)}</div>` : ""}
         <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">
             <button onclick="toggleInquiryMessage(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht senden</button>
+            <button onclick="toggleMore('inquiry', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-more-toggle text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Mehr ▾</button>
+        </div>
+        <div id="more-box-inquiry-${i}" class="nd-btn-row nd-more-row hidden flex flex-wrap items-center gap-2">
             <button onclick="toggleVerlauf('inquiry', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>
             <button onclick="blockBuyer(${JSON.stringify(q.buyer || "")}, this)" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button>
             ${q.open ? `<a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="https://www.ebay.de/sh/ord">Bei eBay ansehen</a>` : ""}
@@ -1031,33 +1073,84 @@ function inquiryCard(q, i) {
         <div id="verlauf-box-inquiry-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
     </div>`;
 }
+// Clear sections instead of one mixed list: open (act now) first, then by outcome.
+// Every return sits in exactly one section. eBay only hands out the last 90 days,
+// so "1 Jahr" shows everything eBay gives and says so instead of pretending.
+let CASE_FILTER = "all", CASE_DATA = null;
+const CASE_FILTERS = [["all", "Alle"], ["7", "1 Woche"], ["30", "1 Monat"], ["60", "2 Monate"], ["365", "1 Jahr"]];
+function inCaseFilter(date) {
+    if (CASE_FILTER === "all" || CASE_FILTER === "365" || !date) return true;
+    return Date.now() - new Date(date).getTime() <= Number(CASE_FILTER) * 86400000;
+}
+function returnSection(r) {
+    if (r.refunded || r.refund_sent) return "refunded";
+    if (r.replacement_sent) return "replacement";
+    return r.open ? "open" : "closed";
+}
+function setCaseFilter(value, button) {
+    CASE_FILTER = value;
+    renderCases();
+}
+function caseSection(key, title, hint, list, emptyText, errors) {
+    const cards = list.map(r => returnCard(r, RETURNS.indexOf(r))).join("");
+    return `<section class="nd-section ${key === "open" ? "nd-section-open" : ""}" id="section-${key}">
+        <div class="nd-section-head"><h2>${title}</h2><span class="nd-count">${list.length}</span></div>
+        <p class="nd-section-hint">${hint}</p>
+        ${cards ? numbered(cards) : errors ? "" : `<p class="nd-empty-box">${emptyText}</p>`}
+    </section>`;
+}
+function renderCases() {
+    const { back, d, others } = CASE_DATA;
+    const label = { cancellation: "Stornierung", dispute: "Zahlungsstreit" };
+    const period = CASE_FILTER !== "all" && CASE_FILTER !== "365";
+    const empty = text => period ? "In diesem Zeitraum gibt es hier keine Rückgaben." : text;
+    const groups = { open: [], refunded: [], replacement: [], closed: [] };
+    let hiddenOpen = 0;
+    for (const r of RETURNS) {
+        if (!inCaseFilter(r.date)) { if (returnSection(r) === "open") hiddenOpen++; continue; }
+        groups[returnSection(r)].push(r);
+    }
+    const inquiries = open => INQUIRIES.filter(q => q.open === open && inCaseFilter(q.date));
+    const openInquiries = inquiries(true), closedInquiries = inquiries(false);
+    const shownOthers = others.filter(c => inCaseFilter(c.date));
+    panel.innerHTML = errorsBox([...back.errors, ...d.errors]) + `
+        <div class="nd-case-filter" role="group" aria-label="Zeitraum">
+            <span class="nd-filter-label">Zeitraum:</span>
+            ${CASE_FILTERS.map(([value, text]) => `<button onclick="setCaseFilter('${value}', this)" aria-pressed="${CASE_FILTER === value}">${text}</button>`).join("")}
+        </div>
+        <p class="nd-filter-note">${CASE_FILTER === "365"
+            ? "eBay gibt hier nur die letzten 90 Tage heraus. Ältere Rückgaben siehst du direkt bei eBay."
+            : "eBay zeigt hier nur die letzten 90 Tage."}</p>
+        ${caseSection("open", "Offene Rückgaben", "Hier musst du noch etwas tun." + (hiddenOpen ? ` ${hiddenOpen} ältere offene Rückgabe${hiddenOpen > 1 ? "n sind" : " ist"} durch den Zeitfilter ausgeblendet.` : ""), groups.open, empty("Keine offenen Rückgaben. Alles erledigt."), back.errors.length)}
+        ${caseSection("refunded", "Erstattet", "Das Geld ist an den Käufer zurückgegangen.", groups.refunded, empty("Noch nichts erstattet."), back.errors.length)}
+        ${caseSection("replacement", "Ersatzartikel geschickt", "Der Käufer hat einen Ersatzartikel bekommen.", groups.replacement, empty("Noch kein Ersatzartikel geschickt."), back.errors.length)}
+        ${caseSection("closed", "Abgeschlossen", "Erledigt – hier ist nichts mehr zu tun.", groups.closed, empty("Keine abgeschlossenen Rückgaben."), back.errors.length)}
+        <section class="nd-section" id="section-inquiries">
+            <div class="nd-section-head"><h2>Artikel nicht erhalten</h2><span class="nd-count">${openInquiries.length + closedInquiries.length}</span></div>
+            <p class="nd-section-hint">Käufer sagt: Das Paket ist nicht angekommen.</p>
+            ${openInquiries.length ? `<h3 class="nd-subhead">Offen (${openInquiries.length})</h3>${numbered(openInquiries.map(q => inquiryCard(q, INQUIRIES.indexOf(q))).join(""))}` : ""}
+            ${closedInquiries.length ? `<h3 class="nd-subhead">Abgeschlossen (${closedInquiries.length})</h3>${numbered(closedInquiries.map(q => inquiryCard(q, INQUIRIES.indexOf(q))).join(""))}` : ""}
+            ${!openInquiries.length && !closedInquiries.length && !d.errors.length ? `<p class="nd-empty-box">${period ? "In diesem Zeitraum gibt es hier keine Anfragen." : "Keine Anfragen. Alles erledigt."}</p>` : ""}
+        </section>
+        <section class="nd-section" id="section-others">
+            <div class="nd-section-head"><h2>Stornierungen und Streitfälle</h2><span class="nd-count">${shownOthers.length}</span></div>
+            ${shownOthers.length ? numbered(shownOthers.map(c => `
+            <div class="nd-card nd-card-sm nd-card-head bg-white border border-slate-200 rounded-xl p-3 text-sm flex justify-between gap-3">
+                <span>${[`<b>${label[c.type]}</b>`, c.buyer && esc(c.buyer), c.detail && esc(c.detail)].filter(Boolean).join(" · ")}</span>
+                <span class="nd-chat-time text-slate-500">${[c.status, (c.date || "").slice(0, 10)].filter(Boolean).map(esc).join(" · ")}</span>
+            </div>`).join("")) : d.errors.length ? "" : `<p class="nd-empty-box">${period ? "In diesem Zeitraum gibt es hier keine Fälle." : "Keine Stornierungen oder Streitfälle."}</p>`}
+        </section>
+        ${messageEditor()}`;
+}
 async function showCases() {
     const [back, d] = await Promise.all([api("/ebay/returns"), api("/ebay/cases").catch(e => ({ items: [], errors: [e.message] }))]);
     RETURNS = back.items; MESSAGES = back.messages; STAGES = back.stages; AI = back.ai_configured; REASONS = back.escalate_reasons; FORM = {};
-    const label = { cancellation: "Stornierung", dispute: "Zahlungsstreit" };
     INQUIRIES = d.items.filter(c => c.type === "inquiry");
-    const inquiries = open => INQUIRIES.filter(c => c.open === open);
-    const others = d.items.filter(c => c.type !== "inquiry");
-    const cards = open => RETURNS.map((r, i) => r.open === open ? returnCard(r, i) : "").join("");
-    const closed = RETURNS.filter(r => !r.open).length;
-    panel.innerHTML = errorsBox([...back.errors, ...d.errors]) + `
-        <h2 class="nd-h2 text-lg font-bold">Offene Rückgaben</h2>
-        ${cards(true) ? numbered(cards(true)) : back.errors.length ? "" : "<p class='nd-empty-text text-slate-600'>Keine offenen Rückgaben.</p>"}
-        ${closed ? `<details id="closed-returns" class="nd-details"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Rückgaben der letzten 90 Tage (${closed})</summary><div class="nd-details-body mt-2">${numbered(cards(false))}</div></details>` : ""}
-        ${messageEditor()}
-        <h2 class="nd-h2 nd-h2-pad text-lg font-bold pt-4">Artikel nicht erhalten</h2>
-        ${inquiries(true).length ? numbered(inquiries(true).map((q, i) => inquiryCard(q, INQUIRIES.indexOf(q))).join("")) : d.errors.length ? "" : "<p class='nd-empty-text text-slate-600'>Keine offenen Anfragen.</p>"}
-        ${inquiries(false).length ? `<details id="closed-inquiries" class="nd-details"><summary class="cursor-pointer text-sm text-slate-600 py-2">Abgeschlossene Anfragen der letzten 90 Tage (${inquiries(false).length})</summary><div class="nd-details-body mt-2">${numbered(inquiries(false).map((q, i) => inquiryCard(q, INQUIRIES.indexOf(q))).join(""))}</div></details>` : ""}
-        <h2 class="nd-h2 nd-h2-pad text-lg font-bold pt-4">Stornierungen und Streitfälle</h2>
-        ${others.length ? numbered(others.map(c => `
-        <div class="nd-card nd-card-sm nd-card-head bg-white border border-slate-200 rounded-xl p-3 text-sm flex justify-between gap-3">
-            <span>${[`<b>${label[c.type]}</b>`, c.buyer && esc(c.buyer), c.detail && esc(c.detail)].filter(Boolean).join(" · ")}</span>
-            <span class="nd-chat-time text-slate-500">${[c.status, (c.date || "").slice(0, 10)].filter(Boolean).map(esc).join(" · ")}</span>
-        </div>`).join("")) : d.errors.length ? "" : "<p class='nd-empty-text text-slate-600'>Keine Fälle.</p>"}`;
+    CASE_DATA = { back, d, others: d.items.filter(c => c.type !== "inquiry") };
+    renderCases();
     const asked = new URLSearchParams(location.search);
     const card = document.getElementById("return-" + asked.get("return")) || document.getElementById("inquiry-" + asked.get("inquiry"));
     if (card) { // opened from the bell
-        if (card.closest("details")) card.closest("details").open = true;
         card.classList.add("nd-ring", "ring-2", "ring-orange-400");
         const show = () => card.scrollIntoView({ block: "center" });
         show();
