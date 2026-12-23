@@ -12,7 +12,7 @@
     <script src="auto-sync.js"></script>
     <script src="internetmarke.js?v=15"></script>
     <script src="../site-logo.js"></script>
-    <script src="../translations.js"></script>
+    <script src="../translations.js?v=discount1"></script>
     <script src="../i18n.js"></script>
     <script src="../list-numbers.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -1501,13 +1501,18 @@ async function markAll() {
                             </div>
                             <div class="text-right">
                                 <div class="text-brand-deep font-bold">${euro(total)}</div>
+                                ${Number(order.discount_amount) > 0 ? `<div class="text-xs text-slate-500">${t("orders.discount")} −${euro(order.discount_amount)}</div>` : ""}
+                                ${Number(order.delivery_amount) > 0 ? `<div class="text-xs text-slate-500">${t("orders.deliveryPaid")} +${euro(order.delivery_amount)}</div>` : ""}
+                                ${(Number(order.discount_amount) > 0 || Number(order.delivery_amount) > 0) && order.paid_amount !== null && order.paid_amount !== undefined ? `<div class="text-xs font-semibold text-slate-700">${t("orders.paid")} ${euro(order.paid_amount)}</div>` : ""}
                                 ${order.ebay_fees !== null && order.ebay_fees !== undefined ? `<div class="text-xs text-slate-500">${t("orders.ebayFees")} −${euro(order.ebay_fees)}</div>` : ""}
+                                ${Number(order.goods_cost) > 0 ? `<div class="text-xs text-slate-500">${t("orders.goodsCost")} −${euro(order.goods_cost)}</div>` : ""}
                                 ${order.shipping_label_cost ? `<div class="text-xs text-slate-500">Etikett −${euro(order.shipping_label_cost)}</div>` : ""}
                                 ${order.own_label_cost ? `<div class="text-xs text-slate-500">Eigenes Etikett −${euro(order.own_label_cost)}</div>` : ""}
                                 ${order.label_price_missing ? `<div class="text-xs font-semibold text-amber-700">Etikettpreis noch offen – Gewinn ist zu hoch</div>` : ""}
                                 ${order.stamp_cost ? `<div class="text-xs text-slate-500">Briefmarke −${euro(order.stamp_cost)}</div>` : ""}
                                 <div class="text-xs ${order.total_profit >= 0 ? "text-emerald-600" : "text-red-600"}">${t("orders.profit")} ${euro(order.total_profit)}</div>
                                 ${order.refund_amount ? `<div class="text-xs font-semibold text-amber-700">Erstattet −${euro(order.refund_amount)}${order.item_returned_to_stock ? " (Ware zurück)" : " (Ware nicht zurück)"}</div>` : ""}
+                                ${Number(order.return_shipping_cost) > 0 ? `<div class="text-xs text-slate-500">${t("orders.returnShipping")} −${euro(order.return_shipping_cost)}</div>` : ""}
                                 ${Number(order.replacement_cost) > 0 ? `<div class="text-xs font-semibold text-amber-700">${t("orders.replacement")} −${euro(order.replacement_cost)}</div>` : ""}
                                 ${order.can_delete ? `<button type="button" onclick='deleteOrder(${JSON.stringify(order.id)}, this)' class="block ml-auto mt-1 text-xs text-red-600 hover:underline">${t("orders.delete")}</button>` : ""}
                                 ${order.source === "ebay" && order.external_order_ref && order.status !== "canceled" && !order.fully_refunded ? `

@@ -123,6 +123,10 @@ def _serialize_order(order: Order, has_browser_label: bool = False) -> OrderOut:
     if profit_known:
         total_profit = order_money.profit(order)
 
+    # The lines between the item prices and the margin, so the card adds up:
+    # subtotal - discount + delivery = paid, then fees/labels/goods to the margin.
+    breakdown = order_money.price_breakdown(order)
+
     return OrderOut(
         id=order.id,
         external_order_ref=order.external_order_ref,
@@ -130,6 +134,10 @@ def _serialize_order(order: Order, has_browser_label: bool = False) -> OrderOut:
         items=items_out,
         total_profit=total_profit if profit_known else None,
         total_amount=order_money.revenue(order) - order_money.refund(order),
+        discount_amount=breakdown["discount"] if breakdown else None,
+        delivery_amount=breakdown["delivery"] if breakdown else None,
+        paid_amount=breakdown["paid"] if breakdown else None,
+        goods_cost=order_money.original_goods(order) if profit_known else None,
         ebay_fees=order_money.fees(order),
         shipping_label_cost=order.shipping_label_cost,
         own_label_cost=order.own_label_cost,
