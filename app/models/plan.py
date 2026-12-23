@@ -10,7 +10,7 @@ app/services/plan_features.py; printer_limit/user_limit are still not enforced.
 
 import uuid
 
-from sqlalchemy import Boolean, Column, DateTime, DECIMAL, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, DECIMAL, Integer, String, text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID
 from sqlalchemy.sql import func
 
@@ -80,5 +80,8 @@ class SiteSettings(Base):
     # Sequential, gapless per calendar year (invoice numbers look like
     # "2026-0007") - required by §14 UStG. Never decremented or reused.
     last_invoice_number = Column(Integer, nullable=False, default=0)
+
+    # The plans were set up once by app/services/pricing_plans.py; since then only the admin changes them.
+    pricing_model_applied = Column(Boolean, nullable=False, default=False, server_default=text("false"))
 
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

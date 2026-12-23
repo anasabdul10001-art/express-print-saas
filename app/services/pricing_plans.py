@@ -1,4 +1,7 @@
-"""The one pricing model, enforced at startup (agreed 22.12.2026).
+"""The one pricing model, set up once per database (agreed 22.12.2026).
+
+Only the first start writes the plans. From then on they belong to the admin panel:
+prices, limits, texts and further plans set there survive every restart and deploy.
 
 Two plans only: a free plan with 30 orders a month that renews monthly,
 and one paid plan with everything open at the 9.99 EUR launch price
@@ -18,7 +21,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from app.models.plan import Plan
+from app.models.plan import Plan, SiteSettings
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +37,19 @@ FREE_DESCRIPTION = "30 Bestellungen pro Monat, jeden Monat neu. Keine Kreditkart
 
 
 def apply(db: Session) -> None:
+    site = db.query(SiteSettings).first()
+    if site is None:
+        site = SiteSettings()
+        db.add(site)
+    if site.pricing_model_applied:
+        return
+    site.pricing_model_applied = True
+
     plans = db.query(Plan).all()
+    if any(p.name == PAID_PLAN_NAME for p in plans):
+        # Set up before the mark existed; the plans may carry admin changes since.
+        db.commit()
+        return
 
     free = next((p for p in plans if p.price_monthly == 0), None)
     if free is None:
@@ -48,10 +63,8 @@ def apply(db: Session) -> None:
     free.is_recommended = False
     free.display_order = 0
 
-    paid = next((p for p in plans if p.name == PAID_PLAN_NAME), None)
-    if paid is None:
-        paid = Plan(name=PAID_PLAN_NAME, currency="EUR")
-        db.add(paid)
+    paid = Plan(name=PAID_PLAN_NAME, currency="EUR")
+    db.add(paid)
     paid.description = PAID_DESCRIPTION
     paid.price_monthly = LAUNCH_PRICE
     paid.order_limit = None
@@ -67,7 +80,7 @@ def apply(db: Session) -> None:
     paid.display_order = 1
 
     for plan in plans:
-        if plan is not free and plan is not paid and plan.is_active:
+        if plan is not free and plan.is_active:
             plan.is_active = False
             plan.is_recommended = False
             logger.info("pricing: deactivated old plan %r", plan.name)
