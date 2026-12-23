@@ -63,8 +63,43 @@
         .nd-section-hint { font-size: .8125rem; line-height: 1.125rem; color: #8A7466; margin-bottom: .5rem; }
         .nd-subhead { font-size: .9375rem; font-weight: 700; color: #6E5847; margin: .75rem 0 .5rem; }
         .nd-empty-box { padding: .75rem 1rem; border: 1px dashed #F0DFCE; border-radius: 14px; background: #fff; font-size: .875rem; color: #8A7466; }
-        .nd-more-row { border-top: 1px solid #F6E8D8; margin-top: .25rem; padding-top: .5rem; }
-        .nd-btn.nd-more-toggle { border-style: dashed; color: #6E5847; }
+        .nd-btn.nd-more-toggle { color: #0064d2; border-color: #3665f3; }
+
+        /* returns-mehr-dropdown-v1 + eBay-like returns list (like the messages page
+           was made to resemble eBay): clean white rows, thumbnail left, status pill,
+           blue primary action, outline secondary actions, dropdown action menu.
+           NettoDesk orange stays for the selected marking, counts and filter. */
+        .nd-section .nd-card { border: 1px solid #dddddd; border-radius: 8px; box-shadow: none; padding: 1rem; }
+        .nd-section .nd-card.nd-urgent-card { border-color: #e8a0a0; }
+        .nd-case-top { display: flex; gap: .875rem; align-items: flex-start; }
+        .nd-case-thumb { flex: 0 0 4.5rem; width: 4.5rem; height: 4.5rem; border: 1px solid #eeeeee; border-radius: 4px; background: #f7f7f7; display: flex; align-items: center; justify-content: center; overflow: hidden; color: #9a9a9a; font-size: 1.375rem; font-weight: 700; }
+        .nd-case-thumb img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+        .nd-case-body { flex: 1 1 auto; min-width: 0; }
+        .nd-case-body > * + * { margin-top: .3125rem; }
+        .nd-case-title { font-size: .9375rem; font-weight: 600; color: #191919; }
+        .nd-section .nd-card-meta { font-size: .8125rem; color: #707070; }
+        .nd-section .nd-card-meta a { color: #0064d2; text-decoration: none; }
+        .nd-section .nd-card-meta a:hover { text-decoration: underline; }
+        .nd-section .nd-badge { border: 1px solid #dddddd; border-radius: 999px; padding: .125rem .625rem; font-size: .75rem; font-weight: 600; white-space: nowrap; }
+        .nd-section .nd-badge.nd-open { background: #fef5e0; border-color: #f0d48a; color: #7a4d00; }
+        .nd-section .nd-badge.nd-closed { background: #f2f2f2; color: #555555; }
+        .nd-section .nd-btn { border-radius: 999px; border: 1px solid #3665f3; background: #fff; color: #0064d2; padding: .5rem 1.125rem; }
+        .nd-section .nd-btn:hover { background: #f0f5fd; }
+        .nd-section .nd-btn.nd-strong { background: #0064d2; border-color: #0064d2; color: #fff; }
+        .nd-section .nd-btn.nd-strong:hover { background: #0053ad; }
+        .nd-section .nd-btn.nd-selected, .nd-section .nd-btn[aria-pressed="true"] { background: #F48050; border-color: #F48050; color: #fff; }
+        .nd-more-wrap { position: relative; display: inline-flex; }
+        .nd-more-menu { position: absolute; top: calc(100% + .375rem); left: 0; z-index: 60; min-width: 16.5rem; max-width: min(19rem, calc(100vw - 2rem)); padding: .375rem; background: #fff; border: 1px solid #e5e5e5; border-radius: 12px; box-shadow: 0 4px 8px rgba(0,0,0,.08), 0 16px 32px -8px rgba(0,0,0,.22); }
+        .nd-more-menu.nd-more-up { top: auto; bottom: calc(100% + .375rem); }
+        .nd-more-menu .nd-menu-item { display: flex; white-space: nowrap; width: 100%; align-items: center; gap: .625rem; text-align: left; padding: .5625rem .75rem; border: 0; border-radius: 8px; background: transparent; color: #191919; font: inherit; font-size: .875rem; font-weight: 500; text-decoration: none; cursor: pointer; box-sizing: border-box; }
+        .nd-more-menu .nd-menu-item:hover, .nd-more-menu .nd-menu-item:focus-visible { background: #f5f5f5; outline: none; }
+        .nd-more-menu .nd-menu-item.nd-menu-danger { color: #b3261e; }
+        .nd-more-menu .nd-menu-item.nd-menu-danger:hover { background: #fdecea; }
+        .nd-more-menu .nd-menu-item.nd-selected { background: #F48050; color: #fff; }
+        .nd-menu-icon { flex: 0 0 1.5rem; width: 1.5rem; height: 1.5rem; border-radius: 999px; background: #FDF0E4; color: #A8431F; display: inline-flex; align-items: center; justify-content: center; font-size: .8125rem; font-weight: 700; }
+        .nd-menu-danger .nd-menu-icon { background: #fdecea; color: #b3261e; }
+        @media (max-width: 640px) { .nd-more-menu { left: auto; right: 0; } }
+        @media (max-width: 480px) { .nd-case-thumb { flex-basis: 3.5rem; width: 3.5rem; height: 3.5rem; } }
 
         /* --- Nachrichten toolbar --- */
         .nd-chat-toolbar { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1.25rem; row-gap: .5rem; font-size: .875rem; line-height: 1.25rem; color: #6E5847; }
@@ -338,6 +373,9 @@ function markSelected(button) {
     });
     button.classList.add("nd-selected");
     button.setAttribute("aria-pressed", "true");
+    const menu = button.closest(".nd-more-menu"); // the menu closes: show the choice on "Mehr"
+    const toggle = menu && menu.parentElement.querySelector(".nd-more-toggle");
+    if (toggle) { toggle.classList.add("nd-selected"); toggle.setAttribute("aria-pressed", "true"); }
 }
 function unmark(button) {
     if (!button) return;
@@ -644,7 +682,9 @@ function returnCard(r, i) {
     const hours = r.respond_by ? (new Date(r.respond_by) - Date.now()) / 3600000 : null;
     const urgent = hours !== null && hours <= 48;
     const button = (action, text, strong) => `<button onclick="answerReturn(${i}, '${action}', this)" aria-pressed="false" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
-    const form = (action, text, strong) => `<button onclick="openForm(${i}, '${action}', this)" aria-pressed="false" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
+    const form = (action, text, strong, icon) => icon
+        ? `<button role="menuitem" onclick="openForm(${i}, '${action}', this)" aria-pressed="false" class="nd-btn nd-menu-item"><span class="nd-menu-icon" aria-hidden="true">${icon}</span>${text}</button>`
+        : `<button onclick="openForm(${i}, '${action}', this)" aria-pressed="false" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
     const missing = r.due ? [["refund", "Geld erstatten"], ["partial", "Teilerstattung"], ["decline", "Ablehnen"]].filter(([a]) => !r.actions.includes(a)).map(([, t]) => t) : [];
     // Only the next step and the message stay visible; everything else is behind "Mehr".
     const primary = [
@@ -656,28 +696,33 @@ function returnCard(r, i) {
         `<button id="msg-open-${i}" onclick="toggleMessage(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button>`,
     ].join("");
     const more = [
-        r.actions.includes("partial") ? form("partial", "Teilerstattung anbieten…") : "",
-        r.actions.includes("decline") ? form("decline", "Ablehnen…") : "",
-        r.actions.includes("escalate") ? form("escalate", "eBay einschalten…") : "",
-        r.open && r.order_id ? `<button onclick="toggleReplacement(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-orange-300 text-orange-800">Ersatzartikel verschicken</button>` : "",
-        `<button onclick="toggleVerlauf('return', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>`,
-        `<button onclick="blockBuyer(${JSON.stringify(r.buyer || "")}, this)" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button>`,
-        `<a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">Bei eBay ansehen</a>`,
+        r.actions.includes("partial") ? form("partial", "Teilerstattung anbieten…", false, "€") : "",
+        r.actions.includes("decline") ? form("decline", "Ablehnen…", false, "✕") : "",
+        r.actions.includes("escalate") ? form("escalate", "eBay einschalten…", false, "!") : "",
+        r.open && r.order_id ? `<button role="menuitem" onclick="toggleReplacement(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-menu-item"><span class="nd-menu-icon" aria-hidden="true">⇄</span>Ersatzartikel verschicken</button>` : "",
+        `<button role="menuitem" onclick="toggleVerlauf('return', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-menu-item"><span class="nd-menu-icon" aria-hidden="true">◷</span>Verlauf</button>`,
+        `<button role="menuitem" onclick="blockBuyer(${JSON.stringify(r.buyer || "")}, this)" aria-pressed="false" class="nd-btn nd-menu-item nd-menu-danger"><span class="nd-menu-icon" aria-hidden="true">⊘</span>Käufer blockieren</button>`,
+        `<a role="menuitem" class="nd-menu-item" target="_blank" rel="noopener" href="${returnLink(r)}"><span class="nd-menu-icon" aria-hidden="true">↗</span>Bei eBay ansehen</a>`,
     ].join("");
+    const title = r.title || "Artikel " + (r.item_id || "");
     return `<div id="return-${esc(r.id)}" class="nd-card ${urgent ? "nd-urgent-card" : ""} bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
-        <div class="nd-card-head flex flex-wrap justify-between gap-2">
-            <b>${esc(r.title || "Artikel " + (r.item_id || ""))}${r.quantity > 1 ? ` · ${esc(r.quantity)} Stück` : ""}</b>
-            <span class="nd-badge ${r.open ? "nd-open" : "nd-closed"} px-2 py-0.5 rounded text-xs font-semibold ${r.open ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}">${esc(r.status)}</span>
+        <div class="nd-case-top">
+            <div class="nd-case-thumb">${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : esc((title || "?").trim().charAt(0).toUpperCase())}</div>
+            <div class="nd-case-body">
+                <div class="nd-card-head flex flex-wrap justify-between gap-2">
+                    <span class="nd-case-title">${esc(title)}${r.quantity > 1 ? ` · ${esc(r.quantity)} Stück` : ""}</span>
+                    <span class="nd-badge ${r.open ? "nd-open" : "nd-closed"}">${esc(r.status)}</span>
+                </div>
+                <div class="nd-card-meta">${esc(r.buyer)} · ${esc(deDate(r.date))} · ${esc(r.account)}${r.order_ref ? ` · ${r.order_id ? `<a href="orders.html?order=${encodeURIComponent(r.order_id)}">Bestellung ${esc(r.order_ref)}</a>` : "Bestellung " + esc(r.order_ref)}` : ""}</div>
+                <div><b>Grund:</b> ${esc(r.reason || "nicht angegeben")}${r.comment ? `<div class="nd-comment mt-1 p-2 rounded bg-slate-50 text-slate-700 whitespace-pre-wrap">${esc(r.comment)}</div>` : ""}</div>
+                ${r.due || r.respond_by ? `<div class="${urgent ? "nd-urgent text-red-700" : "nd-next text-slate-700"}"><b>Nächster Schritt:</b> ${esc(r.due || "Antwort nötig")}${r.respond_by ? ` bis ${esc(deDate(r.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}</div>` : ""}
+                ${r.refunded ? `<div class="nd-card-meta">Erstattet: ${euro(r.refunded)}</div>` : r.refund_sent ? `<div class="nd-card-meta">Erstattung an eBay geschickt.</div>` : r.open && r.estimated ? `<div class="nd-card-meta">Voraussichtliche Erstattung: ${euro(r.estimated)}</div>` : ""}
+                ${r.rma ? `<div class="nd-card-meta">eBay verlangt hier eine Rücksendenummer.</div>` : ""}
+                ${r.restocked ? `<div class="nd-ok text-emerald-700">Ware ist wieder im Lager.</div>` : ""}
+                ${r.replacement_sent ? `<div class="nd-ok text-emerald-700">Ersatzartikel geschickt${r.replacement_date ? ` am ${esc(deDate(r.replacement_date))}` : ""}${r.replacement_count > 1 ? ` (${esc(r.replacement_count)}×)` : ""}.</div>` : ""}
+            </div>
         </div>
-        <div class="nd-card-meta text-slate-600">${esc(r.buyer)} · ${esc(deDate(r.date))} · ${esc(r.account)}${r.order_ref ? ` · ${r.order_id ? `<a class="underline" href="orders.html?order=${encodeURIComponent(r.order_id)}">Bestellung ${esc(r.order_ref)}</a>` : "Bestellung " + esc(r.order_ref)}` : ""}</div>
-        <div><b>Grund:</b> ${esc(r.reason || "nicht angegeben")}${r.comment ? `<div class="nd-comment mt-1 p-2 rounded bg-slate-50 text-slate-700 whitespace-pre-wrap">${esc(r.comment)}</div>` : ""}</div>
-        ${r.due || r.respond_by ? `<div class="${urgent ? "nd-urgent text-red-700" : "nd-next text-slate-700"}"><b>Nächster Schritt:</b> ${esc(r.due || "Antwort nötig")}${r.respond_by ? ` bis ${esc(deDate(r.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}</div>` : ""}
-        ${r.refunded ? `<div class="nd-card-meta text-slate-600">Erstattet: ${euro(r.refunded)}</div>` : r.refund_sent ? `<div class="nd-card-meta text-slate-600">Erstattung an eBay geschickt.</div>` : r.open && r.estimated ? `<div class="nd-card-meta text-slate-600">Voraussichtliche Erstattung: ${euro(r.estimated)}</div>` : ""}
-        ${r.rma ? `<div class="nd-card-meta text-slate-600">eBay verlangt hier eine Rücksendenummer.</div>` : ""}
-        ${r.restocked ? `<div class="nd-ok text-emerald-700">Ware ist wieder im Lager.</div>` : ""}
-        ${r.replacement_sent ? `<div class="nd-ok text-emerald-700">Ersatzartikel geschickt${r.replacement_date ? ` am ${esc(deDate(r.replacement_date))}` : ""}${r.replacement_count > 1 ? ` (${esc(r.replacement_count)}×)` : ""}.</div>` : ""}
-        <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">${primary}<button onclick="toggleMore('return', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-more-toggle text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Mehr ▾</button></div>
-        <div id="more-box-return-${i}" class="nd-btn-row nd-more-row hidden flex flex-wrap items-center gap-2">${more}</div>
+        <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">${primary}<span class="nd-more-wrap"><button onclick="toggleMore('return', ${i}, this)" aria-haspopup="menu" aria-expanded="false" aria-pressed="false" class="nd-btn nd-more-toggle text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Mehr ▾</button><div id="more-box-return-${i}" role="menu" class="nd-more-menu hidden">${more}</div></span></div>
         ${missing.length ? `<div class="nd-small-muted text-xs text-slate-500">eBay bietet für diese Rückgabe gerade nicht an: ${missing.join(", ")}.</div>` : ""}
         <div id="act-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
         <div id="msg-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
@@ -935,15 +980,43 @@ async function restock(i, button) {
     } catch (e) { banner(e instanceof TypeError ? "Keine Verbindung. Bitte die Seite neu laden." : e.message, true); setBusy(button, false); }
 }
 
-// Secondary actions of a card, behind one clear "Mehr" button.
-function toggleMore(kind, i, button) {
-    const box = document.getElementById(`more-box-${kind}-${i}`);
-    const show = box.classList.contains("hidden");
-    box.classList.toggle("hidden", !show);
-    button.setAttribute("aria-expanded", show);
-    button.textContent = show ? "Weniger ▴" : "Mehr ▾";
-    if (show) markSelected(button); else unmark(button);
+// Secondary actions of a card, in a dropdown menu behind "Mehr" (like eBay's
+// action menus): it overlays the page instead of pushing the list down.
+function closeMoreMenus() {
+    document.querySelectorAll(".nd-more-menu:not(.hidden)").forEach(menu => {
+        menu.classList.add("hidden");
+        const toggle = menu.parentElement.querySelector(".nd-more-toggle");
+        if (toggle) { toggle.setAttribute("aria-expanded", "false"); toggle.textContent = "Mehr ▾"; }
+    });
 }
+function toggleMore(kind, i, button) {
+    const menu = document.getElementById(`more-box-${kind}-${i}`);
+    const show = menu.classList.contains("hidden");
+    closeMoreMenus();
+    if (!show) { unmark(button); return; }
+    menu.classList.remove("hidden");
+    menu.classList.remove("nd-more-up");
+    menu.style.left = "";
+    let rect = menu.getBoundingClientRect(); // keep it inside the screen (mobile too)
+    if (rect.right > window.innerWidth - 12 || rect.left < 12) {
+        const shift = rect.right > window.innerWidth - 12 ? window.innerWidth - 12 - rect.right : 12 - rect.left;
+        menu.style.left = `${menu.offsetLeft + shift}px`;
+        rect = menu.getBoundingClientRect();
+    }
+    if (rect.bottom > window.innerHeight - 12 && rect.top > rect.height) menu.classList.add("nd-more-up");
+    button.setAttribute("aria-expanded", "true");
+    button.textContent = "Mehr ▴";
+    markSelected(button);
+}
+document.addEventListener("click", e => {
+    if (!e.target.closest(".nd-more-wrap") || e.target.closest(".nd-more-menu")) closeMoreMenus();
+});
+document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    const open = document.querySelector(".nd-more-menu:not(.hidden)");
+    if (open) { const toggle = open.parentElement.querySelector(".nd-more-toggle"); closeMoreMenus(); if (toggle) toggle.focus(); }
+});
+window.addEventListener("resize", closeMoreMenus);
 
 // --- Verlauf, Nachricht an Käufer (Anfrage), Ersatzartikel, Käufer blockieren ---
 async function blockBuyer(name, button) {
@@ -1053,21 +1126,25 @@ function inquiryCard(q, i) {
     const hours = q.respond_by ? (new Date(q.respond_by) - Date.now()) / 3600000 : null;
     const urgent = hours !== null && hours <= 48;
     return `<div id="inquiry-${esc(q.id)}" class="nd-card ${urgent ? "nd-urgent-card" : ""} bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
-        <div class="nd-card-head flex flex-wrap justify-between gap-2">
-            <b>${esc(q.buyer)}</b>
-            <span class="nd-badge ${q.open ? "nd-open" : "nd-closed"} px-2 py-0.5 rounded text-xs font-semibold ${q.open ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}">${esc(q.status)}</span>
+        <div class="nd-case-top">
+            <div class="nd-case-thumb">${esc((q.buyer || "?").trim().charAt(0).toUpperCase())}</div>
+            <div class="nd-case-body">
+                <div class="nd-card-head flex flex-wrap justify-between gap-2">
+                    <span class="nd-case-title">${esc(q.buyer)}</span>
+                    <span class="nd-badge ${q.open ? "nd-open" : "nd-closed"}">${esc(q.status)}</span>
+                </div>
+                <div class="nd-card-meta">Anfrage ${esc(q.id)} · ${esc(deDate(q.date))} · ${esc(q.account)}${q.order_id ? ` · <a href="orders.html?order=${encodeURIComponent(q.order_id)}">Bestellung ${esc(q.order_ref)}</a>` : q.item_id ? ` · Artikel ${esc(q.item_id)}` : ""}</div>
+                ${q.waiting ? `<div class="${urgent ? "nd-urgent text-red-700" : "nd-next text-slate-700"}"><b>Nächster Schritt:</b> Bei eBay antworten${q.respond_by ? ` bis ${esc(deDate(q.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}. Sende die Sendungsnummer oder erstatte das Geld.</div>` : ""}
+                ${q.amount ? `<div class="nd-card-meta">Betrag: ${euro(q.amount)}</div>` : ""}
+            </div>
         </div>
-        <div class="nd-card-meta text-slate-600">Anfrage ${esc(q.id)} · ${esc(deDate(q.date))} · ${esc(q.account)}${q.order_id ? ` · <a class="underline" href="orders.html?order=${encodeURIComponent(q.order_id)}">Bestellung ${esc(q.order_ref)}</a>` : q.item_id ? ` · Artikel ${esc(q.item_id)}` : ""}</div>
-        ${q.waiting ? `<div class="${urgent ? "nd-urgent text-red-700" : "nd-next text-slate-700"}"><b>Nächster Schritt:</b> Bei eBay antworten${q.respond_by ? ` bis ${esc(deDate(q.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}. Sende die Sendungsnummer oder erstatte das Geld.</div>` : ""}
-        ${q.amount ? `<div class="nd-card-meta text-slate-600">Betrag: ${euro(q.amount)}</div>` : ""}
         <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">
-            <button onclick="toggleInquiryMessage(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht senden</button>
-            <button onclick="toggleMore('inquiry', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-more-toggle text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Mehr ▾</button>
-        </div>
-        <div id="more-box-inquiry-${i}" class="nd-btn-row nd-more-row hidden flex flex-wrap items-center gap-2">
-            <button onclick="toggleVerlauf('inquiry', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>
-            <button onclick="blockBuyer(${JSON.stringify(q.buyer || "")}, this)" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button>
-            ${q.open ? `<a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="https://www.ebay.de/sh/ord">Bei eBay ansehen</a>` : ""}
+            <button onclick="toggleInquiryMessage(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-strong text-sm font-semibold px-3 py-2 rounded">Nachricht senden</button>
+            <span class="nd-more-wrap"><button onclick="toggleMore('inquiry', ${i}, this)" aria-haspopup="menu" aria-expanded="false" aria-pressed="false" class="nd-btn nd-more-toggle text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Mehr ▾</button><div id="more-box-inquiry-${i}" role="menu" class="nd-more-menu hidden">
+            <button role="menuitem" onclick="toggleVerlauf('inquiry', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-menu-item"><span class="nd-menu-icon" aria-hidden="true">◷</span>Verlauf</button>
+            <button role="menuitem" onclick="blockBuyer(${JSON.stringify(q.buyer || "")}, this)" aria-pressed="false" class="nd-btn nd-menu-item nd-menu-danger"><span class="nd-menu-icon" aria-hidden="true">⊘</span>Käufer blockieren</button>
+            ${q.open ? `<a role="menuitem" class="nd-menu-item" target="_blank" rel="noopener" href="https://www.ebay.de/sh/ord"><span class="nd-menu-icon" aria-hidden="true">↗</span>Bei eBay ansehen</a>` : ""}
+            </div></span>
         </div>
         <div id="inq-msg-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
         <div id="verlauf-box-inquiry-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
