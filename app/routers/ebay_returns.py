@@ -88,36 +88,7 @@ class ActIn(BaseModel):
     reason: Literal[tuple(ebay_return_service.ESCALATE_REASONS)] | None = None
 
 
-@router.post("/{account_id}/{return_id}")
-def answer_return(body: ActIn, account_id: UUID, return_id: str = ReturnId,
-                  current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Only called by the buttons, after the seller confirmed."""
-    account = _account(db, current_user, account_id)
-    try:
-        return {"message": ebay_return_service.act(account, return_id, body.action, body.amount, db,
-                                                   total_seen=body.total, text=body.text, reason=body.reason)}
-    except ebay_return_service.AmountChanged as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-    except (ebay_return_service.ReturnError, ValueError) as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
-
-
-class MessageIn(BaseModel):
-    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=return_message_service.MAX_TEXT)]
-
-
-@router.post("/{account_id}/{return_id}/message")
-def send_message(body: MessageIn, account_id: UUID, return_id: str = ReturnId,
-                 current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Only called by the send button, after the seller confirmed."""
-    account = _account(db, current_user, account_id)
-    try:
-        return_message_service.send(account, return_id, body.text, db)
-    except (ebay_return_service.ReturnError, ValueError) as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
-    return {"sent": True}
-
-
+# These fixed paths must stay above "/{account_id}/{return_id}", which would otherwise catch them.
 class BuyerMessageIn(BaseModel):
     buyer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
@@ -147,5 +118,35 @@ def message_buyer(body: BuyerMessageIn, account_id: UUID, current_user: User = D
     try:
         buyer_chat_service.message_buyer(account, db, body.buyer, body.text)
     except (ValueError, httpx.HTTPError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+    return {"sent": True}
+
+
+@router.post("/{account_id}/{return_id}")
+def answer_return(body: ActIn, account_id: UUID, return_id: str = ReturnId,
+                  current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Only called by the buttons, after the seller confirmed."""
+    account = _account(db, current_user, account_id)
+    try:
+        return {"message": ebay_return_service.act(account, return_id, body.action, body.amount, db,
+                                                   total_seen=body.total, text=body.text, reason=body.reason)}
+    except ebay_return_service.AmountChanged as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except (ebay_return_service.ReturnError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+
+class MessageIn(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=return_message_service.MAX_TEXT)]
+
+
+@router.post("/{account_id}/{return_id}/message")
+def send_message(body: MessageIn, account_id: UUID, return_id: str = ReturnId,
+                 current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Only called by the send button, after the seller confirmed."""
+    account = _account(db, current_user, account_id)
+    try:
+        return_message_service.send(account, return_id, body.text, db)
+    except (ebay_return_service.ReturnError, ValueError) as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     return {"sent": True}
