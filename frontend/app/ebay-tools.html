@@ -169,6 +169,18 @@
         .nd-btn.nd-strong { background: #1C1413; border-color: #1C1413; color: #FFF6EE; }
         .nd-btn.nd-choice { text-align: left; border-radius: .5rem; font-weight: 400; }
         .nd-btn.nd-choice.nd-fits { border-color: #FBDCCD; background: #FDF0E4; font-weight: 600; }
+        /* returns-inpage-confirm-v1: the clicked button is visibly the chosen one, and every
+           execution asks in-page (native confirm() was invisible to automation and unclear) */
+        .nd-tabs .tab[aria-selected="true"] { background: #F48050; border-color: transparent; color: #fff; }
+        .nd-tabs .tab:focus-visible, .nd-btn:focus-visible { outline: 3px solid rgba(244,128,80,.55); outline-offset: 2px; }
+        .nd-btn.nd-selected, .nd-btn[aria-pressed="true"] { background: #F48050; border-color: #F48050; color: #fff; box-shadow: 0 0 0 2px rgba(244,128,80,.45); }
+        .nd-btn:disabled { opacity: .55; cursor: not-allowed; }
+        .nd-btn.nd-busy { opacity: .8; cursor: progress; }
+        .nd-confirm-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(28,20,19,.45); }
+        .nd-confirm-box { box-sizing: border-box; width: 100%; max-width: 32rem; padding: 1.25rem; border: 1px solid #F0DFCE; border-radius: 18px; background: #FCF4EC; color: #1C1413; box-shadow: 0 24px 48px -16px rgba(28,20,19,.45); }
+        .nd-confirm-box h2 { margin: 0 0 .75rem; font-size: 1.125rem; line-height: 1.75rem; font-weight: 800; }
+        .nd-confirm-text { margin: 0; font-size: .9375rem; line-height: 1.5rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
+        .nd-confirm-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-top: 1.25rem; }
         .nd-inline-link { display: inline-block; text-decoration: underline; color: #6E5847; padding: .5rem 0; }
         .nd-small-muted { font-size: .75rem; line-height: 1rem; color: #8A7466; }
         .nd-subbox { border-top: 1px solid #F0DFCE; padding-top: .75rem; }
@@ -225,15 +237,26 @@
     </div>
     <div id="banner" class="hidden p-3 rounded text-sm"></div>
 
-    <nav class="nd-tabs flex flex-wrap gap-2 text-sm font-semibold">
-        <button data-tab="messages" class="tab px-3 py-2 rounded bg-brand text-ink">Nachrichten</button>
-        <button data-tab="cases" class="tab px-3 py-2 rounded bg-white border border-slate-300">Rückgaben &amp; Streitfälle</button>
-        <button data-tab="traffic" class="tab px-3 py-2 rounded bg-white border border-slate-300">Statistik</button>
-        <button data-tab="policies" class="tab px-3 py-2 rounded bg-white border border-slate-300">Versandrichtlinien</button>
-        <button data-tab="offers" class="tab px-3 py-2 rounded bg-white border border-slate-300">Angebote an Interessenten</button>
+    <nav class="nd-tabs flex flex-wrap gap-2 text-sm font-semibold" role="tablist" aria-label="eBay-Zentrale">
+        <button data-tab="messages" role="tab" aria-selected="true" class="tab px-3 py-2 rounded bg-brand text-ink">Nachrichten</button>
+        <button data-tab="cases" role="tab" aria-selected="false" class="tab px-3 py-2 rounded bg-white border border-slate-300">Rückgaben &amp; Streitfälle</button>
+        <button data-tab="traffic" role="tab" aria-selected="false" class="tab px-3 py-2 rounded bg-white border border-slate-300">Statistik</button>
+        <button data-tab="policies" role="tab" aria-selected="false" class="tab px-3 py-2 rounded bg-white border border-slate-300">Versandrichtlinien</button>
+        <button data-tab="offers" role="tab" aria-selected="false" class="tab px-3 py-2 rounded bg-white border border-slate-300">Angebote an Interessenten</button>
     </nav>
 
     <section id="panel" class="space-y-3 break-words"></section>
+
+    <div id="nd-confirm" class="nd-confirm-backdrop hidden">
+        <div class="nd-confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="nd-confirm-title" aria-describedby="nd-confirm-text">
+            <h2 id="nd-confirm-title">Sind Sie sicher?</h2>
+            <p id="nd-confirm-text" class="nd-confirm-text"></p>
+            <div class="nd-confirm-actions">
+                <button id="nd-confirm-cancel" class="nd-btn">Abbrechen</button>
+                <button id="nd-confirm-ok" class="nd-btn nd-strong">OK</button>
+            </div>
+        </div>
+    </div>
 </main>
 
 <script>
@@ -260,6 +283,65 @@ async function api(path, options) {
     return data;
 }
 
+// In-page confirmation instead of native confirm(): visible to the seller and to automation,
+// only OK executes, Abbrechen (or Escape / clicking outside) changes nothing.
+let confirmResolve = null, confirmReturnFocus = null;
+function askConfirm(text, okText = "OK") {
+    return new Promise(resolve => {
+        if (confirmResolve) confirmResolve(false);
+        confirmResolve = resolve;
+        confirmReturnFocus = document.activeElement;
+        document.getElementById("nd-confirm-text").textContent = text;
+        const ok = document.getElementById("nd-confirm-ok");
+        ok.textContent = okText;
+        document.getElementById("nd-confirm").classList.remove("hidden");
+        ok.focus();
+    });
+}
+function closeConfirm(answer) {
+    const resolve = confirmResolve;
+    confirmResolve = null;
+    document.getElementById("nd-confirm").classList.add("hidden");
+    if (confirmReturnFocus && confirmReturnFocus.focus) confirmReturnFocus.focus();
+    if (resolve) resolve(answer);
+}
+document.getElementById("nd-confirm-ok").onclick = () => closeConfirm(true);
+document.getElementById("nd-confirm-cancel").onclick = () => closeConfirm(false);
+document.getElementById("nd-confirm").addEventListener("click", e => { if (e.target.id === "nd-confirm") closeConfirm(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && confirmResolve) closeConfirm(false); });
+// The clicked button in a row is the marked one; the previous marking moves away.
+function markSelected(button) {
+    if (!button) return;
+    const row = button.closest(".nd-btn-row") || button.parentElement;
+    if (row) row.querySelectorAll("button.nd-btn").forEach(b => {
+        b.classList.remove("nd-selected");
+        if (b.hasAttribute("aria-pressed")) b.setAttribute("aria-pressed", "false");
+    });
+    button.classList.add("nd-selected");
+    button.setAttribute("aria-pressed", "true");
+}
+function unmark(button) {
+    if (!button) return;
+    button.classList.remove("nd-selected");
+    if (button.hasAttribute("aria-pressed")) button.setAttribute("aria-pressed", "false");
+}
+// While an action runs its button says so and cannot be clicked twice.
+function setBusy(button, busy, label) {
+    if (!button) return;
+    if (busy) {
+        if (!button.dataset.ndLabel) button.dataset.ndLabel = button.textContent;
+        button.disabled = true;
+        button.classList.add("nd-busy", "nd-selected");
+        button.setAttribute("aria-busy", "true");
+        button.setAttribute("aria-pressed", "true");
+        if (label) button.textContent = label;
+    } else {
+        button.disabled = false;
+        button.classList.remove("nd-busy");
+        button.removeAttribute("aria-busy");
+        if (button.dataset.ndLabel) { button.textContent = button.dataset.ndLabel; delete button.dataset.ndLabel; }
+    }
+}
 const numbered = html => `<div data-numbered="list" class="nd-numbered space-y-3">${html}</div>`;
 // Translations are only for reading and off until the seller picks a language (kept on this device).
 const LANGS = { ar: "Arabisch (العربية)", de: "Deutsch", en: "Englisch", es: "Spanisch", fr: "Französisch", it: "Italienisch", nl: "Niederländisch", pl: "Polnisch", ru: "Russisch", tr: "Türkisch", uk: "Ukrainisch" };
@@ -392,7 +474,7 @@ function renderChat() {
         <div class="nd-chat-head px-4 py-3 border-b border-slate-200 text-sm">
             <button onclick="closeChat()" class="nd-chat-back sm:hidden mb-2 block underline">← Alle Nachrichten</button>
             <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="nd-chat-close hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
-            <div><b>${esc(c.partner)}</b> <button onclick="blockBuyer(${JSON.stringify(c.partner)})" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
+            <div><b>${esc(c.partner)}</b> <button onclick="blockBuyer(${JSON.stringify(c.partner)}, this)" aria-pressed="false" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
             ${c.title || c.item_id ? `<div class="nd-chat-itemline text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
         </div>
         <div id="chat-bubbles" class="bg-slate-50 p-4 space-y-3 overflow-y-auto">${bubbles}</div>
@@ -473,7 +555,7 @@ async function assist(job) {
     const c = CHAT, id = chatId(c), key = aiKey(c), lines = aiLines(c), lang = LANG;
     if (!lines.length || RUNNING[key] || (!lang && !job.draft)) return;
     const before = draftOf(c), typed = before.text;
-    if (job.again && typed.trim() && !before.ai && !confirm("Deinen Text durch einen neuen Vorschlag ersetzen?")) return;
+    if (job.again && typed.trim() && !before.ai && !await askConfirm("Deinen Text durch einen neuen Vorschlag ersetzen?")) return;
     RUNNING[key] = job;
     c.ai_failed = null;
     helpChat(c);
@@ -542,8 +624,8 @@ const returnLink = r => `https://www.ebay.de/rtn/Return/ReturnsDetail?returnId=$
 function returnCard(r, i) {
     const hours = r.respond_by ? (new Date(r.respond_by) - Date.now()) / 3600000 : null;
     const urgent = hours !== null && hours <= 48;
-    const button = (action, text, strong) => `<button onclick="answerReturn(${i}, '${action}', this)" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
-    const form = (action, text, strong) => `<button onclick="openForm(${i}, '${action}', this)" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
+    const button = (action, text, strong) => `<button onclick="answerReturn(${i}, '${action}', this)" aria-pressed="false" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
+    const form = (action, text, strong) => `<button onclick="openForm(${i}, '${action}', this)" aria-pressed="false" class="nd-btn ${strong ? "nd-strong" : ""} text-sm font-semibold px-3 py-2 rounded ${strong ? "bg-slate-900 text-white" : "bg-white border border-slate-300"}">${text}</button>`;
     const missing = r.due ? [["refund", "Geld erstatten"], ["partial", "Teilerstattung"], ["decline", "Ablehnen"]].filter(([a]) => !r.actions.includes(a)).map(([, t]) => t) : [];
     const buttons = [
         r.actions.includes("approve") ? button("approve", "Rückgabe annehmen", true) : "",
@@ -553,7 +635,7 @@ function returnCard(r, i) {
         r.actions.includes("partial") ? form("partial", "Teilerstattung anbieten…") : "",
         r.actions.includes("decline") ? form("decline", "Ablehnen…") : "",
         r.actions.includes("escalate") ? form("escalate", "eBay einschalten…") : "",
-        r.restockable ? `<button onclick="restock(${i}, this)" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Ware zurück ins Lager</button>` : "",
+        r.restockable ? `<button onclick="restock(${i}, this)" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Ware zurück ins Lager</button>` : "",
     ].join("");
     return `<div id="return-${esc(r.id)}" class="nd-card ${urgent ? "nd-urgent-card" : ""} bg-white border ${urgent ? "border-red-300" : "border-slate-200"} rounded-xl p-4 space-y-2 text-sm">
         <div class="nd-card-head flex flex-wrap justify-between gap-2">
@@ -566,7 +648,7 @@ function returnCard(r, i) {
         ${r.refunded ? `<div class="nd-card-meta text-slate-600">Erstattet: ${euro(r.refunded)}</div>` : r.refund_sent ? `<div class="nd-card-meta text-slate-600">Erstattung an eBay geschickt.</div>` : r.open && r.estimated ? `<div class="nd-card-meta text-slate-600">Voraussichtliche Erstattung: ${euro(r.estimated)}</div>` : ""}
         ${r.rma ? `<div class="nd-card-meta text-slate-600">eBay verlangt hier eine Rücksendenummer.</div>` : ""}
         ${r.restocked ? `<div class="nd-ok text-emerald-700">Ware ist wieder im Lager.</div>` : ""}
-        <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">${buttons}<button id="msg-open-${i}" onclick="toggleMessage(${i})" aria-expanded="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button><button onclick="toggleVerlauf('return', ${i})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>${r.open && r.order_id ? `<button onclick="toggleReplacement(${i})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-orange-300 text-orange-800">Ersatzartikel verschicken</button>` : ""}<button onclick="blockBuyer(${JSON.stringify(r.buyer || "")})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button><a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">Bei eBay ansehen</a></div>
+        <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">${buttons}<button id="msg-open-${i}" onclick="toggleMessage(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht an Käufer</button><button onclick="toggleVerlauf('return', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>${r.open && r.order_id ? `<button onclick="toggleReplacement(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-orange-300 text-orange-800">Ersatzartikel verschicken</button>` : ""}<button onclick="blockBuyer(${JSON.stringify(r.buyer || "")}, this)" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button><a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="${returnLink(r)}">Bei eBay ansehen</a></div>
         ${missing.length ? `<div class="nd-small-muted text-xs text-slate-500">eBay bietet für diese Rückgabe gerade nicht an: ${missing.join(", ")}.</div>` : ""}
         <div id="act-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
         <div id="msg-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
@@ -577,16 +659,17 @@ function returnCard(r, i) {
 // --- fixed messages about a return: the fitting ones first, nothing is sent without a click and a question ---
 let MESSAGES = [], STAGES = {};
 const field = (name, i) => document.getElementById(`msg-${name}-${i}`);
-function toggleMessage(i) {
+function toggleMessage(i, button) {
     const box = field("box", i), show = box.classList.contains("hidden");
     if (show && !box.innerHTML) box.innerHTML = messageBox(i);
     box.classList.toggle("hidden", !show);
     field("open", i).setAttribute("aria-expanded", show);
+    if (show) markSelected(button || field("open", i)); else unmark(button || field("open", i));
 }
 function messageBox(i) {
     const stage = RETURNS[i].stage;
     const choice = fits => MESSAGES.map((m, n) => (m.stage === stage) !== fits ? "" :
-        `<button onclick="pickMessage(${i}, ${n})" class="nd-btn nd-choice ${fits ? "nd-fits" : ""} text-left px-3 py-2 rounded-lg border ${fits ? "border-orange-300 bg-orange-50 font-semibold" : "border-slate-300 bg-white"}">${esc(m.label)}</button>`).join("");
+        `<button onclick="pickMessage(${i}, ${n}, this)" aria-pressed="false" class="nd-btn nd-choice ${fits ? "nd-fits" : ""} text-left px-3 py-2 rounded-lg border ${fits ? "border-orange-300 bg-orange-50 font-semibold" : "border-slate-300 bg-white"}">${esc(m.label)}</button>`).join("");
     const fitting = choice(true), others = choice(false);
     return `
         ${fitting ? `<div class="nd-semib font-semibold">Passend zum Status „${esc(STAGES[stage])}“</div><div class="nd-choices flex flex-wrap gap-2">${fitting}</div>` : ""}
@@ -608,9 +691,10 @@ function showMeaning(i, text) {
     field("tr", i).innerHTML = text ? `<div class="nd-translation-box p-2 rounded bg-sky-50 border border-sky-200"><div class="nd-translation-label text-xs text-sky-700">Bedeutung – nur zum Verstehen, wird nicht gesendet</div>${translated(text, false)}</div>` : "";
     field("translate", i).classList.toggle("hidden", !!text || !AI || !LANG || !field("text", i).value.trim());
 }
-function pickMessage(i, n) {
+async function pickMessage(i, n, button) {
+    markSelected(button);
     const box = field("text", i), typed = box.value.trim();
-    if (typed && !MESSAGES.some(m => m.text === typed) && !confirm("Deinen geänderten Text ersetzen?")) return;
+    if (typed && !MESSAGES.some(m => m.text === typed) && !await askConfirm("Deinen geänderten Text ersetzen?")) return;
     box.value = MESSAGES[n].text;
     messageChanged(i);
 }
@@ -621,18 +705,19 @@ function messageChanged(i) {
 }
 async function translateMessage(i) {
     const text = field("text", i).value.trim(), button = field("translate", i);
-    button.disabled = true;
+    setBusy(button, true, "Wird übersetzt …");
     try {
         const d = await api("/ebay/translate", { method: "POST", body: JSON.stringify({ text, target: LANG, buyer_name: RETURNS[i].buyer }) });
         if (field("text", i).value.trim() === text) showMeaning(i, d.translation);
     } catch (e) { messageNote(i, "Die Übersetzung hat gerade nicht geklappt. Bitte noch einmal versuchen.", true); }
-    button.disabled = false;
+    setBusy(button, false);
 }
 async function sendMessage(i) {
     const r = RETURNS[i], text = field("text", i).value.trim(), button = field("send", i);
+    markSelected(button);
     if (!text) { messageNote(i, "Bitte zuerst eine Nachricht auswählen oder schreiben.", true); return; }
-    if (!confirm(`Diese Nachricht an ${r.buyer} senden?\n\n${text}`)) return;
-    button.disabled = true;
+    if (!await askConfirm(`Diese Nachricht an ${r.buyer} senden?\n\n${text}`, "Senden")) return;
+    setBusy(button, true, "Wird gesendet …");
     messageNote(i, "Wird gesendet …", false);
     try {
         await api(`/ebay/returns/${r.account_id}/${r.id}/message`, { method: "POST", body: JSON.stringify({ text }) });
@@ -642,7 +727,7 @@ async function sendMessage(i) {
     } catch (e) {
         messageNote(i, e instanceof TypeError ? "Keine Verbindung. Bitte bei eBay prüfen, ob die Nachricht angekommen ist." : e.message, true);
     }
-    button.disabled = false;
+    setBusy(button, false);
 }
 const messageRow = m => `<div class="message-row nd-message-row bg-white border border-slate-200 rounded-xl p-3 space-y-2">
         <div class="nd-row-flex flex flex-wrap gap-2">
@@ -677,10 +762,11 @@ async function saveMessages(button, reset) {
     };
     const rows = [...document.querySelectorAll("#message-rows .message-row")].map(row =>
         Object.fromEntries([...row.querySelectorAll("[data-f]")].map(f => [f.dataset.f, f.value.trim()])));
-    if (reset && !confirm("Alle eigenen Nachrichten löschen und die Standardtexte wiederherstellen?")) return;
+    markSelected(button);
+    if (reset && !await askConfirm("Alle eigenen Nachrichten löschen und die Standardtexte wiederherstellen?")) return;
     if (!reset && rows.some(m => !m.label || !m.text)) { say("Jede Nachricht braucht einen Namen und einen Text.", true); return; }
     if (!reset && rows.length > 30) { say("Es sind höchstens 30 Nachrichten möglich.", true); return; }
-    button.disabled = true;
+    setBusy(button, true, "Wird gespeichert …");
     try {
         MESSAGES = (await api("/ebay/returns/messages", { method: "PUT", body: JSON.stringify({ messages: reset ? null : rows }) })).messages;
         document.getElementById("return-messages").outerHTML = messageEditor();
@@ -694,7 +780,7 @@ async function saveMessages(button, reset) {
             messageChanged(i);
         });
         say("Gespeichert.", false);
-    } catch (e) { say(e instanceof TypeError ? "Keine Verbindung. Bitte noch einmal versuchen." : e.message, true); button.disabled = false; }
+    } catch (e) { say(e instanceof TypeError ? "Keine Verbindung. Bitte noch einmal versuchen." : e.message, true); setBusy(button, false); }
 }
 // --- answers that need an amount or a text: a small form in the card, then the question ---
 let FORM = {}; // per card: the open form and eBay's amounts for it
@@ -703,21 +789,22 @@ const num = v => Number(v).toFixed(2).replace(".", ",");
 const parseAmount = v => /^\d{1,6}([.,]\d{1,2})?$/.test(v) ? Number(v.replace(",", ".")) : NaN;
 async function openForm(i, action, button) {
     const r = RETURNS[i], box = document.getElementById("act-box-" + i);
-    if (FORM[i] && FORM[i].action === action && !box.classList.contains("hidden")) { box.classList.add("hidden"); return; }
+    if (FORM[i] && FORM[i].action === action && !box.classList.contains("hidden")) { box.classList.add("hidden"); unmark(button); return; }
+    markSelected(button);
     let p = null;
     if (action === "refund" || action === "partial") {
-        button.disabled = true;
+        setBusy(button, true, "Wird geladen …");
         try { p = await api(`/ebay/returns/${r.account_id}/${r.id}/refund-preview`); }
         catch (e) {
             banner(e instanceof TypeError ? "Keine Verbindung. Bitte noch einmal versuchen." : e.message, true);
             window.scrollTo({ top: 0, behavior: "smooth" });
             return;
-        } finally { button.disabled = false; }
+        } finally { setBusy(button, false); }
     }
     FORM[i] = { action, p };
     const cur = p && (p.currency === "EUR" ? "€" : esc(p.currency));
     const area = (label, hint) => `<label class="nd-form-label block">${label}<textarea id="act-text-${i}" maxlength="1000" rows="3" placeholder="${hint}" class="nd-textarea mt-1 w-full border border-slate-300 rounded-lg p-2"></textarea></label>`;
-    const quick = (label, value) => `<button onclick="setAmount(${i}, ${value})" class="nd-btn px-3 py-2 rounded border border-slate-300 bg-white">${label} (${num(value)})</button>`;
+    const quick = (label, value) => `<button onclick="setAmount(${i}, ${value}, this)" aria-pressed="false" class="nd-btn px-3 py-2 rounded border border-slate-300 bg-white">${label} (${num(value)})</button>`;
     const amount = value => `<div class="nd-amount-row flex flex-wrap items-center gap-2">
             <label>Betrag <input id="act-amount-${i}" inputmode="decimal" value="${num(value)}" class="nd-input nd-amount w-24 p-2 border border-slate-300 rounded text-right"> ${cur}</label>
             ${[25, 50, 75].map(q => [q === 50 ? "Hälfte" : q + " %", Math.round(p.total * q) / 100])
@@ -746,11 +833,16 @@ async function openForm(i, action, button) {
     const send = { refund: "Zurückzahlen", partial: "Angebot senden", decline: "Rückgabe ablehnen", rma: "Nummer senden", escalate: "eBay einschalten" };
     box.innerHTML = `${forms[action]()}
         <div class="nd-row-flex flex flex-wrap gap-2"><button onclick="sendForm(${i}, this)" class="nd-btn nd-strong bg-slate-900 text-white font-semibold px-4 py-2 rounded">${send[action]}</button>
-        <button onclick="document.getElementById('act-box-${i}').classList.add('hidden')" class="nd-delete px-3 py-2 underline text-slate-600">Abbrechen</button></div>
+        <button onclick="closeForm(${i})" class="nd-delete px-3 py-2 underline text-slate-600">Abbrechen</button></div>
         <p id="act-note-${i}" role="alert" class="nd-note nd-note-error text-red-600"></p>`;
     box.classList.remove("hidden");
 }
-function setAmount(i, value) { document.getElementById("act-amount-" + i).value = num(value); }
+function setAmount(i, value, button) { markSelected(button); document.getElementById("act-amount-" + i).value = num(value); }
+function closeForm(i) {
+    document.getElementById("act-box-" + i).classList.add("hidden");
+    const card = document.getElementById("return-" + RETURNS[i].id);
+    if (card) card.querySelectorAll(".nd-btn-row button.nd-btn").forEach(unmark);
+}
 async function sendForm(i, button) {
     const r = RETURNS[i], { action, p } = FORM[i], body = { action };
     const say = text => { document.getElementById("act-note-" + i).innerText = text; };
@@ -777,52 +869,58 @@ async function sendForm(i, button) {
     } else {
         body.reason = value("reason");
         if (!body.reason) { say("Bitte einen Grund wählen."); return; }
-        question = "eBay einschalten? Danach entscheidet eBay über den Fall. Das lässt sich nicht zurücknehmen.";
+        question = `eBay für die Rückgabe von ${r.buyer} einschalten? Danach entscheidet eBay über den Fall. Das lässt sich nicht zurücknehmen.`;
     }
-    if (!confirm(question)) return;
+    markSelected(button);
+    if (!await askConfirm(question)) return;
     say("");
     await postAnswer(r, body, button);
 }
 async function postAnswer(r, body, button) {
-    button.disabled = true;
+    setBusy(button, true, "Wird ausgeführt …");
     try {
         const done = await api(`/ebay/returns/${r.account_id}/${r.id}`, { method: "POST", body: JSON.stringify(body) });
         await open("cases");
         banner(done.message, false);
     } catch (e) {
         banner(e instanceof TypeError ? "Keine Verbindung. Bitte bei eBay prüfen, ob es geklappt hat." : e.message, true);
-    } finally { button.disabled = false; }
+    } finally { setBusy(button, false); }
     window.scrollTo({ top: 0, behavior: "smooth" });
 }
 async function answerReturn(i, action, button) {
     const r = RETURNS[i];
-    if (!confirm(action === "approve" ? `Rückgabe von ${r.buyer} annehmen? Der Käufer darf die Ware dann zurückschicken. Das lässt sich nicht zurücknehmen.`
-        : "Ist die Ware bei dir angekommen? eBay erwartet danach die Erstattung.")) return;
+    markSelected(button);
+    if (!await askConfirm(action === "approve" ? `Rückgabe von ${r.buyer} annehmen? Der Käufer darf die Ware dann zurückschicken. Das lässt sich nicht zurücknehmen.`
+        : `Ist die Ware von ${r.buyer} bei dir angekommen? eBay erwartet danach die Erstattung.`)) return;
     await postAnswer(r, { action }, button);
 }
 async function restock(i, button) {
     const r = RETURNS[i];
-    if (!confirm(`Ist die Ware da und wieder verkäuflich? Dann kommen ${r.quantity} Stück zurück ins Lager und in deine verbundenen Angebote.`)) return;
-    button.disabled = true;
+    markSelected(button);
+    if (!await askConfirm(`Ist die Ware von ${r.buyer} da und wieder verkäuflich? Dann kommen ${r.quantity} Stück zurück ins Lager und in deine verbundenen Angebote.`)) return;
+    setBusy(button, true, "Wird ausgeführt …");
     try {
         await api(`/orders/${r.order_id}/refund`, { method: "PATCH", body: JSON.stringify({ item_returned_to_stock: true }) });
         await open("cases");
         banner("Ware ist wieder im Lager.", false);
-    } catch (e) { banner(e instanceof TypeError ? "Keine Verbindung. Bitte die Seite neu laden." : e.message, true); button.disabled = false; }
+    } catch (e) { banner(e instanceof TypeError ? "Keine Verbindung. Bitte die Seite neu laden." : e.message, true); setBusy(button, false); }
 }
 
 // --- Verlauf, Nachricht an Käufer (Anfrage), Ersatzartikel, Käufer blockieren ---
-function blockBuyer(name) {
+async function blockBuyer(name, button) {
     if (!name) return;
-    if (!confirm(`Käufer „${name}“ blockieren?\n\nDie Sperrliste verwaltet eBay selbst – NettoDesk kann sie nicht direkt ändern. Der Name wird kopiert und die eBay-Seite geöffnet: dort einfügen und „Senden“ klicken. Danach kann der Käufer nichts mehr bei dir kaufen.`)) return;
+    markSelected(button);
+    if (!await askConfirm(`Käufer „${name}“ blockieren?\n\nDie Sperrliste verwaltet eBay selbst – NettoDesk kann sie nicht direkt ändern. Der Name wird kopiert und die eBay-Seite geöffnet: dort einfügen und „Senden“ klicken. Danach kann der Käufer nichts mehr bei dir kaufen.`)) return;
     if (navigator.clipboard) navigator.clipboard.writeText(name).catch(() => {});
     window.open("https://www.ebay.de/bmgt/BuyerBlock", "_blank", "noopener");
+    banner(`Käufername „${name}“ kopiert – bitte auf der eBay-Seite einfügen und „Senden“ klicken.`, false);
 }
-async function toggleVerlauf(kind, i) {
+async function toggleVerlauf(kind, i, button) {
     const item = kind === "return" ? RETURNS[i] : INQUIRIES[i];
     const box = document.getElementById(`verlauf-box-${kind}-${i}`);
     const show = box.classList.contains("hidden");
     box.classList.toggle("hidden", !show);
+    if (button) { button.setAttribute("aria-expanded", show); if (show) markSelected(button); else unmark(button); }
     if (!show || box.dataset.loaded) return;
     box.innerHTML = `<p class="text-slate-500">Verlauf wird geladen …</p>`;
     try {
@@ -834,7 +932,7 @@ async function toggleVerlauf(kind, i) {
             ${bubbles || `<p class="text-slate-500">Keine Nachrichten mit diesem Käufer gefunden.</p>`}`;
     } catch (e) { box.innerHTML = `<p class="text-red-600">${esc(e.message)}</p>`; }
 }
-function toggleInquiryMessage(i) {
+function toggleInquiryMessage(i, button) {
     const q = INQUIRIES[i], box = document.getElementById(`inq-msg-box-${i}`);
     const show = box.classList.contains("hidden");
     if (show && !box.innerHTML) box.innerHTML = `
@@ -842,23 +940,25 @@ function toggleInquiryMessage(i) {
         <button onclick="sendInquiryMessage(${i}, this)" class="nd-btn nd-strong bg-slate-900 text-white font-semibold px-4 py-2 rounded">An ${esc(q.buyer)} senden</button>
         <p id="inq-msg-note-${i}" role="status" class="nd-note text-sm"></p>`;
     box.classList.toggle("hidden", !show);
+    if (button) { button.setAttribute("aria-expanded", show); if (show) markSelected(button); else unmark(button); }
 }
 async function sendInquiryMessage(i, button) {
     const q = INQUIRIES[i], text = document.getElementById(`inq-msg-text-${i}`).value.trim();
     const noteEl = document.getElementById(`inq-msg-note-${i}`);
+    markSelected(button);
     if (!text) { noteEl.textContent = "Bitte zuerst eine Nachricht schreiben."; return; }
-    if (!confirm(`Diese Nachricht an ${q.buyer} senden?\n\n${text}`)) return;
-    button.disabled = true; noteEl.textContent = "Wird gesendet …";
+    if (!await askConfirm(`Diese Nachricht an ${q.buyer} senden?\n\n${text}`, "Senden")) return;
+    setBusy(button, true, "Wird gesendet …"); noteEl.textContent = "Wird gesendet …";
     try {
         await api(`/ebay/returns/${q.account_id}/buyer-message`, { method: "POST", body: JSON.stringify({ buyer: q.buyer, text }) });
         document.getElementById(`inq-msg-text-${i}`).value = "";
         noteEl.textContent = "Gesendet.";
         const v = document.getElementById(`verlauf-box-inquiry-${i}`); if (v) delete v.dataset.loaded;
     } catch (e) { noteEl.textContent = e.message; }
-    button.disabled = false;
+    setBusy(button, false);
 }
 const REPL_REASONS = [["DEFECTIVE_ITEM", "Defekt"], ["ITEM_NOT_AS_DESCRIBED", "Anders als beschrieben"], ["ITEM_NOT_RECEIVED", "Artikel nicht erhalten"], ["OTHER", "Anderer Grund"]];
-function toggleReplacement(i) {
+function toggleReplacement(i, button) {
     const r = RETURNS[i], box = document.getElementById(`repl-box-${i}`);
     const show = box.classList.contains("hidden");
     if (show && !box.innerHTML) {
@@ -877,6 +977,7 @@ function toggleReplacement(i) {
             <p id="repl-note-${i}" role="status" class="nd-note text-sm"></p>`;
     }
     box.classList.toggle("hidden", !show);
+    if (button) { button.setAttribute("aria-expanded", show); if (show) markSelected(button); else unmark(button); }
 }
 async function sendReplacement(i, button) {
     const r = RETURNS[i], box = document.getElementById(`repl-box-${i}`), noteEl = document.getElementById(`repl-note-${i}`);
@@ -886,8 +987,9 @@ async function sendReplacement(i, button) {
     const postage = typed === "" ? 0 : Number(typed.replace(",", "."));
     if (!(postage >= 0) || postage > 1000) { noteEl.textContent = "Bitte ein gültiges Porto angeben."; return; }
     const inform = document.getElementById(`repl-msg-${i}`).checked;
-    if (!confirm(`Ersatzartikel für ${r.buyer} eintragen?\n\nBestand wird abgezogen, Kosten zählen auf die Bestellung. Die Rückgabe wird NICHT angenommen und kein Geld erstattet.${inform ? "\nDer Käufer bekommt danach eine eBay-Nachricht." : ""}`)) return;
-    button.disabled = true; noteEl.textContent = "Wird eingetragen …";
+    markSelected(button);
+    if (!await askConfirm(`Ersatzartikel für ${r.buyer} eintragen?\n\nBestand wird abgezogen, Kosten zählen auf die Bestellung. Die Rückgabe wird NICHT angenommen und kein Geld erstattet.${inform ? "\nDer Käufer bekommt danach eine eBay-Nachricht." : ""}`)) return;
+    setBusy(button, true, "Wird eingetragen …"); noteEl.textContent = "Wird eingetragen …";
     try {
         await api(`/orders/${r.order_id}/replacements`, { method: "POST", body: JSON.stringify({
             reason: document.getElementById(`repl-reason-${i}`).value,
@@ -903,7 +1005,7 @@ async function sendReplacement(i, button) {
         noteEl.textContent = msg;
         banner(msg, false);
     } catch (e) { noteEl.textContent = e.message; }
-    button.disabled = false;
+    setBusy(button, false);
 }
 
 // "Artikel nicht erhalten"
@@ -920,9 +1022,9 @@ function inquiryCard(q, i) {
         ${q.waiting ? `<div class="${urgent ? "nd-urgent text-red-700" : "nd-next text-slate-700"}"><b>Nächster Schritt:</b> Bei eBay antworten${q.respond_by ? ` bis ${esc(deDate(q.respond_by, true))}${hours < 0 ? " (Frist abgelaufen)" : ""}` : ""}. Sende die Sendungsnummer oder erstatte das Geld.</div>` : ""}
         ${q.amount ? `<div class="nd-card-meta text-slate-600">Betrag: ${euro(q.amount)}</div>` : ""}
         <div class="nd-btn-row flex flex-wrap items-center gap-2 pt-1">
-            <button onclick="toggleInquiryMessage(${i})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht senden</button>
-            <button onclick="toggleVerlauf('inquiry', ${i})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>
-            <button onclick="blockBuyer(${JSON.stringify(q.buyer || "")})" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button>
+            <button onclick="toggleInquiryMessage(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Nachricht senden</button>
+            <button onclick="toggleVerlauf('inquiry', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Verlauf</button>
+            <button onclick="blockBuyer(${JSON.stringify(q.buyer || "")}, this)" aria-pressed="false" class="nd-btn text-sm font-semibold px-3 py-2 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button>
             ${q.open ? `<a class="nd-inline-link underline text-slate-600 py-2" target="_blank" rel="noopener" href="https://www.ebay.de/sh/ord">Bei eBay ansehen</a>` : ""}
         </div>
         <div id="inq-msg-box-${i}" class="nd-subbox hidden border-t border-slate-200 pt-3 space-y-2"></div>
@@ -998,7 +1100,7 @@ async function showOffers() {
             <div class="nd-offer-row flex flex-wrap items-center gap-2">
                 <label>Rabatt <input id="pct-${i}" type="number" min="${LIMITS.min}" max="${LIMITS.max}" value="${LIMITS.min}" class="nd-input nd-pct w-20 p-1 border border-slate-300 rounded"> %</label>
                 <input id="msg-${i}" maxlength="2000" placeholder="Nachricht (optional)" class="nd-input nd-msg-input flex-1 min-w-[12rem] p-1 border border-slate-300 rounded">
-                <button onclick="sendOffer(${i}, this)" class="nd-offer-btn bg-slate-900 text-white font-semibold px-3 py-1.5 rounded">Angebot senden…</button>
+                <button onclick="sendOffer(${i}, this)" aria-pressed="false" class="nd-btn nd-offer-btn bg-slate-900 text-white font-semibold px-3 py-1.5 rounded">Angebot senden…</button>
             </div>
         </div>`).join("")) : "<p class='nd-empty-text text-slate-500'>Zurzeit meldet eBay keine Artikel mit Interessenten.</p>");
 }
@@ -1011,19 +1113,20 @@ async function sendOffer(i, button) {
     if (!Number.isInteger(percent) || percent < LIMITS.min || percent > LIMITS.max) {
         banner(`Rabatt bitte als ganze Zahl von ${LIMITS.min} bis ${LIMITS.max} %.`, true); return;
     }
-    if (!confirm(`${percent} % Rabatt für „${o.title || o.listing_id}“ an alle Interessenten senden? Hier kann das nicht zurückgenommen werden.`)) return;
-    button.disabled = true;
+    markSelected(button);
+    if (!await askConfirm(`${percent} % Rabatt für „${o.title || o.listing_id}“ an alle Interessenten senden? Hier kann das nicht zurückgenommen werden.`, "Senden")) return;
+    setBusy(button, true, "Wird gesendet …");
     const body = { account_id: o.account_id, listing_id: o.listing_id, discount_percent: percent, message: document.getElementById("msg-" + i).value, confirm: true };
     try {
         let result = await postOffer(body);
         if (result.status === 409 && String(result.data.detail).includes("Gewinnschwelle")) {
-            if (!confirm(result.data.detail + " Trotzdem senden?")) { button.disabled = false; return; }
+            if (!await askConfirm(result.data.detail + " Trotzdem senden?", "Senden")) { setBusy(button, false); return; }
             result = await postOffer({ ...body, accept_loss: true });
         }
-        if (result.status === 200) { banner(`Angebot gesendet an ${result.data.sent_to} Interessenten.`, false); button.innerText = "Gesendet"; return; }
+        if (result.status === 200) { banner(`Angebot gesendet an ${result.data.sent_to} Interessenten.`, false); setBusy(button, false); button.innerText = "Gesendet ✓"; button.disabled = true; return; }
         banner(typeof result.data.detail === "string" ? result.data.detail : "Senden fehlgeschlagen.", true);
     } catch (e) { banner("Keine Verbindung. Bitte bei eBay prüfen, ob das Angebot gesendet wurde.", true); }
-    button.disabled = false;
+    setBusy(button, false);
 }
 
 const TABS = { messages: showMessages, cases: showCases, traffic: showTraffic, policies: showPolicies, offers: showOffers };
@@ -1032,10 +1135,13 @@ async function open(tab, keep) {
     document.querySelectorAll(".tab").forEach(b => {
         const on = b.dataset.tab === tab;
         b.className = "tab px-3 py-2 rounded " + (on ? "bg-brand text-ink" : "bg-white border border-slate-300");
+        b.setAttribute("aria-selected", on);
     });
     panel.innerHTML = "<p class='nd-empty-text text-slate-400'>Lade…</p>";
+    panel.setAttribute("aria-busy", "true");
     document.getElementById("banner").className = "hidden";
     try { await TABS[tab](keep); } catch (e) { panel.innerHTML = ""; banner(e.message, true); }
+    panel.removeAttribute("aria-busy");
 }
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => open(b.dataset.tab));
 const wantedTab = new URLSearchParams(location.search).get("tab");
