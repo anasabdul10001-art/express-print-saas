@@ -41,7 +41,7 @@ def test_collapsed_rail_shows_the_logout_icon():
     icon = _rule("html.nav-collapsed body.nd-dash .logout svg")
     assert "display:block" in icon
     button = _rule("html.nav-collapsed body.nd-dash .logout")
-    assert "min-width:36px" in button
+    assert "min-width:38px" in button
 
 
 def test_admin_link_wraps_instead_of_pushing_logout_out():
@@ -55,4 +55,27 @@ def test_logout_button_keeps_its_action_and_label():
     assert '<button onclick="logout(true)" class="logout" aria-label="Abmelden">' in HTML
     assert '<span data-i18n="nav.logout">Abmelden</span>' in HTML
     # Cache-bust so browsers pick up the fixed stylesheet.
-    assert "dashboard-design.css?v=fidelity2" in HTML
+    assert "dashboard-design.css?v=fidelity3" in HTML
+
+
+def test_logout_looks_like_a_button_not_plain_text():
+    # 23.12.2026: Petar confirmed the button shows, but asked for it to look
+    # like a real button — background, border, rounded corners, icon, hover.
+    button = _rule("body.nd-dash .logout")
+    assert "display:inline-flex" in button
+    assert "background:var(--peach-soft)" in button
+    assert "border:1px solid var(--line)" in button
+    assert "border-radius:11px" in button
+    assert "padding:8px 14px" in button
+    hover = _rule("body.nd-dash .logout:hover")
+    assert "background:var(--peach)" in hover
+    assert "border-color:var(--orange)" in hover
+    icon = _rule("body.nd-dash .logout svg")
+    assert "display:block" in icon
+
+
+def test_mobile_menu_logout_is_a_distinct_button():
+    button = _rule('body.nd-dash .nd-mobile-menu button[onclick="logout(true)"]')
+    assert "background:var(--peach-soft)" in button
+    assert "border-color:var(--orange)" in button
+    assert "color:var(--orange-dark)" in button

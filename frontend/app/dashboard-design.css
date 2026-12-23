@@ -48,8 +48,12 @@ body.nd-dash .side-actions{display:flex;align-items:center;gap:8px;padding:0 4px
 body.nd-dash .lang{display:flex;background:var(--peach-soft);border:1px solid var(--line);border-radius:10px;padding:2px}
 body.nd-dash .lang button{padding:5px 10px;border-radius:8px;font-size:12.5px;font-weight:700;color:var(--muted);min-height:28px}
 body.nd-dash .lang button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(28,20,19,.12)}
-body.nd-dash .logout{margin-left:auto;font-size:13px;font-weight:700;color:var(--muted);padding:8px 6px;min-height:36px}
-body.nd-dash .logout:hover{color:var(--orange-dark)}
+body.nd-dash .logout{display:inline-flex;align-items:center;gap:7px;margin-left:auto;
+  font-size:13px;font-weight:800;color:var(--orange-dark);background:var(--peach-soft);
+  border:1px solid var(--line);border-radius:11px;padding:8px 14px;min-height:38px;
+  white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+body.nd-dash .logout:hover{background:var(--peach);border-color:var(--orange);color:var(--orange-dark)}
+body.nd-dash .logout:active{transform:scale(.98)}
 
 /* ---------- Main ---------- */
 body.nd-dash .main{flex:1;min-width:0;padding:26px 32px 44px;max-width:1440px;margin:0 auto;width:100%}
@@ -358,7 +362,7 @@ body.nd-dash .side-actions a[href="admin.html"] svg{flex:0 0 18px}
 /* Collapsed rail: the label is hidden there, so the icon must show — it was
    display:none everywhere, leaving a 0px-wide invisible logout button. */
 html.nav-collapsed body.nd-dash .logout{display:inline-flex;align-items:center;
-  justify-content:center;min-width:36px}
+  justify-content:center;min-width:38px;min-height:38px}
 html.nav-collapsed body.nd-dash .logout svg{display:block;width:18px;height:18px}
 @media (max-width:820px){
   body.nd-dash .sidebar .nav{flex:none;overflow:visible}
@@ -369,7 +373,7 @@ body.nd-dash .user-card .avatar img{width:100%;height:100%;object-fit:cover}
 body.nd-dash .user-card .avatar span{color:var(--orange);font-weight:800;font-size:16px}
 body.nd-dash .user-card .name,body.nd-dash .user-card .plan{display:block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.nd-dash #sidebar-user-email{display:none!important} /* mockup: name + plan only */
-body.nd-dash .logout svg{display:none}
+body.nd-dash .logout svg{display:block;width:16px;height:16px;flex:0 0 16px}
 body.nd-dash .lang button[data-lang-btn].text-brand-deep{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(28,20,19,.12)}
 body.nd-dash .head h1{margin:0}
 body.nd-dash .btn-primary{display:inline-flex;align-items:center;gap:6px}
@@ -482,6 +486,9 @@ body.nd-dash .nd-mobile-menu a,body.nd-dash .nd-mobile-menu button{display:inlin
   padding:8px 12px;font-size:13.5px;font-weight:700;color:#5C4A3F;border:1px solid var(--line);
   background:#fff;border-radius:99px;min-height:38px;width:auto}
 body.nd-dash .nd-mobile-menu a.active{background:var(--ink);color:#FFF6EE;border-color:var(--ink)}
+body.nd-dash .nd-mobile-menu button[onclick="logout(true)"]{background:var(--peach-soft);
+  border-color:var(--orange);color:var(--orange-dark);font-weight:800}
+body.nd-dash .nd-mobile-menu button[onclick="logout(true)"]:hover{background:var(--peach)}
 body.nd-dash .nd-mobile-menu svg{width:16px;height:16px;stroke-width:1.8}
 @media (max-width:767px){
   body.nd-dash .sidebar{display:none}
