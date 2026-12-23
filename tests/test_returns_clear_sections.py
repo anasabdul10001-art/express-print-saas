@@ -28,6 +28,12 @@ def test_clear_sections_marker_and_filter_chips():
     # The folded-away past returns are gone.
     assert 'id="closed-returns"' not in HTML
     assert 'id="closed-inquiries"' not in HTML
+    # "Mehr" is a dropdown overlay menu (eBay-like), not an inline expanding row.
+    assert "returns-mehr-dropdown-v1" in HTML
+    assert 'aria-haspopup="menu"' in HTML
+    assert 'class="nd-more-menu hidden"' in HTML
+    assert "nd-more-row" not in HTML
+    assert "nd-case-thumb" in HTML  # eBay-like row with thumbnail left
 
 
 def test_replacement_data_comes_from_the_database():
@@ -35,6 +41,7 @@ def test_replacement_data_comes_from_the_database():
     assert "ReplacementShipment" in service
     assert '"replacement_sent"' in service
     assert '"replacement_date"' in service
+    assert '"image"' in service  # product thumbnail for the eBay-like row
 
 
 HARNESS = r"""
@@ -71,10 +78,14 @@ const el = id => ({ id, innerHTML: "", textContent: "", value: "", dataset: {}, 
         toggle(c, force) { force ? this._s.add(c) : this._s.delete(c); } },
     setAttribute() {}, getAttribute() { return null; }, removeAttribute() {}, hasAttribute() { return false; },
     addEventListener() {}, focus() {}, scrollIntoView() {}, closest() { return null; },
+    getBoundingClientRect: () => ({ right: 200, bottom: 200, top: 100, height: 100, left: 0 }), parentElement: null,
     querySelectorAll() { return []; }, querySelector() { return null; } });
 const elements = {};
-globalThis.document = { activeElement: null, addEventListener() {}, querySelectorAll: () => [],
-    querySelector: () => null, getElementById: id => elements[id] || (elements[id] = el(id)) };
+const listeners = {};
+globalThis.document = { activeElement: null, addEventListener: (t, f) => { listeners[t] = f; },
+    querySelectorAll: () => [], querySelector: () => null,
+    getElementById: id => elements[id] || (elements[id] = el(id)) };
+globalThis.addEventListener = () => {}; globalThis.innerWidth = 1200; globalThis.innerHeight = 900;
 globalThis.localStorage = { getItem: () => "tok", setItem() {} };
 globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.location = { hostname: "localhost", origin: "http://x", search: "?tab=cases", href: "" };
@@ -107,7 +118,7 @@ setTimeout(async () => {
     const [primary, more] = card.split('id="more-box-return-0"');
     if (!primary.includes("Rückgabe annehmen") || !primary.includes("Nachricht an Käufer") || !primary.includes("Mehr ▾")) fail("primary row");
     if (primary.includes("Verlauf") || primary.includes("Käufer blockieren")) fail("secondary leaked into primary");
-    if (!more.includes("nd-more-row hidden") || !more.includes("Teilerstattung anbieten")
+    if (!more.includes("nd-more-menu hidden") || !more.includes("Teilerstattung anbieten")
         || !more.includes("Verlauf") || !more.includes("Käufer blockieren")
         || !more.includes("Ersatzartikel verschicken") || !more.includes("Bei eBay ansehen")) fail("more box");
     // Time filter: 1 week keeps the fresh open return, hides the 50-day-old one and says so.
@@ -120,13 +131,26 @@ setTimeout(async () => {
     if (count("open") !== 2 || count("closed") !== 1) fail("year counts");
     if (!html().includes("nur die letzten 90 Tage heraus")) fail("90-day note");
     setCaseFilter("all");
-    // Mehr toggle opens and closes its box.
+    // Mehr opens a dropdown overlay menu and closes on toggle, outside click,
+    // Escape and item click; only one menu at a time.
     const box = el("more-box-return-0"); elements["more-box-return-0"] = box;
     const toggle = el("t"); toggle.setAttribute = (k, v) => { toggle[k] = v; };
+    box.parentElement = { querySelector: () => toggle };
+    document.querySelectorAll = () => box.classList.contains("hidden") ? [] : [box];
+    document.querySelector = () => box.classList.contains("hidden") ? null : box;
     toggleMore("return", 0, toggle);
-    if (box.classList.contains("hidden") || toggle.textContent !== "Weniger ▴") fail("mehr opens");
+    if (box.classList.contains("hidden") || toggle.textContent !== "Mehr ▴" || toggle["aria-expanded"] !== "true") fail("mehr opens");
+    listeners.click({ target: { closest: () => null } });  // outside click
+    if (!box.classList.contains("hidden") || toggle["aria-expanded"] !== "false") fail("outside click closes");
     toggleMore("return", 0, toggle);
-    if (!box.classList.contains("hidden") || toggle.textContent !== "Mehr ▾") fail("mehr closes");
+    listeners.keydown({ key: "Escape" });
+    if (!box.classList.contains("hidden")) fail("escape closes");
+    toggleMore("return", 0, toggle);
+    listeners.click({ target: { closest: sel => sel === ".nd-more-menu" ? box : {} } });  // item click
+    if (!box.classList.contains("hidden")) fail("item click closes");
+    toggleMore("return", 0, toggle);
+    toggleMore("return", 0, toggle);
+    if (!box.classList.contains("hidden") || toggle.textContent !== "Mehr ▾") fail("mehr toggle closes");
     // Confirmation still gates execution: nothing posts before OK, exactly once after.
     posts = [];
     const button = el("b"); button.closest = () => null; button.parentElement = null;

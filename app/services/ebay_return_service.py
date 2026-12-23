@@ -248,6 +248,8 @@ def fetch(account: EbayAccount, db: Session) -> list[dict]:
             "comment": (created.get("comments") or {}).get("content"),
             "date": filed.isoformat() if filed else None, "item_id": item.get("itemId"), "quantity": quantity,
             "title": order.items[0].product.title if order and len(order.items) == 1 and order.items[0].product else None,
+            # product thumbnail for the eBay-like row, when NettoDesk knows the product
+            "image": next((i.product.image_url for i in order.items if i.product and i.product.image_url), None) if order else None,
             "order_ref": member.get("orderId"), "order_id": str(order.id) if order else None,
             "order_items": [{"id": str(i.id), "title": i.product.title if i.product else "Artikel",
                              "quantity": i.quantity} for i in order.items] if order else [],
