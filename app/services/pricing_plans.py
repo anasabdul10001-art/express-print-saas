@@ -26,7 +26,7 @@ FREE_ORDER_LIMIT = 30
 LAUNCH_PRICE = Decimal("9.99")
 PAID_PLAN_NAME = "NettoDesk"
 PAID_DESCRIPTION = (
-    "Einführungspreis 9,99 € / Monat inkl. MwSt. – danach gilt der reguläre "
+    "Einführungspreis 9,99 € / Monat – danach gilt der reguläre "
     "Preis von 19,99 € / Monat. Die ersten 100 Abonnenten behalten 9,99 €, "
     "solange ihr Abo läuft. Keine Gebühr pro Bestellung."
 )

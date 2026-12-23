@@ -39,3 +39,10 @@ def test_public_plans_endpoint_shows_the_new_model(client):
         pricing_plans.apply(db)
     plans = client.get("/plans").json()
     assert [p["name"] for p in plans] == ["Gratis", "NettoDesk"]
+
+
+def test_no_price_claims_to_include_vat():
+    """Small business (§ 19 UStG): no VAT is charged, so no price may say it is included."""
+    for path in ("frontend/index.html", "frontend/pricing.html", "frontend/translations.js",
+                 "app/services/pricing_plans.py"):
+        assert "inkl. MwSt" not in open(path, encoding="utf-8").read(), path
