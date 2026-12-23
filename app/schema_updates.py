@@ -166,6 +166,7 @@ COLUMNS = {
         "admin_note VARCHAR(2000)",
     ],
     "site_settings": [
+        "pricing_model_applied BOOLEAN NOT NULL DEFAULT FALSE",
         "logo_height INTEGER",
         "company_legal_name VARCHAR(255)",
         "company_address VARCHAR(1000)",
