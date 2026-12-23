@@ -1317,6 +1317,7 @@ window.TRANSLATIONS = {
         "home.ctaBannerSubtitle": "Create your account, connect eBay and look at your first honestly calculated order.",
         "home.ebayNote": "NettoDesk is not an eBay service. eBay is a trademark of eBay Inc.",
         "home.footerRights": "All rights reserved.",
+        "home.footerPricing": "Pricing",
         "home.footerAbout": "About us",
         "home.footerFaq": "FAQ",
         "home.footerPolicies": "Terms",

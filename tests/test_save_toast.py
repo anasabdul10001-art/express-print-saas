@@ -1,4 +1,5 @@
 """Every app page shows the result of a save in the window (toast.js), not only in a box at the top."""
+import re
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent / "frontend" / "app"
@@ -9,8 +10,14 @@ def test_every_app_page_loads_the_toast_after_its_own_scripts():
         html = page.read_text(encoding="utf-8")
         tag = '<script src="toast.js"></script>'
         assert html.count(tag) == 1, page.name
-        # Last script of the page, so the page's own message helpers exist when it wraps them.
-        assert html.rfind("<script") == html.find(tag), page.name
+        # After all scripts of the page itself, so its message helpers exist when toast.js wraps them.
+        # What follows may only be script files that define none of those helpers.
+        rest = html[html.find(tag) + len(tag):]
+        files = re.findall(r'<script src="([^"?]+)[^"]*"[^>]*></script>', rest)
+        assert rest.count("<script") == len(files), page.name
+        for file in files:
+            script = (APP / file).read_text(encoding="utf-8")
+            assert not re.search(r"function (showBanner|banner|say|profileMessage|privacyMessage)\b", script), (page.name, file)
 
 
 def test_the_toast_wraps_the_page_helpers():

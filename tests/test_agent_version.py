@@ -53,7 +53,7 @@ def test_latest_version_endpoint(client, register):
         first = client.get("/print-agents/latest-version", headers=headers).json()
         client.get("/print-agents/latest-version", headers=headers)
     assert first["version"] == "1.2.0"
-    assert first["download_url"].endswith("/releases/latest/download/PrintAgentSetup.exe")
+    assert first["download_url"].endswith("/releases/latest/download/NettoDesk-Print-Agent-Setup.exe")
     assert fetch.call_count == 1  # cached
     assert client.get("/print-agents/latest-version").status_code == 401
 

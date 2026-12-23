@@ -332,7 +332,8 @@ def test_a_customer_with_invoices_cannot_be_deleted(client, admin, customer):
     from app.models.invoice import Invoice
     with SessionLocal() as db:
         db.add(Invoice(tenant_id=customer.id, invoice_number="2026-9999", issue_date=date(2026, 12, 21),
-                       description="Plan", net_amount=10, vat_rate=19, vat_amount="1.90", gross_amount="11.90"))
+                       description="Plan", net_amount=10, vat_rate=19, vat_amount="1.90", gross_amount="11.90",
+                       customer_name="Kunde", customer_email=customer.email))
         db.commit()
     assert client.delete(customer.url, headers=admin).status_code == 409
     assert client.get(customer.url, headers=admin).status_code == 200

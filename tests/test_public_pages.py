@@ -18,7 +18,8 @@ from scripts import check_legal_identity
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
-PAGES = sorted(p.name for p in FRONTEND.glob("*.html"))
+# offline.html is shown by the service worker without a connection: it stands alone, without footer and scripts.
+PAGES = sorted(p.name for p in FRONTEND.glob("*.html") if p.name != "offline.html")
 GERMAN_ONLY = [name for name in PAGES if 'data-content-lang="de"' in (FRONTEND / name).read_text(encoding="utf-8")]
 LEGAL = ("impressum.html", "privacy.html", "policies.html", "avv.html", "contact.html")
 OLD_MARKER = "[wird noch " + "ergänzt]"
@@ -188,10 +189,10 @@ def _node(script):
 # a page just big enough for i18n.js: a title, a description, <html lang>
 PAGE = """
 const fs = require("fs");
-function open(saved, contentLang) {
-    const el = attrs => ({ attrs, textContent: "x", getAttribute: k => attrs[k] ?? null, setAttribute(k, v) { attrs[k] = v; }, classList: { toggle() {} } });
+function open(saved, contentLang, deOnly) {
+    const el = attrs => ({ attrs, textContent: "x", getAttribute: k => attrs[k] ?? null, hasAttribute: k => k in attrs, setAttribute(k, v) { attrs[k] = v; }, classList: { toggle() {} } });
     const title = el({ "data-i18n": "title.pricing" }), meta = el({ "data-i18n-content": "pricing.subtitle" }), footer = el({});
-    const root = el({ "data-content-lang": contentLang });
+    const root = el({ "data-content-lang": contentLang, ...(deOnly ? { "data-de-only": "" } : {}) });
     const found = { "[data-i18n]": contentLang ? [] : [title], "[data-i18n-content]": [meta], "[data-ui-lang]": [footer] };
     const store = { lang: saved };
     const window = {};
@@ -209,13 +210,24 @@ def test_title_description_and_lang_follow_the_language_at_once():
     first, switched, unsaved = _node(PAGE + """
         const w = open("de"); const a = w.state(); w.setLang("en");
         console.log(JSON.stringify([a, w.state(), open(undefined).state()]))""")
-    assert first[0] == "Preise — NettoDesk" and first[2:] == ["de", "de"] and first[1].startswith("Wähle den Plan")
+    assert first[0] == "Preise — NettoDesk" and first[2:] == ["de", "de"] and first[1].startswith("Starte kostenlos")
     assert switched[0] == "Pricing — NettoDesk" and switched[2:] == ["en", "en"] and switched[1].startswith("Choose the plan")
     assert unsaved == switched
 
 
 def test_german_texts_stay_marked_as_german_while_the_footer_follows():
     assert _node(PAGE + 'console.log(JSON.stringify(open("en", "de").state().slice(2)))') == ["de", "en"]
+
+
+def test_a_page_with_a_german_body_only_stays_german_for_everyone():
+    title, _, page_lang, footer_lang = _node(PAGE + 'console.log(JSON.stringify(open("en", undefined, true).state()))')
+    assert (title, page_lang, footer_lang) == ("Preise — NettoDesk", "de", "de")
+
+
+def test_the_offline_page_needs_nothing_from_the_network(client):
+    page = client.get("/offline.html")
+    assert page.status_code == 200 and '<html lang="de">' in page.text
+    assert "<script" not in page.text and "<link" not in page.text and "{{" not in page.text
 
 
 def test_counts_names_and_prices_in_both_languages():
@@ -259,5 +271,8 @@ def test_the_home_page_is_written_like_its_german_texts():
     source = html.unescape((FRONTEND / "index.html").read_text(encoding="utf-8"))
     written = re.findall(r'data-i18n="([^"]+)"[^>]*>([^<]*)<', source)
     written += [(key, text) for text, key in re.findall(r'content="([^"]*)" data-i18n-content="([^"]+)"', source)]
-    assert len(written) > 60
+    # Since the redesign (PR 231) the body is written in German only; what is left with a key is
+    # the title, the navigation and the sign-up notice.
+    assert '<html lang="de" data-de-only>' in source
+    assert {"title.home", "home.navFeatures", "home.navPlans", "home.ctaLogin", "home.ctaStart"} <= {key for key, _ in written}
     assert [(key, text) for key, text in written if german[key] != text] == []

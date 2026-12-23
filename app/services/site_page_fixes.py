@@ -30,7 +30,8 @@ OLD_PLACEHOLDERS = {
     "about": (("hilft eBay-Verkäufern, Bestellungen, Produkte und den Versand an einem Ort",
                "wurde aus einem ganz konkreten Problem heraus gebaut",
                "Fokus auf die Kernprobleme von eBay-Verkäufern"), public_texts.ABOUT),
-    "contact": (("Wir helfen dir gerne weiter",
+    # with the full stop: the published text goes on after "weiter", and must not be replaced again
+    "contact": (("Wir helfen dir gerne weiter.",
                  "Wir sind für dich da"), public_texts.CONTACT),
     "faq": (("Frage: Wie verbinde ich mein eBay-Konto?",
              "Unterstützt ihr andere Marktplätze außer eBay?",
