@@ -86,6 +86,15 @@ class OrderOut(BaseModel):
     total_profit: Decimal | None = None
     # What the buyer paid minus any refund (order_money.revenue - refund); for amount displays.
     total_amount: Decimal = Decimal("0")
+    # How the item prices become what the buyer paid (order_money.price_breakdown):
+    # discount eBay took off, shipping the buyer paid, and the paid total itself.
+    # None when no paid total is known; zero lines are not shown on the card.
+    discount_amount: Decimal | None = None
+    delivery_amount: Decimal | None = None
+    paid_amount: Decimal | None = None
+    # Cost of the pieces first sent; None while any purchase price is unknown,
+    # so the card never shows a partial figure as if it were the whole cost.
+    goods_cost: Decimal | None = None
     # None for manually-created orders (nothing to ship to on file) or if
     # eBay didn't return address data (e.g. very old orders - see
     # ebay_order_service.py).

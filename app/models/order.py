@@ -64,6 +64,12 @@ class Order(Base):
     # (items - multi-buy discount + shipping), what is due to the seller after fees and
     # refunds, and the payment status (PAID / PARTIALLY_REFUNDED / FULLY_REFUNDED ...).
     ebay_buyer_total = Column(DECIMAL(10, 2), nullable=True)
+    # The two parts between the item prices and what the buyer paid, from eBay's pricing
+    # summary: the discount eBay took off (multi-buy etc., stored as a positive amount) and
+    # the shipping the buyer paid. Without them the order card showed the pre-discount item
+    # total next to a profit computed from the paid total, which looked like wrong arithmetic.
+    ebay_discount = Column(DECIMAL(10, 2), nullable=True)
+    ebay_delivery_cost = Column(DECIMAL(10, 2), nullable=True)
     ebay_payout = Column(DECIMAL(10, 2), nullable=True)
     ebay_payment_status = Column(String(30), nullable=True)
 

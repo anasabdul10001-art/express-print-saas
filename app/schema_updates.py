@@ -47,6 +47,8 @@ COLUMNS = {
         "label_price_open BOOLEAN NOT NULL DEFAULT FALSE",
         "ebay_fee_credit DECIMAL(10,2)",
         "ebay_buyer_total DECIMAL(10,2)",
+        "ebay_discount DECIMAL(10,2)",
+        "ebay_delivery_cost DECIMAL(10,2)",
         "ebay_payout DECIMAL(10,2)",
         "ebay_payment_status VARCHAR(30)",
         "refund_amount DECIMAL(10,2)",

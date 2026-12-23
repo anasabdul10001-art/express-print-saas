@@ -17,10 +17,43 @@ from decimal import Decimal
 ZERO = Decimal("0")
 
 
+def items_subtotal(order) -> Decimal:
+    """The item prices added up, before any discount and before shipping."""
+    return sum(((i.unit_price or ZERO) * i.quantity for i in order.items), ZERO)
+
+
 def revenue(order) -> Decimal:
     if order.ebay_buyer_total is not None:
         return order.ebay_buyer_total
-    return sum(((i.unit_price or ZERO) * i.quantity for i in order.items), ZERO)
+    return items_subtotal(order)
+
+
+def price_breakdown(order) -> dict | None:
+    """How the item prices become what the buyer paid, for the order card:
+    subtotal - discount + delivery = paid. None when eBay never reported a paid
+    total (manual orders), so the card shows no invented lines.
+
+    Orders imported before discount/delivery were stored carry neither figure;
+    for those the difference between the item prices and the paid total stands
+    in as discount (or as shipping the buyer paid, when the paid total is the
+    higher one), so old orders explain themselves too. The next sync replaces
+    that stand-in with eBay's own figures."""
+    paid = order.ebay_buyer_total
+    if paid is None:
+        return None
+    subtotal = items_subtotal(order)
+    discount = getattr(order, "ebay_discount", None)
+    delivery = getattr(order, "ebay_delivery_cost", None)
+    if discount is None and delivery is None:
+        difference = subtotal - paid
+        discount = difference if difference > 0 else ZERO
+        delivery = -difference if difference < 0 else ZERO
+    return {
+        "subtotal": subtotal,
+        "discount": discount or ZERO,
+        "delivery": delivery or ZERO,
+        "paid": paid,
+    }
 
 
 def fees(order) -> Decimal:
@@ -87,13 +120,17 @@ def fully_refunded(order) -> bool:
     return revenue(order) > 0 and refund(order) >= revenue(order)
 
 
+def original_goods(order) -> Decimal:
+    """Cost of the pieces first sent. No loss when they came back resellable
+    after a refund; replacement pieces are counted separately (see goods())."""
+    if order.item_returned_to_stock and refund(order) > 0:
+        return ZERO
+    return sum(((i.purchase_price or ZERO) * i.quantity for i in order.items), ZERO)
+
+
 def goods(order) -> Decimal:
-    # The original pieces are no loss when they came back resellable after a
-    # refund; pieces sent as a replacement left the shelf for good either way.
-    original = ZERO
-    if not (order.item_returned_to_stock and refund(order) > 0):
-        original = sum(((i.purchase_price or ZERO) * i.quantity for i in order.items), ZERO)
-    return original + replacement_goods(order)
+    # Pieces sent as a replacement left the shelf for good either way.
+    return original_goods(order) + replacement_goods(order)
 
 
 def profit(order) -> Decimal:

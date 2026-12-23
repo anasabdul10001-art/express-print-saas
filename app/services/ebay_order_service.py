@@ -127,6 +127,14 @@ def _apply_amounts(order: Order, ebay_order: dict) -> None:
     total = _dec((pricing.get("total") or {}).get("value"))
     if total is not None:
         order.ebay_buyer_total = total
+    # eBay reports the discount as a negative amount; store it positive, like every
+    # other cost here. Absent fields keep what an earlier sync stored.
+    discount = _dec((pricing.get("priceDiscount") or {}).get("value"))
+    if discount is not None:
+        order.ebay_discount = abs(discount)
+    delivery = _dec((pricing.get("deliveryCost") or {}).get("value"))
+    if delivery is not None:
+        order.ebay_delivery_cost = delivery
     payout = _dec((summary.get("totalDueSeller") or {}).get("value"))
     if payout is not None:
         order.ebay_payout = payout
