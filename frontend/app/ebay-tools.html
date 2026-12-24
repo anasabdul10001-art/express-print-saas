@@ -531,7 +531,7 @@ function renderChat() {
         <div class="nd-chat-head px-4 py-3 border-b border-slate-200 text-sm">
             <button onclick="closeChat()" class="nd-chat-back sm:hidden mb-2 block underline">← Alle Nachrichten</button>
             <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="nd-chat-close hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
-            <div><b>${esc(c.partner)}</b> <button onclick="blockBuyer(${JSON.stringify(c.partner)}, this)" aria-pressed="false" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
+            <div><b>${esc(c.partner)}</b> <button onclick="blockBuyer(${esc(JSON.stringify(c.partner))}, this)" aria-pressed="false" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
             ${c.title || c.item_id ? `<div class="nd-chat-itemline text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
         </div>
         <div id="chat-bubbles" class="bg-slate-50 p-4 space-y-3 overflow-y-auto">${bubbles}</div>
@@ -701,7 +701,7 @@ function returnCard(r, i) {
         r.actions.includes("escalate") ? form("escalate", "eBay einschalten…", false, "!") : "",
         r.open && r.order_id ? `<button role="menuitem" onclick="toggleReplacement(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-menu-item"><span class="nd-menu-icon" aria-hidden="true">⇄</span>Ersatzartikel verschicken</button>` : "",
         `<button role="menuitem" onclick="toggleVerlauf('return', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-menu-item"><span class="nd-menu-icon" aria-hidden="true">◷</span>Verlauf</button>`,
-        `<button role="menuitem" onclick="blockBuyer(${JSON.stringify(r.buyer || "")}, this)" aria-pressed="false" class="nd-btn nd-menu-item nd-menu-danger"><span class="nd-menu-icon" aria-hidden="true">⊘</span>Käufer blockieren</button>`,
+        `<button role="menuitem" onclick="blockBuyer(${esc(JSON.stringify(r.buyer || ""))}, this)" aria-pressed="false" class="nd-btn nd-menu-item nd-menu-danger"><span class="nd-menu-icon" aria-hidden="true">⊘</span>Käufer blockieren</button>`,
         `<a role="menuitem" class="nd-menu-item" target="_blank" rel="noopener" href="${returnLink(r)}"><span class="nd-menu-icon" aria-hidden="true">↗</span>Bei eBay ansehen</a>`,
     ].join("");
     const title = r.title || "Artikel " + (r.item_id || "");
@@ -1142,7 +1142,7 @@ function inquiryCard(q, i) {
             <button onclick="toggleInquiryMessage(${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-strong text-sm font-semibold px-3 py-2 rounded">Nachricht senden</button>
             <span class="nd-more-wrap"><button onclick="toggleMore('inquiry', ${i}, this)" aria-haspopup="menu" aria-expanded="false" aria-pressed="false" class="nd-btn nd-more-toggle text-sm font-semibold px-3 py-2 rounded bg-white border border-slate-300">Mehr ▾</button><div id="more-box-inquiry-${i}" role="menu" class="nd-more-menu hidden">
             <button role="menuitem" onclick="toggleVerlauf('inquiry', ${i}, this)" aria-expanded="false" aria-pressed="false" class="nd-btn nd-menu-item"><span class="nd-menu-icon" aria-hidden="true">◷</span>Verlauf</button>
-            <button role="menuitem" onclick="blockBuyer(${JSON.stringify(q.buyer || "")}, this)" aria-pressed="false" class="nd-btn nd-menu-item nd-menu-danger"><span class="nd-menu-icon" aria-hidden="true">⊘</span>Käufer blockieren</button>
+            <button role="menuitem" onclick="blockBuyer(${esc(JSON.stringify(q.buyer || ""))}, this)" aria-pressed="false" class="nd-btn nd-menu-item nd-menu-danger"><span class="nd-menu-icon" aria-hidden="true">⊘</span>Käufer blockieren</button>
             ${q.open ? `<a role="menuitem" class="nd-menu-item" target="_blank" rel="noopener" href="https://www.ebay.de/sh/ord"><span class="nd-menu-icon" aria-hidden="true">↗</span>Bei eBay ansehen</a>` : ""}
             </div></span>
         </div>

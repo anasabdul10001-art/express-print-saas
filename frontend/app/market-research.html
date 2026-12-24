@@ -771,13 +771,15 @@
             }
             emptyEl.classList.add("hidden");
 
+            // The search text goes into an onclick="..." attribute, so its quotes must be escaped.
+            const attr = value => JSON.stringify(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
             list.innerHTML = tracked.map(item => `
                 <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
                     <div class="p-3 flex items-center justify-between">
                         <span class="font-medium text-sm">${item.query}</span>
                         <div class="flex items-center gap-3">
                             <button onclick="toggleHistory('${item.id}')" class="text-blue-600 hover:text-blue-700 text-xs font-semibold">${t("market.showHistory")}</button>
-                            <button onclick="deleteTracked('${item.id}', ${JSON.stringify(item.query)})" class="text-red-600 hover:text-red-700 text-xs font-semibold">${t("market.remove")}</button>
+                            <button onclick="deleteTracked('${item.id}', ${attr(item.query)})" class="text-red-600 hover:text-red-700 text-xs font-semibold">${t("market.remove")}</button>
                         </div>
                     </div>
                     <div id="history-${item.id}" class="hidden px-3 pb-3"></div>

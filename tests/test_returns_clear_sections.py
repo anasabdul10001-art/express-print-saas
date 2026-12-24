@@ -121,6 +121,11 @@ setTimeout(async () => {
     if (!more.includes("nd-more-menu hidden") || !more.includes("Teilerstattung anbieten")
         || !more.includes("Verlauf") || !more.includes("Käufer blockieren")
         || !more.includes("Ersatzartikel verschicken") || !more.includes("Bei eBay ansehen")) fail("more box");
+    // The block button reaches its function with the buyer's name (the quotes are escaped in the attribute).
+    const blocked = [];
+    for (const [, code] of html().matchAll(/onclick="(blockBuyer[^"]*)"/g))
+        new Function("blockBuyer", code.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&"))(name => blocked.push(name));
+    if (blocked.sort().join() !== "buyer1,buyer2,buyer3,buyer4,buyer5,inqclosed,inqopen") fail("block buttons " + blocked);
     // Time filter: 1 week keeps the fresh open return, hides the 50-day-old one and says so.
     setCaseFilter("7");
     if (count("open") !== 1 || count("refunded") !== 0 || count("replacement") !== 1) fail("week counts");
