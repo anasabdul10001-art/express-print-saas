@@ -1123,6 +1123,7 @@
         }
 
         async function disconnectDhl() {
+            if (!(await askConfirm("DHL-Verbindung wirklich trennen?"))) return;
             const errorBox = document.getElementById("dhl-error");
             errorBox.classList.add("hidden");
 

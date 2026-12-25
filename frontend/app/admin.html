@@ -1313,6 +1313,7 @@
 
         async function toggleAffiliateStatus(affiliateId, currentStatus) {
             const newStatus = currentStatus === "ACTIVE" ? "DISABLED" : "ACTIVE";
+            if (!(await askConfirm(newStatus === "DISABLED" ? "Partner wirklich deaktivieren?" : "Partner wieder aktivieren?"))) return;
             try {
                 const response = await fetch(`${API_URL}/admin/affiliates/${affiliateId}`, {
                     method: "PATCH",
