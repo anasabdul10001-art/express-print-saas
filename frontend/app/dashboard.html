@@ -510,6 +510,7 @@
         }
 
         async function disconnectEbay(accountId) {
+            if (!(await askConfirm("eBay-Verbindung wirklich trennen?"))) return;
             try {
                 await fetch(`${API_URL}/ebay/disconnect?account_id=${encodeURIComponent(accountId)}`, { method: "POST", headers: authHeaders() });
                 window.location.reload();
@@ -600,6 +601,7 @@
         }
 
         async function disconnectShopify(accountId) {
+            if (!(await askConfirm("Shopify-Verbindung wirklich trennen?"))) return;
             try {
                 await fetch(`${API_URL}/shopify/disconnect?account_id=${encodeURIComponent(accountId)}`, { method: "POST", headers: authHeaders() });
                 loadShopifyStatus();
@@ -678,6 +680,7 @@
         }
 
         async function disconnectAmazon(accountId) {
+            if (!(await askConfirm("Amazon-Verbindung wirklich trennen?"))) return;
             try {
                 await fetch(`${API_URL}/amazon/disconnect?account_id=${encodeURIComponent(accountId)}`, { method: "POST", headers: authHeaders() });
                 loadAmazonStatus();

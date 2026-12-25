@@ -636,6 +636,7 @@
 
         async function saveRefund(orderId) {
             const num = id => { const v = document.getElementById(id + orderId).value; return v === "" ? null : Number(v); };
+            if (!await askConfirm("Rückgabe wirklich so speichern?")) return;
             try {
                 const response = await fetch(`${API_URL}/orders/${orderId}/refund`, {
                     method: "PATCH",
