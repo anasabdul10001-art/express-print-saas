@@ -309,6 +309,29 @@
     </div>
     </div>
 
+    <style>
+        /* orders-inpage-confirm-v1: same in-page confirmation as eBay-Zentrale (PR #261) */
+        .nd-btn { font-size: .875rem; font-weight: 600; padding: .5rem .75rem; border-radius: 12px; background: #fff; border: 1px solid #F0DFCE; color: #1C1413; cursor: pointer; }
+        .nd-btn.nd-strong { background: #1C1413; border-color: #1C1413; color: #FFF6EE; }
+        .nd-btn:focus-visible { outline: 3px solid rgba(244,128,80,.55); outline-offset: 2px; }
+        .nd-confirm-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 1rem; background: rgba(28,20,19,.45); }
+        .nd-confirm-backdrop.hidden { display: none; }
+        .nd-confirm-box { box-sizing: border-box; width: 100%; max-width: 32rem; padding: 1.25rem; border: 1px solid #F0DFCE; border-radius: 18px; background: #FCF4EC; color: #1C1413; box-shadow: 0 24px 48px -16px rgba(28,20,19,.45); }
+        .nd-confirm-box h2 { margin: 0 0 .75rem; font-size: 1.125rem; line-height: 1.75rem; font-weight: 800; }
+        .nd-confirm-text { margin: 0; font-size: .9375rem; line-height: 1.5rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
+        .nd-confirm-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-top: 1.25rem; }
+    </style>
+    <div id="nd-confirm" class="nd-confirm-backdrop hidden">
+        <div class="nd-confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="nd-confirm-title" aria-describedby="nd-confirm-text">
+            <h2 id="nd-confirm-title">Sind Sie sicher?</h2>
+            <p id="nd-confirm-text" class="nd-confirm-text"></p>
+            <div class="nd-confirm-actions">
+                <button id="nd-confirm-cancel" class="nd-btn">Abbrechen</button>
+                <button id="nd-confirm-ok" class="nd-btn nd-strong">OK</button>
+            </div>
+        </div>
+    </div>
+
     <script>
         const API_URL = ["localhost", "127.0.0.1"].includes(location.hostname) ? location.origin : "https://express-print-saas.onrender.com";
         const token = localStorage.getItem("access_token");
@@ -326,6 +349,34 @@
             return headers;
         }
 
+
+
+        // In-page confirmation instead of the native dialog: only OK executes,
+        // Abbrechen (or Escape / clicking outside) changes nothing.
+        let confirmResolve = null, confirmReturnFocus = null;
+        function askConfirm(text, okText = "OK") {
+            return new Promise(resolve => {
+                if (confirmResolve) confirmResolve(false);
+                confirmResolve = resolve;
+                confirmReturnFocus = document.activeElement;
+                document.getElementById("nd-confirm-text").textContent = text;
+                const ok = document.getElementById("nd-confirm-ok");
+                ok.textContent = okText;
+                document.getElementById("nd-confirm").classList.remove("hidden");
+                ok.focus();
+            });
+        }
+        function closeConfirm(answer) {
+            const resolve = confirmResolve;
+            confirmResolve = null;
+            document.getElementById("nd-confirm").classList.add("hidden");
+            if (confirmReturnFocus && confirmReturnFocus.focus) confirmReturnFocus.focus();
+            if (resolve) resolve(answer);
+        }
+        document.getElementById("nd-confirm-ok").onclick = () => closeConfirm(true);
+        document.getElementById("nd-confirm-cancel").onclick = () => closeConfirm(false);
+        document.getElementById("nd-confirm").addEventListener("click", e => { if (e.target.id === "nd-confirm") closeConfirm(false); });
+        document.addEventListener("keydown", e => { if (e.key === "Escape" && confirmResolve) closeConfirm(false); });
 
         function toggleMobileMenu() {
             document.getElementById("mobile-menu").classList.toggle("hidden");
@@ -624,7 +675,7 @@
                     : `Die Briefmarke kann nicht aufgehoben werden: ${info.stamp_problem}`);
                 if (backToStock) lines.push("Die Ware kommt zurück ins Lager (auch bei eBay).");
                 lines.push("", "Das lässt sich nicht rückgängig machen. Jetzt ausführen?");
-                if (!confirm(lines.join("\n"))) return;
+                if (!await askConfirm(lines.join("\n"))) return;
                 const response = await fetch(`${API_URL}/orders/${orderId}/cancel`, {
                     method: "POST",
                     headers: { ...authHeaders(), "Content-Type": "application/json" },
@@ -673,7 +724,7 @@
             const amount = /^\d{1,6}([.,]\d{1,2})?$/.test(typed) ? Number(typed.replace(",", ".")) : NaN;
             const note = document.getElementById("pn-" + orderId);
             if (!(amount > 0) || amount > Number(info.left)) { note.textContent = `Bitte einen Betrag bis ${payBackText(info.left)} eingeben, zum Beispiel 1,25.`; return; }
-            if (!confirm(`${payBackText(amount)} € an den Käufer zurückzahlen?\n\nDie Bestellung bleibt bestehen. Das lässt sich nicht zurücknehmen.`)) return;
+            if (!await askConfirm(`${payBackText(amount)} € an den Käufer zurückzahlen?\n\nDie Bestellung bleibt bestehen. Das lässt sich nicht zurücknehmen.`)) return;
             note.textContent = "";
             button.disabled = true;
             try {
@@ -756,7 +807,7 @@
             if (!(postage >= 0) || postage > 1000) { showBanner(t("orders.replacementFailed"), true); return; }
             const reason = document.getElementById("rrsn-" + orderId).value;
             const pieces = items.reduce((sum, item) => sum + item.quantity, 0);
-            if (!confirm(`${t("orders.replacement")}: ${pieces}× · ${replacementReasonLabel(reason)} · ${t("orders.replacementPostageShort")} ${euro(postage)}\n\n${t("orders.replacementHint")}`)) return;
+            if (!await askConfirm(`${t("orders.replacement")}: ${pieces}× · ${replacementReasonLabel(reason)} · ${t("orders.replacementPostageShort")} ${euro(postage)}\n\n${t("orders.replacementHint")}`)) return;
             button.disabled = true;
             try {
                 const response = await fetch(`${API_URL}/orders/${orderId}/replacements`, {
@@ -785,7 +836,7 @@
         }
 
         async function deleteOrder(orderId, button) {
-            if (!confirm(t("orders.deleteConfirm"))) return;
+            if (!await askConfirm(t("orders.deleteConfirm"))) return;
             button.disabled = true;
             try {
                 const response = await fetch(`${API_URL}/orders/${orderId}`, { method: "DELETE", headers: authHeaders() });
@@ -1227,14 +1278,14 @@ img { width: 100%; height: 100%; display: block; }
         async function createInvoice(orderId, button) {
             const deliveryDate = askDeliveryDate();
             if (!deliveryDate) return;
-            if (!confirm("Rechnung jetzt erstellen? Sie bekommt eine feste Nummer und kann nur noch storniert werden.")) return;
+            if (!await askConfirm("Rechnung jetzt erstellen? Sie bekommt eine feste Nummer und kann nur noch storniert werden.")) return;
             button.disabled = true;
             await invoiceRequest("/sales-invoices", { order_id: orderId, delivery_date: deliveryDate }, d => `Rechnung ${d.number} erstellt.`);
             button.disabled = false;
         }
 
         async function cancelInvoice(id, number) {
-            if (!confirm(`Rechnung ${number} stornieren? Es wird eine Stornorechnung erstellt.`)) return;
+            if (!await askConfirm(`Rechnung ${number} stornieren? Es wird eine Stornorechnung erstellt.`)) return;
             await invoiceRequest(`/sales-invoices/${id}/cancel`, null, d => `Stornorechnung ${d.number} erstellt.`);
         }
 
@@ -1371,6 +1422,14 @@ h2{font-size:17px;margin:24px 0 8px;border-top:2px solid #111;padding-top:12px}
 .order{padding:6px 0;border-bottom:1px solid #ddd;font-size:14px;break-inside:avoid} .order ul{margin:4px 0 0;padding-left:20px}
 .packed-all{background:#059669;color:#fff;border:0;border-radius:6px} .packed-all:disabled{opacity:.5}
 .packed-msg{margin:0 0 12px;font-weight:bold;color:#065f46}
+.nd-confirm-backdrop{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(28,20,19,.45)}
+.nd-confirm-backdrop.hidden{display:none}
+.nd-confirm-box{box-sizing:border-box;width:100%;max-width:512px;padding:20px;border:1px solid #F0DFCE;border-radius:18px;background:#FCF4EC;color:#1C1413}
+.nd-confirm-box h2{margin:0 0 12px;font-size:18px;border:0;padding:0}
+.nd-confirm-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.nd-confirm-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:20px}
+.nd-btn{font-size:14px;font-weight:600;padding:8px 12px;border-radius:12px;background:#fff;border:1px solid #F0DFCE;color:#1C1413;cursor:pointer;margin:0}
+.nd-btn.nd-strong{background:#1C1413;border-color:#1C1413;color:#FFF6EE}
 @media print{button,.packed-msg{display:none}body{margin:0}}
 </style></head><body>
 <button onclick="window.print()">${escapeHtml(t("orders.pickListPrint"))}</button>
@@ -1385,13 +1444,21 @@ h2{font-size:17px;margin:24px 0 8px;border-top:2px solid #111;padding-top:12px}
 ${split}
 <button class="packed-all" onclick="markAll()">${escapeHtml(t("orders.pickListMarkAll").replace("{n}", orders.length))}</button>
 <div class="packed-msg"></div>
+<div id="nd-confirm" class="nd-confirm-backdrop hidden"><div class="nd-confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="nd-confirm-title" aria-describedby="nd-confirm-text"><h2 id="nd-confirm-title">Sind Sie sicher?</h2><p id="nd-confirm-text" class="nd-confirm-text"></p><div class="nd-confirm-actions"><button id="nd-confirm-cancel" class="nd-btn">Abbrechen</button><button id="nd-confirm-ok" class="nd-btn nd-strong">OK</button></div></div></div>
 <script>
 var ids = ${JSON.stringify(orders.map(o => o.id))};
 function say(text) { document.querySelectorAll(".packed-msg").forEach(function (m) { m.textContent = text; }); }
 function lock(on) { document.querySelectorAll(".packed-all").forEach(function (b) { b.disabled = on; }); }
+var confirmResolve = null;
+function askConfirm(text) { return new Promise(function (resolve) { if (confirmResolve) confirmResolve(false); confirmResolve = resolve; document.getElementById("nd-confirm-text").textContent = text; document.getElementById("nd-confirm").classList.remove("hidden"); document.getElementById("nd-confirm-ok").focus(); }); }
+function closeConfirm(answer) { var resolve = confirmResolve; confirmResolve = null; document.getElementById("nd-confirm").classList.add("hidden"); if (resolve) resolve(answer); }
+document.getElementById("nd-confirm-ok").onclick = function () { closeConfirm(true); };
+document.getElementById("nd-confirm-cancel").onclick = function () { closeConfirm(false); };
+document.getElementById("nd-confirm").addEventListener("click", function (e) { if (e.target.id === "nd-confirm") closeConfirm(false); });
+document.addEventListener("keydown", function (e) { if (e.key === "Escape" && confirmResolve) closeConfirm(false); });
 async function markAll() {
     if (!window.opener || window.opener.closed || !window.opener.markPacked) { say(${JSON.stringify(t("orders.pickListNoOpener"))}); return; }
-    if (!confirm(${JSON.stringify(t("orders.pickListMarkAllConfirm").replace("{n}", orders.length))})) return;
+    if (!await askConfirm(${JSON.stringify(t("orders.pickListMarkAllConfirm").replace("{n}", orders.length))})) return;
     lock(true);
     var ok = await window.opener.markPacked(ids, true);
     say(ok ? ${JSON.stringify(t("orders.pickListMarkedAll"))} : ${JSON.stringify(t("orders.packedFailed"))});
