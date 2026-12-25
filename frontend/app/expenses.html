@@ -494,7 +494,7 @@
         }
 
         async function deleteReceipt(expenseId, receiptId) {
-            if (!confirm("Diesen Beleg endgültig löschen?")) return;
+            if (!(await askConfirm("Diesen Beleg endgültig löschen?"))) return;
             const r = await fetch(`${API_URL}/expenses/${expenseId}/receipts/${receiptId}`, { method: "DELETE", headers: authHeaders() });
             if (!r.ok) showBanner("Der Beleg konnte nicht gelöscht werden.", true);
             loadExpenses();
@@ -515,7 +515,7 @@
         async function deleteExpense(id) {
             const expense = EXPENSES[id];
             const warning = expense.receipts.length ? "\n\nAchtung: Die hochgeladenen Belege werden mit gelöscht." : "";
-            if (!confirm(t("expenses.confirmDelete").replace("{description}", expense.description) + warning)) return;
+            if (!(await askConfirm(t("expenses.confirmDelete").replace("{description}", expense.description) + warning))) return;
 
             try {
                 const response = await fetch(`${API_URL}/expenses/${id}`, {
@@ -581,7 +581,7 @@
         loadSummary();
         document.addEventListener("langchange", () => { loadExpenses(); loadSummary(); });
     </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

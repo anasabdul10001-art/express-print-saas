@@ -79,20 +79,20 @@
         el("ss-enable").classList.toggle("hidden", plan.errors.length > 0);
     });
 
-    window.stockSyncEnable = () => {
-        if (!confirm(`Gemeinsamen Bestand einschalten?\n\n${plan.changes} Menge(n) werden jetzt bei deinen Angeboten geändert, danach hält NettoDesk alle Kanäle automatisch gleich.`)) return;
+    window.stockSyncEnable = async () => {
+        if (!(await askConfirm(`Gemeinsamen Bestand einschalten?\n\n${plan.changes} Menge(n) werden jetzt bei deinen Angeboten geändert, danach hält NettoDesk alle Kanäle automatisch gleich.`))) return;
         work("Schalte ein…", async box => {
             box.textContent = summary(await ask("", "PUT", { enabled: true, confirm: true }));
             el("ss-enable").classList.add("hidden");
             await refresh();
         });
     };
-    window.stockSyncDisable = () => {
-        if (!confirm("Gemeinsamen Bestand ausschalten? Verkäufe verringern dann nicht mehr die Mengen der anderen Kanäle.")) return;
+    window.stockSyncDisable = async () => {
+        if (!(await askConfirm("Gemeinsamen Bestand ausschalten? Verkäufe verringern dann nicht mehr die Mengen der anderen Kanäle."))) return;
         work("Schalte aus…", async box => { await ask("", "PUT", { enabled: false }); box.textContent = "Ausgeschaltet."; await refresh(); });
     };
-    window.stockSyncRun = release => {
-        if (release && !confirm("Reservierte Stücke freigeben? Nur wenn dort wirklich keine Bestellung mehr offen ist, sonst wird ein Stück doppelt verkauft.")) return;
+    window.stockSyncRun = async release => {
+        if (release && !(await askConfirm("Reservierte Stücke freigeben? Nur wenn dort wirklich keine Bestellung mehr offen ist, sonst wird ein Stück doppelt verkauft."))) return;
         work("Gleiche ab…", async box => { box.textContent = summary(await ask("/run", "POST", { release_pending: release })); await refresh(); });
     };
 })();

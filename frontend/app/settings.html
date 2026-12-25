@@ -10,7 +10,7 @@
     <script src="../password-toggle.js" defer></script>
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
-    <script src="internetmarke.js?v=15"></script>
+    <script src="internetmarke.js?v=16"></script>
     <script src="days-left.js"></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
@@ -1018,7 +1018,7 @@
             } finally { button.disabled = false; }
         }
         async function printDhlTestLabel() {
-            if (!dhlTestPdf || !confirm("Testetikett jetzt auf deinem Drucker ausdrucken?")) return;
+            if (!dhlTestPdf || !(await askConfirm("Testetikett jetzt auf deinem Drucker ausdrucken?"))) return;
             const button = document.getElementById("dhl-test-print"), result = document.getElementById("dhl-test-result");
             button.disabled = true;
             try {
@@ -1175,7 +1175,7 @@
         };
         document.getElementById("retention-save").onclick = async () => {
             const months = Number(document.getElementById("retention").value);
-            if (savedRetention && months < savedRetention && !confirm(`Mit der kürzeren Frist werden Käuferdaten von Bestellungen und Einträge automatisch beantworteter Nachrichten, die älter als ${months} Monate sind, beim nächsten täglichen Lauf endgültig entfernt. Fortfahren?`)) return;
+            if (savedRetention && months < savedRetention && !(await askConfirm(`Mit der kürzeren Frist werden Käuferdaten von Bestellungen und Einträge automatisch beantworteter Nachrichten, die älter als ${months} Monate sind, beim nächsten täglichen Lauf endgültig entfernt. Fortfahren?`))) return;
             const r = await fetch(`${API_URL}/account/retention`, { method: "PUT", headers: authHeaders(true), body: JSON.stringify({ months }) });
             if (r.ok) { savedRetention = months; privacyMessage("Gespeichert.", false); }
             else privacyMessage("Die Frist konnte nicht gespeichert werden.", true);
@@ -1276,7 +1276,7 @@
             URL.revokeObjectURL(a.href);
         };
     </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

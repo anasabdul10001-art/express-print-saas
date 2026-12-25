@@ -744,7 +744,7 @@
         }
 
         async function deleteTracked(trackedId, query) {
-            if (!confirm(t("market.confirmUntrack").replace("{query}", query))) return;
+            if (!(await askConfirm(t("market.confirmUntrack").replace("{query}", query)))) return;
 
             try {
                 const response = await fetch(`${API_URL}/market-research/tracked/${trackedId}`, {
@@ -804,9 +804,9 @@
         setToggle("mode", "product");
         setToggle("site", "ebay");
     </script>
-    <script src="seller-watch.js?v=3"></script>
-    <script src="item-watch.js?v=1"></script>
-    <script src="toast.js"></script>
+    <script src="seller-watch.js?v=4"></script>
+    <script src="item-watch.js?v=2"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

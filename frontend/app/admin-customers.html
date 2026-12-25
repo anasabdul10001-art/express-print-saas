@@ -422,7 +422,7 @@
             `<button type="button" data-delete="${c.id}" class="px-3 py-1.5 rounded-lg border border-red-300 bg-white text-red-700 text-sm font-semibold hover:bg-red-50 transition disabled:opacity-50">${tx("delete")}</button>`;
         async function deleteCustomer(id, button) {
             const c = (customers || []).find(x => x.id === id);
-            if (!c || !confirm(fill("confirmDelete", { name: nameOf(c), email: c.email }))) return;
+            if (!c || !(await askConfirm(fill("confirmDelete", { name: nameOf(c), email: c.email })))) return;
             button.disabled = true;
             try {
                 await api(`/admin/customers/${encodeURIComponent(id)}`, "DELETE");
@@ -645,10 +645,10 @@
             });
             save(event.submitter, "/permissions", "PUT", body, "permissionsSaved", fillPermissions);
         });
-        el("data-form").addEventListener("submit", event => {
+        el("data-form").addEventListener("submit", async event => {
             event.preventDefault();
             const email = el("f-email").value.trim();
-            if (email !== current.email && !confirm(fill("confirmEmail", { email }))) return;
+            if (email !== current.email && !(await askConfirm(fill("confirmEmail", { email })))) return;
             const billing = { billing_country: current.billing.billing_country || "DE" };
             BILLING.forEach(key => { billing[key] = el(`f-${key}`).value.trim(); });
             save(event.submitter, "", "PATCH", {
@@ -657,9 +657,9 @@
             }, "dataSaved", fillData);
         });
         // The password stays in the box after saving, so it can still be copied for the customer.
-        el("password-form").addEventListener("submit", event => {
+        el("password-form").addEventListener("submit", async event => {
             event.preventDefault();
-            if (!confirm(fill("confirmPassword", { email: current.email }))) return;
+            if (!(await askConfirm(fill("confirmPassword", { email: current.email })))) return;
             save(event.submitter, "/password", "POST", { new_password: el("f-password").value }, "passwordSaved");
         });
         function suggestPassword() {
@@ -672,12 +672,12 @@
             }
             el("f-password").value = text;
         }
-        function sendPasswordLink() {
-            if (confirm(fill("confirmLink", { email: current.email }))) save(el("link-button"), "/password-link", "POST", undefined, "linkSent");
+        async function sendPasswordLink() {
+            if (await askConfirm(fill("confirmLink", { email: current.email }))) save(el("link-button"), "/password-link", "POST", undefined, "linkSent");
         }
-        function toggleBlocked() {
+        async function toggleBlocked() {
             const blocked = current.state === "blocked";
-            if (!blocked && !confirm(fill("confirmBlock", { email: current.email }))) return;
+            if (!blocked && !(await askConfirm(fill("confirmBlock", { email: current.email })))) return;
             save(el("block-button"), "/active", "PUT", { active: blocked }, blocked ? "unblocked" : "blocked");
         }
 
@@ -744,7 +744,7 @@
             openFromAddress();
         })();
     </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

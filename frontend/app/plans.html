@@ -278,11 +278,11 @@
                     body: JSON.stringify({ plan_id: planId }),
                 });
                 const data = await response.json().catch(() => ({}));
-                if (!response.ok) { alert(data.detail || t("pricing.subscribeError")); return; }
-                alert(t("pricing.freeDone"));
+                if (!response.ok) { await ndAlert(data.detail || t("pricing.subscribeError")); return; }
+                await ndAlert(t("pricing.freeDone"));
                 window.location.href = nextPage;
             } catch (err) {
-                alert(t("pricing.subscribeError"));
+                await ndAlert(t("pricing.subscribeError"));
             }
         }
 
@@ -364,7 +364,7 @@
                 if (response.status === 401) { logout(); return; }
                 const data = await response.json();
                 if (!response.ok) {
-                    alert(data.detail || t("pricing.subscribeError"));
+                    await ndAlert(data.detail || t("pricing.subscribeError"));
                     if (response.status === 400 && String(data.detail).includes("Rechnungsadresse")) {
                         window.location.href = "billing.html";
                     }
@@ -372,7 +372,7 @@
                 }
                 window.location.href = data.url;
             } catch (err) {
-                alert(t("pricing.subscribeError"));
+                await ndAlert(t("pricing.subscribeError"));
             }
         }
 
@@ -457,7 +457,7 @@
         // Tenant first, so the cards know the current plan when they are drawn.
         Promise.all([loadTenant(), loadOffer()]).finally(() => { loadPlans(); loadPaymentMethods(); });
     </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

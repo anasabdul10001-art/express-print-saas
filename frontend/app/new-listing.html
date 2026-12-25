@@ -547,7 +547,7 @@ $("publish").onclick = async () => {
     const when = plannedAt ? `geplant für ${plannedAt}` : "SOFORT";
     const risky = wordWarning.words();
     const careful = risky.length ? `ACHTUNG, bitte prüfen (Markenrecht): ${risky.join(", ")}\n\n` : "";
-    if (!confirm(`${careful}„${$("title").value}“ für ${$("price").value} ${currency()} (Menge ${$("quantity").value}) ${when} auf ${marketOption().textContent} einstellen? Es können eBay-Gebühren entstehen.`)) return;
+    if (!(await askConfirm(`${careful}„${$("title").value}“ für ${$("price").value} ${currency()} (Menge ${$("quantity").value}) ${when} auf ${marketOption().textContent} einstellen? Es können eBay-Gebühren entstehen.`))) return;
     const data = await run($("publish"), "/ebay/new-listing/publish", { confirm: true, listing_draft_id: savedDraftId });
     if (data && data.ok) {
         show(plannedAt ? `Angebot geplant für ${plannedAt}. eBay-Artikelnummer: ${data.item_id}`
@@ -625,7 +625,7 @@ async function loadDrafts() {
     } catch (e) { /* the page still works without the list */ }
 }
 async function openDraft(id) {
-    if (unsaved && !confirm("Nicht gespeicherte Änderungen gehen verloren. Trotzdem öffnen?")) return;
+    if (unsaved && !(await askConfirm("Nicht gespeicherte Änderungen gehen verloren. Trotzdem öffnen?"))) return;
     try {
         const d = await call(`/ebay/new-listing/drafts/${encodeURIComponent(id)}`);
         await fillFromDraft(d.data);
@@ -644,7 +644,7 @@ async function openDraft(id) {
 $("drafts_list").onclick = async e => {
     const open = e.target.closest("[data-open]"), del = e.target.closest("[data-delete]");
     if (open) return openDraft(open.dataset.open);
-    if (del && confirm("Diesen Entwurf löschen? Das kann nicht rückgängig gemacht werden.")) {
+    if (del && await askConfirm("Diesen Entwurf löschen? Das kann nicht rückgängig gemacht werden.")) {
         try {
             await call(`/ebay/new-listing/drafts/${encodeURIComponent(del.dataset.delete)}`, { method: "DELETE" });
             if (del.dataset.delete === savedDraftId) forgetDraft();
@@ -683,20 +683,20 @@ const wordWarning = SensitiveWords.attach($("word_warning"), { "Titel": $("title
 setInterval(wordWarning.check, 1000); // drafts and products fill the fields without an input event
 const setField = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event("input", { bubbles: true })); };
 $("category_choice").onchange = () => setField("category_id", $("category_choice").value);
-function mayReplace() {
+async function mayReplace() {
     $("supplier_result").innerHTML = "";
     if (!$("account_id").value) { supplierNote("Kein verbundenes eBay-Konto gefunden.", "error"); return false; }
     const filled = ["title", "description", "picture_urls", "specifics"].some(id => $(id).value.trim());
-    return !filled || confirm("Titel, Beschreibung, Bilder und Artikelmerkmale werden ersetzt. Fortfahren?");
+    return !filled || await askConfirm("Titel, Beschreibung, Bilder und Artikelmerkmale werden ersetzt. Fortfahren?");
 }
 $("from_supplier").onclick = async () => {
     const url = LinkSource.linkIn($("supplier_url").value);
     if (!url) { $("supplier_result").innerHTML = ""; supplierNote("Bitte den vollständigen Link der Produktseite einfügen.", "error"); return; }
-    if (!mayReplace()) return;
+    if (!await mayReplace()) return;
     await draftTexts($("from_supplier"), "/ebay/new-listing/from-supplier", { url, style: $("picture_style").value, color: $("picture_color").value });
 };
 const savedPage = LinkSource.savedPage($("saved_page_box"), async (file, button) => {
-    if (!mayReplace()) return;
+    if (!await mayReplace()) return;
     await draftTexts(button, "/ebay/new-listing/from-saved-page", { file, url: LinkSource.linkIn($("supplier_url").value),
         style: $("picture_style").value, color: $("picture_color").value });
 });
@@ -715,7 +715,7 @@ $("from_photos").onclick = async () => {
     const sources = pictureUrls().map(u => pictureSources[u]).filter(Boolean), text = $("supplier_text").value.trim();
     if (!sources.length && !text) { supplierNote("Bitte zuerst unten Fotos hochladen oder den Text des Lieferanten einfügen.", "error"); return; }
     if (!$("account_id").value) { supplierNote("Kein verbundenes eBay-Konto gefunden.", "error"); return; }
-    if (["title", "description", "specifics"].some(id => $(id).value.trim()) && !confirm("Titel, Beschreibung und Artikelmerkmale werden ersetzt. Fortfahren?")) return;
+    if (["title", "description", "specifics"].some(id => $(id).value.trim()) && !(await askConfirm("Titel, Beschreibung und Artikelmerkmale werden ersetzt. Fortfahren?"))) return;
     await draftTexts($("from_photos"), "/ebay/new-listing/from-photos", { sources, text });
 };
 const draftTexts = (button, path, input) => inTurn(() => askForTexts(button, path, input));
@@ -758,7 +758,7 @@ async function askForTexts(button, path, input) {
     } finally { busy(false); button.textContent = label; }
 }
 </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

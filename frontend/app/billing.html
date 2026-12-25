@@ -120,7 +120,7 @@
 
         async function download(invoice) {
             const response = await api(`/billing/invoices/${invoice.id}/pdf`);
-            if (!response.ok) { alert("Der Download hat nicht geklappt. Bitte später erneut versuchen."); return; }
+            if (!response.ok) { await ndAlert("Der Download hat nicht geklappt. Bitte später erneut versuchen."); return; }
             const link = document.createElement("a");
             link.href = URL.createObjectURL(await response.blob());
             link.download = `Rechnung-${invoice.invoice_number}.pdf`;
@@ -162,7 +162,7 @@
         loadProfile();
         loadInvoices();
     </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

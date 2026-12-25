@@ -210,7 +210,7 @@ $("profile-save").onclick = async () => {
     } catch (e) { profileMessage(e.message, true); }
 };
 $("profile-delete").onclick = async () => {
-    if (!confirm("Die gespeicherten persönlichen Angaben endgültig löschen?")) return;
+    if (!(await askConfirm("Die gespeicherten persönlichen Angaben endgültig löschen?"))) return;
     try { await profileCall("DELETE"); showProfile(false, null); profileMessage("Gelöscht.", false); }
     catch (e) { profileMessage(e.message, true); }
 };
@@ -221,7 +221,7 @@ $("from").value = month(6);
 $("to").value = month(1);
 load();
 </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

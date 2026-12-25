@@ -122,7 +122,7 @@
 
     async function remove(id) {
         const i = items.find(x => x.id === id);
-        if (!i || !confirm(tx("itemWatch.confirmRemove", "Dieses Produkt nicht mehr beobachten? Der gespeicherte Verlauf wird gelöscht."))) return;
+        if (!i || !(await askConfirm(tx("itemWatch.confirmRemove", "Dieses Produkt nicht mehr beobachten? Der gespeicherte Verlauf wird gelöscht.")))) return;
         try {
             await api(`/${id}`, { method: "DELETE" });
             delete openHistory[id];

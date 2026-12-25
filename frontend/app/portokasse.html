@@ -252,7 +252,7 @@ document.querySelectorAll(".export").forEach(b => b.onclick = async () => {
 });
 
 $("clear").onclick = async () => {
-    if (!confirm("Alle importierten Portokasse-Buchungen hier entfernen? Bei der Deutschen Post ändert sich nichts. Die CSV-Datei kann danach wieder hochgeladen werden.")) return;
+    if (!(await askConfirm("Alle importierten Portokasse-Buchungen hier entfernen? Bei der Deutschen Post ändert sich nichts. Die CSV-Datei kann danach wieder hochgeladen werden."))) return;
     const r = await api("/portokasse/entries", { method: "DELETE" });
     if (!r.ok) { banner("Konnte nicht entfernt werden."); return; }
     showToast("Buchungen entfernt.", false);
@@ -269,7 +269,7 @@ $("clear").onclick = async () => {
     load();
 })();
 </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

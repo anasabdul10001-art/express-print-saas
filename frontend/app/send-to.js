@@ -38,7 +38,7 @@
     }
 
     async function createDraft(productId, btn, result) {
-        if (!confirm("Das Produkt als Entwurf in Shopify anlegen? Kunden sehen Entwürfe nicht.")) return;
+        if (!(await askConfirm("Das Produkt als Entwurf in Shopify anlegen? Kunden sehen Entwürfe nicht."))) return;
         btn.disabled = true;
         result.textContent = "Wird angelegt …";
         try {

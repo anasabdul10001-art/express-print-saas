@@ -38,9 +38,9 @@
         box.classList.toggle("hidden", !text);
     }
 
-    function close() {
+    async function close() {
         if (state && state.busy) return;
-        if (state && state.info && changes().count && !confirm("Änderungen verwerfen?")) return;
+        if (state && state.info && changes().count && !(await askConfirm("Änderungen verwerfen?"))) return;
         const box = el("listing-editor");
         if (box) box.remove();
         state = null;
@@ -251,7 +251,7 @@
         if (body.pictures && !body.pictures.length) return showError("Das Angebot braucht mindestens ein Bild.");
         if (body.picture_sets && !Object.keys(body.picture_sets).length) return showError("Mindestens eine Variante muss ein Bild behalten.");
         const warning = soldOut ? "\n\nAchtung: Bei Menge 0 ist die Variante ausverkauft; eBay kann sie aus dem Angebot entfernen." : "";
-        if (!confirm(`Diese Änderungen werden jetzt bei eBay gespeichert:\n\n${lines.slice(0, 15).join("\n")}${lines.length > 15 ? "\n…" : ""}${warning}`)) return;
+        if (!(await askConfirm(`Diese Änderungen werden jetzt bei eBay gespeichert:\n\n${lines.slice(0, 15).join("\n")}${lines.length > 15 ? "\n…" : ""}${warning}`))) return;
 
         const mine = state;
         mine.busy = true;

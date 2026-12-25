@@ -548,7 +548,7 @@
             const question = disable
                 ? t("printAgents.confirmDisable").replace("{name}", name)
                 : t("printAgents.confirmEnable").replace("{name}", name);
-            if (!confirm(question)) return;
+            if (!(await askConfirm(question))) return;
 
             try {
                 const response = await fetch(`${API_URL}/print-agents/${id}`, {
@@ -762,7 +762,7 @@
         loadLatestVersion();
         document.addEventListener("langchange", () => { if (lastAgents) renderAgents(lastAgents); });
     </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>
