@@ -224,7 +224,7 @@
         .nd-btn.nd-choice { text-align: left; border-radius: .5rem; font-weight: 400; }
         .nd-btn.nd-choice.nd-fits { border-color: #FBDCCD; background: #FDF0E4; font-weight: 600; }
         /* returns-inpage-confirm-v1: the clicked button is visibly the chosen one, and every
-           execution asks in-page (native confirm() was invisible to automation and unclear) */
+           execution asks in-page (the native browser dialog was invisible to automation and unclear) */
         .nd-tabs .tab[aria-selected="true"] { background: #F48050; border-color: transparent; color: #fff; }
         .nd-tabs .tab:focus-visible, .nd-btn:focus-visible { outline: 3px solid rgba(244,128,80,.55); outline-offset: 2px; }
         .nd-btn.nd-selected, .nd-btn[aria-pressed="true"] { background: #F48050; border-color: #F48050; color: #fff; box-shadow: 0 0 0 2px rgba(244,128,80,.45); }
@@ -337,7 +337,7 @@ async function api(path, options) {
     return data;
 }
 
-// In-page confirmation instead of native confirm(): visible to the seller and to automation,
+// In-page confirmation instead of the native browser dialog: visible to the seller and to automation,
 // only OK executes, Abbrechen (or Escape / clicking outside) changes nothing.
 let confirmResolve = null, confirmReturnFocus = null;
 function askConfirm(text, okText = "OK") {
@@ -1317,7 +1317,7 @@ document.querySelectorAll(".tab").forEach(b => b.onclick = () => open(b.dataset.
 const wantedTab = new URLSearchParams(location.search).get("tab");
 open(Object.hasOwn(TABS, wantedTab) ? wantedTab : "messages");
 </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

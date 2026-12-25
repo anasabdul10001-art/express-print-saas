@@ -10,10 +10,10 @@
     <script src="trial-guard.js"></script>
     <script src="layout.js"></script>
     <script src="auto-sync.js"></script>
-    <script src="listing-editor.js" defer></script>
-    <script src="send-to.js?v=2" defer></script>
-    <script src="stock-sync.js"></script>
-    <script src="internetmarke.js?v=15" defer></script>
+    <script src="listing-editor.js?v=1" defer></script>
+    <script src="send-to.js?v=3" defer></script>
+    <script src="stock-sync.js?v=1"></script>
+    <script src="internetmarke.js?v=16" defer></script>
     <script src="../site-logo.js"></script>
     <script src="../translations.js"></script>
     <script src="../i18n.js"></script>
@@ -620,7 +620,7 @@
                 const preview = await send(true);
                 if (!preview) return;
                 const note = preview.warnings.length ? `\n\nHinweise (${preview.warnings.length}):\n${preview.warnings.slice(0, 5).join("\n")}` : "";
-                const ok = confirm(
+                const ok = await askConfirm(
                     `Vorschau (noch nichts gespeichert):\n` +
                     `• ${preview.created} neue Produkte\n• ${preview.updated} werden aktualisiert\n` +
                     `• ${preview.unchanged} unverändert\n• ${preview.skipped} übersprungen${note}\n\n` +
@@ -812,7 +812,7 @@
         let linkTicket = 0;
         async function fillFromLink(button, path, body) {
             const filled = ["field-title", "field-image", "field-purchase"].some((id) => document.getElementById(id).value.trim());
-            if (filled && !confirm("Titel, Bild und Einkaufspreis werden ersetzt. Fortfahren?")) return;
+            if (filled && !(await askConfirm("Titel, Bild und Einkaufspreis werden ersetzt. Fortfahren?"))) return;
             const mine = ++linkTicket, label = button.textContent, isFile = body instanceof FormData;
             clearLinkSource();
             button.disabled = true;
@@ -971,8 +971,8 @@
         let originalSelling = null;
         let originalStock = null;
 
-        function confirmZero() {
-            return confirm("Menge 0 wird auch an eBay gesendet. Das Angebot ist dann ausverkauft und kann von eBay beendet werden. Fortfahren?");
+        async function confirmZero() {
+            return await askConfirm("Menge 0 wird auch an eBay gesendet. Das Angebot ist dann ausverkauft und kann von eBay beendet werden. Fortfahren?");
         }
 
         async function pushOnePrice(productId) {
@@ -1013,7 +1013,7 @@
             const value = Number(raw);
             const p = (window.__products || []).find(x => x.id === id) || {};
             if (await editorIfVariations(id)) { loadProducts(); return; }
-            if (isStock && value === 0 && (p.stock_quantity ?? 0) !== 0 && !confirmZero()) return;
+            if (isStock && value === 0 && (p.stock_quantity ?? 0) !== 0 && !await confirmZero()) return;
             try {
                 const response = await fetch(`${API_URL}/products/${id}`, {
                     method: "PATCH", headers: authHeaders(true),
@@ -1092,7 +1092,7 @@
             if (id && originalStock !== null) {
                 // untouched: not sent, so a newer number from eBay stays
                 if (payload.stock_quantity === originalStock) delete payload.stock_quantity;
-                else if (payload.stock_quantity === 0 && !confirmZero()) return;
+                else if (payload.stock_quantity === 0 && !await confirmZero()) return;
                 else payload.stock_seen = originalStock;
             }
 
@@ -1130,7 +1130,7 @@
                 showBanner((id ? t("products.updated") : t("products.created")) + (note ? " " + note.text : ""), note ? note.isError : false);
                 loadProducts();
                 if (id && payload.selling_price != null && payload.selling_price !== originalSelling
-                    && confirm("Der Preis wurde in NettoDesk geändert. Jetzt auch bei eBay ändern (sofort für Käufer sichtbar)?")) {
+                    && await askConfirm("Der Preis wurde in NettoDesk geändert. Jetzt auch bei eBay ändern (sofort für Käufer sichtbar)?")) {
                     await pushOnePrice(id);
                 }
             } catch (err) {
@@ -1140,7 +1140,7 @@
         }
 
         async function deactivateProduct(id, title) {
-            if (!confirm(`"${title}" ${t("products.confirmDeactivate")}`)) return;
+            if (!(await askConfirm(`"${title}" ${t("products.confirmDeactivate")}`))) return;
 
             try {
                 const response = await fetch(`${API_URL}/products/${id}`, {
@@ -1332,7 +1332,7 @@
             if (!target || !quantity || quantity.value === "") { showBanner("Bitte das Produkt wählen und die richtige Stückzahl eingeben.", true); return; }
             const chosen = document.querySelector('input[name="ln-cost"]:checked');
             if (document.querySelector('input[name="ln-cost"]') && !chosen) { showBanner("Bitte wählen, welche Kosten gelten.", true); return; }
-            if (!confirm("Jetzt verknüpfen? Aus beiden wird ein Produkt.")) return;
+            if (!(await askConfirm("Jetzt verknüpfen? Aus beiden wird ein Produkt."))) return;
             try {
                 const response = await fetch(`${API_URL}/products/${id}/link`, { method: "POST", headers: authHeaders(true),
                     body: JSON.stringify({ listing_product_id: target, stock_quantity: Number(quantity.value), cost_from: chosen ? chosen.value : null }) });
@@ -1514,7 +1514,7 @@
             const { name, id } = SHOPS[shop];
             const box = document.getElementById(shop + "-push-result");
             const body = { dry_run: dryRun, include_price: document.getElementById(id + "-price").checked, include_quantity: document.getElementById(id + "-qty").checked };
-            if (!dryRun && !confirm(`${SHOPS[shop].planned} Änderung(en) jetzt an ${name} senden?`)) return;
+            if (!dryRun && !(await askConfirm(`${SHOPS[shop].planned} Änderung(en) jetzt an ${name} senden?`))) return;
             box.textContent = "Lade…";
             try {
                 const r = await fetch(`${API_URL}/${shop}/push-listings`, { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -1533,7 +1533,7 @@
             const scope = explicitIds ? "selected" : document.getElementById("bp-scope").value;
             const ids = explicitIds || [...document.querySelectorAll(".row-check:checked")].map(c => c.value);
             if (scope === "selected" && ids.length === 0) { showBanner("Bitte zuerst Produkte in der Tabelle auswählen.", true); return; }
-            if (!dryRun && !confirm("Die Preise werden jetzt bei eBay geändert und sind sofort für Käufer sichtbar. Fortfahren?")) return;
+            if (!dryRun && !(await askConfirm("Die Preise werden jetzt bei eBay geändert und sind sofort für Käufer sichtbar. Fortfahren?"))) return;
             const box = document.getElementById("ep-preview");
             box.innerHTML = "Bitte warten…";
             try {
@@ -1607,7 +1607,7 @@
             wrap.addEventListener("dragstart", e => e.preventDefault());
         })();
     </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

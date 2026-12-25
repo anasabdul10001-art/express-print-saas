@@ -615,7 +615,7 @@
         }
 
         async function removeLogo() {
-            if (!confirm(t("admin.removeLogoConfirm"))) return;
+            if (!(await askConfirm(t("admin.removeLogoConfirm")))) return;
             try {
                 const response = await fetch(`${API_URL}/admin/logo`, { method: "DELETE", headers: authHeaders() });
                 if (response.status === 401) { logout(); return; }
@@ -812,7 +812,7 @@
         }
 
         async function deletePlan(id, name) {
-            if (!confirm(t("admin.confirmDeletePlan").replace("{name}", name))) return;
+            if (!(await askConfirm(t("admin.confirmDeletePlan").replace("{name}", name)))) return;
 
             try {
                 const response = await fetch(`${API_URL}/admin/plans/${id}`, {
@@ -939,7 +939,7 @@
         }
 
         async function deletePaymentMethod(id, name) {
-            if (!confirm(t("admin.confirmDeletePaymentMethod").replace("{name}", name))) return;
+            if (!(await askConfirm(t("admin.confirmDeletePaymentMethod").replace("{name}", name)))) return;
 
             try {
                 const response = await fetch(`${API_URL}/admin/payment-methods/${id}`, {
@@ -1155,7 +1155,7 @@
         }
 
         async function cancelInvoice(invoiceId) {
-            if (!confirm(t("admin.invoiceCancelConfirm"))) return;
+            if (!(await askConfirm(t("admin.invoiceCancelConfirm")))) return;
             try {
                 const response = await fetch(`${API_URL}/admin/invoices/${invoiceId}/cancel`, {
                     method: "POST",
@@ -1484,7 +1484,7 @@
             if (lastAffiliates) renderAffiliates(lastAffiliates);
         });
     </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

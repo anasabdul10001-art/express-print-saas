@@ -319,7 +319,7 @@ const Internetmarke = (() => {
                 }
                 if (im === "pdf") { await downloadPdf(id); return; }
                 if (im === "keep") {
-                    if (!confirm("Nur wenn dieser Brief NICHT verschickt wurde:\n\nDie Marke wird aufgehoben und bei der nächsten Bestellung mit dem gleichen Porto verwendet – dann wird nichts neu gekauft und NettoDesk druckt sie mit der neuen Adresse.\n\nDas alte Etikett bitte wegwerfen: Eine Marke darf nur einmal verwendet werden.")) return;
+                    if (!(await askConfirm("Nur wenn dieser Brief NICHT verschickt wurde:\n\nDie Marke wird aufgehoben und bei der nächsten Bestellung mit dem gleichen Porto verwendet – dann wird nichts neu gekauft und NettoDesk druckt sie mit der neuen Adresse.\n\nDas alte Etikett bitte wegwerfen: Eine Marke darf nur einmal verwendet werden."))) return;
                     await api(`/purchases/${id}/keep`, { method: "POST" });
                     showBanner("Marke aufgehoben. Sie wird bei der nächsten passenden Bestellung verwendet.", false);
                 }
@@ -332,7 +332,7 @@ const Internetmarke = (() => {
                     showBanner(result.message, !result.has_label);
                 }
                 if (im === "release") {
-                    if (!confirm("Hast du in der Portokasse geprüft, dass für diese Nummer NICHTS abgebucht wurde? Sonst bezahlst du doppelt.")) return;
+                    if (!(await askConfirm("Hast du in der Portokasse geprüft, dass für diese Nummer NICHTS abgebucht wurde? Sonst bezahlst du doppelt."))) return;
                     await api(`/purchases/${id}/not-charged`, { method: "POST" });
                 }
                 await refresh();
@@ -600,7 +600,7 @@ const Internetmarke = (() => {
         };
         box.querySelector("[data-load-formats]")?.addEventListener("click", showFormats);
         box.querySelector("[data-disconnect]")?.addEventListener("click", async () => {
-            if (!confirm("Verbindung zur Portokasse trennen?")) return;
+            if (!(await askConfirm("Verbindung zur Portokasse trennen?"))) return;
             try { await api("/disconnect", { method: "POST" }); await mountSettings(box); }
             catch (e) { result.textContent = e.message; }
         });

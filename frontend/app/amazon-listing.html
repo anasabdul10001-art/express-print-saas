@@ -246,8 +246,8 @@ $("verify").onclick = () => work($("verify"), async () => {
     await showIssues(data);
     $("publish").disabled = !data.ok;
 });
-$("publish").onclick = () => {
-    if (!confirm(`Jetzt wirklich bei Amazon.de einstellen?\n\n${product.title}\nPreis: ${$("price").value} EUR, Menge: ${$("quantity").value}\n\nKunden können es dann kaufen.`)) return;
+$("publish").onclick = async () => {
+    if (!(await askConfirm(`Jetzt wirklich bei Amazon.de einstellen?\n\n${product.title}\nPreis: ${$("price").value} EUR, Menge: ${$("quantity").value}\n\nKunden können es dann kaufen.`))) return;
     work($("publish"), async () => {
         const data = await call("/amazon/listing/publish", { ...draft(), confirm: true });
         if (data.listed) {
@@ -289,7 +289,7 @@ function stateButton() {
     $("work").classList.remove("hidden");
 })();
 </script>
-<script src="toast.js"></script>
+<script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>

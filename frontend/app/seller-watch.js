@@ -120,7 +120,7 @@
 
     async function remove(id) {
         const w = watches.find(x => x.id === id);
-        if (!w || !confirm(tx("watch.confirmRemove", "„{seller}“ nicht mehr beobachten? Der gespeicherte Verlauf wird gelöscht.").replace("{seller}", w.seller))) return;
+        if (!w || !(await askConfirm(tx("watch.confirmRemove", "„{seller}“ nicht mehr beobachten? Der gespeicherte Verlauf wird gelöscht.").replace("{seller}", w.seller)))) return;
         try {
             await api(`/${id}`, { method: "DELETE" });
             delete open[id];

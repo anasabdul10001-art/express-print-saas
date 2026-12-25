@@ -94,3 +94,76 @@
     // Also after scripts that come later on the page.
     document.addEventListener("DOMContentLoaded", () => HELPERS.forEach(wrap));
 })();
+
+// Shared in-page confirmation for every page under app/ (same dialog the orders
+// page and eBay-Zentrale already use): window.askConfirm(text) resolves true only
+// on OK; Abbrechen, Escape or clicking outside resolve false and change nothing.
+// window.ndAlert(text) shows a message in the same box with a single OK button and
+// resolves when it is dismissed. Replaces the native browser dialogs everywhere.
+(function () {
+    let resolveCurrent = null, returnFocus = null, box = null;
+
+    function build() {
+        if (box) return box;
+        const style = document.createElement("style");
+        style.textContent = `
+            .nd-shared-backdrop { position: fixed; inset: 0; z-index: 10000; display: flex; align-items: center;
+                justify-content: center; padding: 1rem; background: rgba(28,20,19,.45); }
+            .nd-shared-backdrop.nd-hidden { display: none; }
+            .nd-shared-box { box-sizing: border-box; width: 100%; max-width: 32rem; padding: 1.25rem;
+                border: 1px solid #F0DFCE; border-radius: 18px; background: #FCF4EC; color: #1C1413;
+                box-shadow: 0 24px 48px -16px rgba(28,20,19,.45); font-family: inherit; }
+            .nd-shared-box h2 { margin: 0 0 .75rem; font-size: 1.125rem; line-height: 1.75rem; font-weight: 800; }
+            .nd-shared-text { margin: 0; font-size: .9375rem; line-height: 1.5rem; white-space: pre-wrap;
+                overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
+            .nd-shared-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-top: 1.25rem; }
+            .nd-shared-btn { font-size: .875rem; font-weight: 600; padding: .5rem .75rem; border-radius: 12px;
+                background: #fff; border: 1px solid #F0DFCE; color: #1C1413; cursor: pointer; }
+            .nd-shared-btn.nd-strong { background: #1C1413; border-color: #1C1413; color: #FFF6EE; }
+            .nd-shared-btn:focus-visible { outline: 3px solid rgba(244,128,80,.55); outline-offset: 2px; }
+        `;
+        document.head.appendChild(style);
+        box = document.createElement("div");
+        box.className = "nd-shared-backdrop nd-hidden";
+        box.innerHTML = `<div class="nd-shared-box" role="alertdialog" aria-modal="true"
+                aria-labelledby="nd-shared-title" aria-describedby="nd-shared-text">
+            <h2 id="nd-shared-title">Sind Sie sicher?</h2>
+            <p id="nd-shared-text" class="nd-shared-text"></p>
+            <div class="nd-shared-actions">
+                <button type="button" id="nd-shared-cancel" class="nd-shared-btn">Abbrechen</button>
+                <button type="button" id="nd-shared-ok" class="nd-shared-btn nd-strong">OK</button>
+            </div>
+        </div>`;
+        document.body.appendChild(box);
+        box.querySelector("#nd-shared-ok").onclick = () => close(true);
+        box.querySelector("#nd-shared-cancel").onclick = () => close(false);
+        box.addEventListener("click", e => { if (e.target === box) close(false); });
+        document.addEventListener("keydown", e => { if (e.key === "Escape" && resolveCurrent) close(false); });
+        return box;
+    }
+
+    function close(answer) {
+        const resolve = resolveCurrent;
+        resolveCurrent = null;
+        if (box) box.classList.add("nd-hidden");
+        if (returnFocus && returnFocus.focus) returnFocus.focus();
+        if (resolve) resolve(answer);
+    }
+
+    function show(text, withCancel) {
+        return new Promise(resolve => {
+            if (resolveCurrent) close(false);
+            resolveCurrent = resolve;
+            returnFocus = document.activeElement;
+            const el = build();
+            el.querySelector("#nd-shared-title").textContent = withCancel ? "Sind Sie sicher?" : "Hinweis";
+            el.querySelector("#nd-shared-text").textContent = String(text ?? "");
+            el.querySelector("#nd-shared-cancel").style.display = withCancel ? "" : "none";
+            el.classList.remove("nd-hidden");
+            el.querySelector("#nd-shared-ok").focus();
+        });
+    }
+
+    if (typeof window.askConfirm !== "function") window.askConfirm = text => show(text, true);
+    window.ndAlert = text => show(text, false);
+})();

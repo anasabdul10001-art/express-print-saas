@@ -216,7 +216,7 @@ async function createMissing() {
     const rows = [...document.querySelectorAll(".line")].filter(r => !r.querySelector(".p").value && r.querySelector(".sn").value.trim());
     if (!rows.length) { banner("Keine Position ohne Produkt (mit Bezeichnung) gefunden.", true); return; }
     const names = rows.map(r => "• " + r.querySelector(".sn").value.trim().slice(0, 90)).join("\n");
-    if (!confirm(`${rows.length} neue Produkte anlegen? Gibt es eines davon schon, brich ab und wähle es in der Position aus.\n\n${names}`)) return;
+    if (!(await askConfirm(`${rows.length} neue Produkte anlegen? Gibt es eines davon schon, brich ab und wähle es in der Position aus.\n\n${names}`))) return;
     $("create-missing").disabled = true;
     const made = new Map();  // two lines with the same name become one product
     try {
@@ -278,7 +278,7 @@ async function loadSaved() {
         </li>`).join("") : "<li class='text-slate-500'>Noch nichts gemerkt.</li>";
 }
 async function forgetItem(id) {
-    if (!confirm("Diese Zuordnung vergessen? Gebuchte Einkäufe bleiben unverändert.")) return;
+    if (!(await askConfirm("Diese Zuordnung vergessen? Gebuchte Einkäufe bleiben unverändert."))) return;
     try {
         const r = await fetch(`${API_URL}/purchases/supplier-items/${id}`, { method: "DELETE", headers: AUTH });
         if (!r.ok) throw new Error("Die Zuordnung konnte nicht gelöscht werden.");
@@ -352,7 +352,7 @@ function clearAi() { AI = null; $("ai-result").className = "hidden"; $("ai-resul
 async function readWithAi() {
     const file = $("file").files[0];
     if (!file) { banner("Bitte zuerst die Rechnungsdatei auswählen.", true); return; }
-    if (!confirm(`Die Rechnungsdatei wird zum Lesen an einen externen KI-Dienst gesendet (${AI_PROVIDERS.join(", ")}), zusammen mit deinen Produktnamen. Bank- oder Kartendaten vorher schwärzen, besonders bei Fotos und Scans. Fortfahren?`)) return;
+    if (!(await askConfirm(`Die Rechnungsdatei wird zum Lesen an einen externen KI-Dienst gesendet (${AI_PROVIDERS.join(", ")}), zusammen mit deinen Produktnamen. Bank- oder Kartendaten vorher schwärzen, besonders bei Fotos und Scans. Fortfahren?`))) return;
     $("ai-read").disabled = true;
     $("ai-info").textContent = "Die Rechnung wird gelesen …";
     try {
@@ -422,8 +422,8 @@ $("preview").onclick = async () => {
 $("book").onclick = async () => {
     const file = $("file").files[0];
     if (!file) { banner("Bitte die Rechnungsdatei auswählen.", true); return; }
-    if (!confirm(inTransit() ? "Rechnung als „unterwegs“ speichern? Bestand und Einkaufspreise bleiben unverändert."
-        : "Einkauf buchen? Einkaufspreise (und ggf. Bestand) werden geändert.")) return;
+    if (!(await askConfirm(inTransit() ? "Rechnung als „unterwegs“ speichern? Bestand und Einkaufspreise bleiben unverändert."
+        : "Einkauf buchen? Einkaufspreise (und ggf. Bestand) werden geändert."))) return;
     $("book").disabled = true;
     try {
         const form = new FormData();
@@ -453,8 +453,8 @@ async function download(id) {
 }
 async function cancelPurchase(id) {
     const waiting = purchasesById[id].in_transit;
-    if (!confirm(waiting ? "Diese unterwegs befindliche Bestellung stornieren? Die Rechnung bleibt als zurückgenommen gespeichert."
-        : "Diesen Einkauf zurücknehmen? Die alten Einkaufspreise werden wiederhergestellt. Die Rechnung bleibt als zurückgenommen gespeichert.")) return;
+    if (!(await askConfirm(waiting ? "Diese unterwegs befindliche Bestellung stornieren? Die Rechnung bleibt als zurückgenommen gespeichert."
+        : "Diesen Einkauf zurücknehmen? Die alten Einkaufspreise werden wiederhergestellt. Die Rechnung bleibt als zurückgenommen gespeichert."))) return;
     try {
         const undone = await request(`/purchases/${id}/cancel`, { method: "POST" });
         await loadProducts(); await loadList();
@@ -495,7 +495,7 @@ function arrivalForm(id) {
         } catch (e) { banner(e.message, true); }
     };
     el("arrival-book").onclick = async () => {
-        if (!shown || !confirm("Ankunft buchen? Einkaufspreise (und ggf. Bestand) werden geändert.")) return;
+        if (!shown || !(await askConfirm("Ankunft buchen? Einkaufspreise (und ggf. Bestand) werden geändert."))) return;
         el("arrival-book").disabled = true;
         try {
             const booked = await send("arrive", shown);
@@ -562,7 +562,7 @@ $("currency").addEventListener("change", () => { dirty(); showFx(); });
 document.querySelectorAll('input[name="goods"]').forEach(radio => radio.addEventListener("change", () => { dirty(); showGoods(); }));
 (async () => { try { await loadProducts(); addLine(); await loadList(); await loadSaved(); await loadAiStatus(); } catch (e) { banner(e.message, true); } })();
 </script>
-    <script src="toast.js"></script>
+    <script src="toast.js?v=2"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>
