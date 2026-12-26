@@ -438,6 +438,13 @@
                 <div id="profit-box" class="pt-2"></div>
                 <p class="text-xs text-slate-400">Provision leer: aus den Verkäufen dieses Produkts, sonst der Durchschnitt aller deiner Verkäufe (unter 5 Verkäufen 11 %). Porto und Versand des Käufers dienen nur der Berechnung und werden nicht beim Produkt gespeichert.</p>
                 <div id="usd-product"></div>
+                <div id="apply-cost-wrap" class="hidden pt-2">
+                    <button type="button" onclick="applyCostToPastOrders()"
+                            class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold py-1.5 px-3 rounded transition">
+                        <span data-i18n="products.applyCostPast">Kosten auf vergangene Bestellungen übertragen</span>
+                    </button>
+                    <p class="text-xs text-slate-400 mt-1" data-i18n="products.applyCostPastHint">Korrigiert die Kosten dieses Produkts in allen vergangenen Bestellungen auf den oben gespeicherten Wert, damit auch der frühere Gewinn stimmt. Bitte zuerst speichern, wenn du die Kosten gerade geändert hast.</p>
+                </div>
             </div>
 
             <h4 class="text-sm font-semibold text-slate-600 pt-2" data-i18n="products.packageTitle">Paketgröße (für Versandetiketten)</h4>
@@ -880,6 +887,7 @@
             document.getElementById("form-error").classList.add("hidden");
             document.getElementById("form-title").innerText = product ? t("products.formTitleEdit") : t("products.formTitleNew");
             document.getElementById("product-id").value = product ? product.id : "";
+            document.getElementById("apply-cost-wrap").classList.toggle("hidden", !(product && product.unit_cost != null));
             document.getElementById("field-sku").value = product ? product.sku : "";
             document.getElementById("field-title").value = product ? product.title : "";
             document.getElementById("field-shelf").value = product ? (product.shelf_location || "") : "";
@@ -1045,6 +1053,26 @@
                 showBanner(t("products.serverErrorRetry"), true);
             }
             loadProducts();
+        }
+
+        // Deliberate correction: rewrite this product's cost on every past
+        // order to the saved unit cost, so earlier profit becomes right too.
+        async function applyCostToPastOrders() {
+            const id = document.getElementById("product-id").value;
+            if (!id) return;
+            if (!(await askConfirm(t("products.applyCostPastConfirm")))) return;
+            try {
+                const response = await fetch(`${API_URL}/products/${id}/apply-cost-to-past-orders`, {
+                    method: "POST", headers: authHeaders(true), body: JSON.stringify({}),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json();
+                if (!response.ok) { showBanner(data.detail || t("products.applyCostPastFailed"), true); return; }
+                showBanner(`${t("products.applyCostPastDone")} ${data.order_items_updated}`, false);
+                loadProducts();
+            } catch (err) {
+                showBanner(t("products.serverErrorRetry"), true);
+            }
         }
 
         async function saveProduct() {

@@ -401,7 +401,8 @@ def update_product(
 
     # Orders imported before the cost was known have no cost snapshot, so
     # their profit was blank. Fill those (only those) now; costs already
-    # snapshotted on past orders are never rewritten.
+    # snapshotted on past orders are never rewritten by a plain cost edit.
+    # Correcting a wrong snapshot is the explicit apply-cost action below.
     if product.unit_cost is not None:
         db.query(OrderItem).filter(
             OrderItem.product_id == product.id, OrderItem.purchase_price.is_(None)
@@ -416,6 +417,50 @@ def update_product(
     out = _with_profit(product)
     out.ebay_quantity_results = sent
     return out
+
+
+@router.post("/{product_id}/apply-cost-to-past-orders")
+def apply_cost_to_past_orders(
+    product_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Rewrite this product's cost snapshot on every past order line (and
+    replacement line) to the product's current unit cost.
+
+    A plain cost edit never touches past orders, so profit history keeps
+    the cost that was true when each piece sold. This is the deliberate
+    correction for a snapshot that was simply wrong: the seller confirms
+    it in the UI, and only this product's lines change."""
+    product = (
+        db.query(Product)
+        .filter(Product.id == product_id, Product.tenant_id == current_user.tenant_id)
+        .first()
+    )
+    if not product:
+        raise HTTPException(status_code=404, detail="Produkt nicht gefunden")
+    if product.unit_cost is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Für dieses Produkt ist kein Einkaufspreis eingetragen. "
+                   "Bitte zuerst den Einkaufspreis speichern.",
+        )
+    order_items = (
+        db.query(OrderItem)
+        .filter(OrderItem.product_id == product.id)
+        .update({OrderItem.purchase_price: product.unit_cost}, synchronize_session=False)
+    )
+    replacement_items = (
+        db.query(ReplacementShipmentItem)
+        .filter(ReplacementShipmentItem.product_id == product.id)
+        .update({ReplacementShipmentItem.unit_cost: product.unit_cost}, synchronize_session=False)
+    )
+    db.commit()
+    return {
+        "unit_cost": str(product.unit_cost),
+        "order_items_updated": order_items,
+        "replacement_items_updated": replacement_items,
+    }
 
 
 @router.delete("/{product_id}", status_code=204)
