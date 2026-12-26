@@ -74,7 +74,8 @@ SOURCE = {"source_url": "", "price": None, "price_tiers": [], "options": [], "va
 
 
 def empty() -> dict:
-    return {"price": None, "price_tiers": [], "specifics": [], "options": [], "description": "", "pictures": [], "notes": []}
+    return {"price": None, "price_tiers": [], "specifics": [], "options": [], "description": "", "pictures": [],
+            "picture_alternatives": [], "notes": []}
 
 
 def tidy(found: dict) -> dict:
@@ -172,6 +173,10 @@ def from_alibaba(page: str) -> dict:
         image = item.get("imageUrl")
         if isinstance(image, dict) and isinstance(image.get("big"), str):
             found["pictures"].append(image["big"])
+            # The same picture in other sizes: a fallback when the big one cannot be fetched.
+            found["picture_alternatives"].append(
+                [image[size] for size in ("normal", "small", "thumb")
+                 if isinstance(image.get(size), str) and image[size] != image["big"]])
     return tidy(found)
 
 

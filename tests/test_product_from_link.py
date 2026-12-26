@@ -72,7 +72,7 @@ def test_gallery_previews_lead_to_the_full_pictures_and_other_articles_stay_out(
 
 ALIBABA = """<title>Kabel - Buy Product on Alibaba.com</title><script>window.detailData={"subject":"Kabel 60W",
 "productLadderPrices":[{"dollarPrice":0.76,"min":2000,"max":-1},{"dollarPrice":1.06,"min":500,"max":1999}],
-"mediaItems":[{"imageUrl":{"big":"https://sc04.alicdn.com/kf/A.jpg"}},{"imageUrl":{"big":"https://sc04.alicdn.com/kf/B.jpg"}},{"video":1}],
+"mediaItems":[{"imageUrl":{"big":"https://sc04.alicdn.com/kf/A.jpg","normal":"https://sc04.alicdn.com/kf/A_960x960.jpg","small":"https://sc04.alicdn.com/kf/A_350x350.jpg"}},{"imageUrl":{"big":"https://sc04.alicdn.com/kf/B.jpg"}},{"video":1}],
 "productBasicProperties":[{"attrName":"Material","attrValue":"Nylon"}],
 "skuAttrs":[{"name":"Länge","values":[{"name":"1 m"},{"name":"2 m"}]}]}</script>""" + ld(
     {**PRODUCT, "brand": {"name": "Shenzhen Supplier"}, "offers": {"price": "0.76", "priceCurrency": "USD"}})
@@ -83,6 +83,9 @@ def test_alibaba_suggests_the_price_of_the_smallest_order():
     assert r["title"] == "Kabel 60W" and r["price"] == {"value": "1.06", "currency": "USD"}
     assert [(t["min"], t["max"], t["value"]) for t in r["price_tiers"]] == [(500, 1999, "1.06"), (2000, None, "0.76")]
     assert r["pictures"][:2] == ["https://sc04.alicdn.com/kf/A.jpg", "https://sc04.alicdn.com/kf/B.jpg"]
+    # other sizes of the same picture stay as fallbacks, with their size suffix
+    assert r["picture_alternatives"][:2] == [["https://sc04.alicdn.com/kf/A_960x960.jpg",
+                                               "https://sc04.alicdn.com/kf/A_350x350.jpg"], []]
     assert r["specifics"] == [{"name": "Material", "value": "Nylon"}]  # the supplier is not the brand
     assert r["options"] == [{"name": "Länge", "values": ["1 m", "2 m"]}] and "Zoll" in r["notes"][0]
 
@@ -224,7 +227,7 @@ class Net:
     """A faked internet: names -> addresses, "host/path" -> response. Remembers where it connected to."""
 
     def __init__(self, monkeypatch):
-        self.names, self.pages, self.connected = {}, {}, []
+        self.names, self.pages, self.connected, self.requests = {}, {}, [], []
 
         def lookup(host, port, family=0, kind=0):
             if host not in self.names:
@@ -236,6 +239,7 @@ class Net:
 
     def answer(self, request):
         self.connected.append((request.url.host, request.headers["Host"], request.extensions["sni_hostname"]))
+        self.requests.append(request.headers)
         status, headers, body = self.pages[request.headers["Host"] + request.url.path]
         return s.httpx.Response(status, headers=headers, stream=s.httpx.ByteStream(body))
 
@@ -298,8 +302,52 @@ def test_other_files_are_not_read(net):
     with pytest.raises(s.SupplierPageError, match="keine Produktseite"):
         s.read_page("https://shop.example/p")
     net.pages["shop.example/i"] = (200, HTML, b"<html>")
-    with pytest.raises(s.SupplierPageError, match="kein Bild"):
+    with pytest.raises(s.SupplierPageError, match=r"HTTP 200, text/html statt Bild.*Sicherheitsabfrage"):
         s.picture_bytes("https://shop.example/i")
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+WEBP = b"RIFF\x24\x00\x00\x00WEBP" + b"\x00" * 32
+
+
+@pytest.mark.parametrize("headers,body", [
+    ({"Content-Type": "text/plain"}, PNG),   # a real picture the server named wrongly
+    ({}, PNG),                                # ... or did not name at all
+    ({"Content-Type": "image/webp"}, WEBP),
+    ({"Content-Type": "text/html"}, WEBP),
+])
+def test_a_picture_is_taken_by_its_signature_not_its_name(net, headers, body):
+    net.pages["shop.example/i"] = (200, headers, body)
+    assert s.picture_bytes("https://shop.example/i") == body
+
+
+def test_a_picture_request_names_its_page_and_the_formats_it_reads(net):
+    net.pages["shop.example/i"] = (200, {"Content-Type": "image/png"}, PNG)
+    s.picture_bytes("https://shop.example/i", "https://www.alibaba.com/product-detail/x_1.html")
+    assert net.requests[-1]["Referer"] == "https://www.alibaba.com/product-detail/x_1.html"
+    assert net.requests[-1]["Accept"] == "image/jpeg,image/png,image/webp,image/gif"
+    assert "NettoDesk" in net.requests[-1]["User-Agent"]
+
+
+def test_a_failed_big_picture_falls_back_to_another_size(monkeypatch):
+    asked = []
+
+    def fetch(url, referer=""):
+        asked.append((url, referer))
+        if url.endswith("big.jpg"):
+            raise s.SupplierPageError("HTTP 200, text/html statt Bild")
+        return PNG
+    monkeypatch.setattr(s, "picture_bytes", fetch)
+    monkeypatch.setattr(s, "square_picture", lambda data: b"squared")
+    monkeypatch.setattr(s.listing_pictures, "finish",
+                        lambda *a: {"url": "https://i.ebayimg.com/1.jpg", "source": "s", "warning": ""})
+    ready, for_ai, warnings = s.prepare_pictures(
+        "tenant", ["https://sc04.alicdn.com/kf/big.jpg"], "production", "t", "white",
+        s.listing_pictures.DEFAULT_COLOR, "https://www.alibaba.com/product-detail/x_1.html",
+        [["https://sc04.alicdn.com/kf/small.jpg"]])
+    assert [url for url, _ in asked] == ["https://sc04.alicdn.com/kf/big.jpg", "https://sc04.alicdn.com/kf/small.jpg"]
+    assert {referer for _, referer in asked} == {"https://www.alibaba.com/product-detail/x_1.html"}
+    assert ready == [{"url": "https://i.ebayimg.com/1.jpg", "source": "s"}] and for_ai == [b"squared"] and warnings == []
 
 
 def test_a_slow_page_is_given_up(net, monkeypatch):
