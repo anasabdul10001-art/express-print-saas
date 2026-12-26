@@ -8,8 +8,9 @@ APP = Path(__file__).resolve().parent.parent / "frontend" / "app"
 def test_every_app_page_loads_the_toast_after_its_own_scripts():
     for page in APP.glob("*.html"):
         html = page.read_text(encoding="utf-8")
-        tag = '<script src="toast.js"></script>'
-        assert html.count(tag) == 1, page.name
+        tags = re.findall(r'<script src="toast\.js(?:\?[^"]*)?"></script>', html)
+        assert len(tags) == 1, page.name
+        tag = tags[0]
         # After all scripts of the page itself, so its message helpers exist when toast.js wraps them.
         # What follows may only be script files that define none of those helpers.
         rest = html[html.find(tag) + len(tag):]
