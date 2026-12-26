@@ -235,6 +235,10 @@
         .nd-confirm-box h2 { margin: 0 0 .75rem; font-size: 1.125rem; line-height: 1.75rem; font-weight: 800; }
         .nd-confirm-text { margin: 0; font-size: .9375rem; line-height: 1.5rem; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
         .nd-confirm-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-top: 1.25rem; }
+        .nd-confirm-extra { margin-top: 1rem; display: grid; gap: .5rem; }
+        .nd-confirm-extra label { font-size: .8125rem; font-weight: 700; color: #6E5847; }
+        .nd-confirm-name { width: 100%; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid #E8D9C8; border-radius: 10px; background: #fff; color: #1C1413; font: inherit; }
+        .nd-confirm-link { display: inline-block; padding: .625rem 1rem; border-radius: 999px; background: #F48050; color: #fff; font-weight: 800; text-decoration: none; text-align: center; }
         .nd-inline-link { display: inline-block; text-decoration: underline; color: #6E5847; padding: .5rem 0; }
         .nd-small-muted { font-size: .75rem; line-height: 1rem; color: #8A7466; }
         .nd-subbox { border-top: 1px solid #F0DFCE; padding-top: .75rem; }
@@ -305,6 +309,7 @@
         <div class="nd-confirm-box" role="alertdialog" aria-modal="true" aria-labelledby="nd-confirm-title" aria-describedby="nd-confirm-text">
             <h2 id="nd-confirm-title">Sind Sie sicher?</h2>
             <p id="nd-confirm-text" class="nd-confirm-text"></p>
+            <div id="nd-confirm-extra" class="nd-confirm-extra hidden"></div>
             <div class="nd-confirm-actions">
                 <button id="nd-confirm-cancel" class="nd-btn">Abbrechen</button>
                 <button id="nd-confirm-ok" class="nd-btn nd-strong">OK</button>
@@ -346,6 +351,7 @@ function askConfirm(text, okText = "OK") {
         confirmResolve = resolve;
         confirmReturnFocus = document.activeElement;
         document.getElementById("nd-confirm-text").textContent = text;
+        const extra = document.getElementById("nd-confirm-extra"); extra.innerHTML = ""; extra.classList.add("hidden");
         const ok = document.getElementById("nd-confirm-ok");
         ok.textContent = okText;
         document.getElementById("nd-confirm").classList.remove("hidden");
@@ -531,7 +537,7 @@ function renderChat() {
         <div class="nd-chat-head px-4 py-3 border-b border-slate-200 text-sm">
             <button onclick="closeChat()" class="nd-chat-back sm:hidden mb-2 block underline">← Alle Nachrichten</button>
             <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="nd-chat-close hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
-            <div><b>${esc(c.partner)}</b> <button onclick="blockBuyer(${esc(JSON.stringify(c.partner))}, this)" aria-pressed="false" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
+            <div><b>${esc(c.partner)}</b> <button onclick="blockBuyer(${esc(JSON.stringify(c.partner))}, this)" aria-pressed="false" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button> <button onclick="deleteChat(this)" aria-pressed="false" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Gespräch löschen</button> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
             ${c.title || c.item_id ? `<div class="nd-chat-itemline text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
         </div>
         <div id="chat-bubbles" class="bg-slate-50 p-4 space-y-3 overflow-y-auto">${bubbles}</div>
@@ -1019,13 +1025,51 @@ document.addEventListener("keydown", e => {
 window.addEventListener("resize", closeMoreMenus);
 
 // --- Verlauf, Nachricht an Käufer (Anfrage), Ersatzartikel, Käufer blockieren ---
-async function blockBuyer(name, button) {
-    if (!name) return;
+function blockBuyer(name, button) {
+    // No window.open after an await: browsers silently block it once the click
+    // gesture is gone (that is why this button looked dead). The dialog carries
+    // a real link the seller clicks himself, plus the name to copy by hand.
+    if (!name || !name.trim()) { banner("Kein Käufername vorhanden – Blockieren ist so nicht möglich. Bitte den Käufer direkt bei eBay sperren.", true); return; }
     markSelected(button);
-    if (!await askConfirm(`Käufer „${name}“ blockieren?\n\nDie Sperrliste verwaltet eBay selbst – NettoDesk kann sie nicht direkt ändern. Der Name wird kopiert und die eBay-Seite geöffnet: dort einfügen und „Senden“ klicken. Danach kann der Käufer nichts mehr bei dir kaufen.`)) return;
-    if (navigator.clipboard) navigator.clipboard.writeText(name).catch(() => {});
-    window.open("https://www.ebay.de/bmgt/BuyerBlock", "_blank", "noopener");
-    banner(`Käufername „${name}“ kopiert – bitte auf der eBay-Seite einfügen und „Senden“ klicken.`, false);
+    askConfirm(`Käufer „${name}“ blockieren?\n\nDie Sperrliste verwaltet eBay selbst – NettoDesk kann sie nicht direkt ändern. Öffne die eBay-Sperrliste mit dem Knopf unten, füge den Käufernamen dort ein und klicke bei eBay auf „Senden“. Wichtig: bei eBay muss das richtige Verkäuferkonto angemeldet sein. Danach kann der Käufer nichts mehr bei dir kaufen.`, "Fertig");
+    const extra = document.getElementById("nd-confirm-extra");
+    extra.innerHTML = `<label for="nd-block-name">Käufername (wird beim Öffnen kopiert, sonst von Hand kopieren)</label>
+        <input id="nd-block-name" class="nd-confirm-name" readonly>
+        <a id="nd-block-link" class="nd-confirm-link" href="https://www.ebay.de/bmgt/BuyerBlock" target="_blank" rel="noopener">eBay-Sperrliste öffnen</a>`;
+    extra.classList.remove("hidden");
+    const field = document.getElementById("nd-block-name");
+    field.value = name;
+    field.onclick = () => field.select();
+    document.getElementById("nd-block-link").addEventListener("click", () => {
+        const copied = navigator.clipboard ? navigator.clipboard.writeText(name) : Promise.reject(new Error("no clipboard"));
+        copied.then(
+            () => banner(`Käufername „${name}“ kopiert – bitte auf der eBay-Seite einfügen und „Senden“ klicken.`, false),
+            () => banner(`Kopieren hat nicht geklappt. Bitte den Namen „${name}“ von Hand auf der eBay-Seite eintragen und „Senden“ klicken.`, true));
+        closeConfirm(true);
+    });
+}
+async function deleteChat(button) {
+    const c = CHAT;
+    if (!c) return;
+    const ids = c.messages.map(m => m.id).filter(id => id && !String(id).startsWith("sent-"));
+    if (!ids.length) { banner("Keine Nachricht von eBay in diesem Gespräch – hier gibt es nichts zu löschen.", true); return; }
+    markSelected(button);
+    if (!await askConfirm(`Gespräch mit „${c.partner}“ bei eBay löschen?\n\nAlle ${ids.length} Nachrichten dieses Gesprächs werden aus deinem eBay-Postfach gelöscht. Die Kopie des Käufers bleibt bestehen – eBay kann Nachrichten nicht zurückholen. Das lässt sich nicht rückgängig machen.`, "Löschen")) return;
+    setBusy(button, true, "Wird gelöscht …");
+    try {
+        await api("/ebay/chats/delete", { method: "POST", body: JSON.stringify({ account_id: c.account_id, message_ids: ids }) });
+    } catch (e) {
+        setBusy(button, false);
+        banner(e instanceof TypeError ? "Keine Verbindung. Bitte bei eBay prüfen, ob die Nachrichten gelöscht sind." : e.message, true);
+        return;
+    }
+    // Only now, after eBay confirmed, does the conversation leave the screen.
+    CHATS = CHATS.filter(x => x !== c);
+    delete DRAFTS[chatId(c)];
+    CHAT = null;
+    renderList();
+    renderChat();
+    banner(`Gespräch mit „${c.partner}“ aus deinem eBay-Postfach gelöscht.`, false);
 }
 async function toggleVerlauf(kind, i, button) {
     const item = kind === "return" ? RETURNS[i] : INQUIRIES[i];

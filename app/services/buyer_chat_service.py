@@ -213,3 +213,23 @@ def message_buyer(account: EbayAccount, db: Session, buyer: str, text: str) -> N
         raise ValueError("eBay bietet für diesen Käufer hier keine Nachricht an. "
                          "Bitte direkt bei eBay schreiben.")
     reply(account, db, chat["reply_to"], text)
+
+
+def delete_messages(account: EbayAccount, db: Session, message_ids: list[str]) -> int:
+    """Deletes these messages from the seller's own eBay mailbox (DeleteMyMessages,
+    at most 10 IDs per call). The buyer's copy is untouched - eBay offers no way
+    to recall a message. Returns how many IDs eBay accepted."""
+    ids = list(dict.fromkeys(i.strip() for i in message_ids if i and i.strip()))
+    if not ids:
+        raise ValueError("Keine Nachricht zum Löschen angegeben.")
+    token = ebay_oauth_service.get_valid_access_token(account, db)
+    for start in range(0, len(ids), ebay_extras_service.MESSAGE_BATCH):
+        batch = ids[start:start + ebay_extras_service.MESSAGE_BATCH]
+        id_xml = "".join(f"<MessageID>{escape(i)}</MessageID>" for i in batch)
+        root = ebay_extras_service._trading(
+            account, token, "DeleteMyMessages", f"<MessageIDs>{id_xml}</MessageIDs>")
+        # PartialFailure does not raise in _trading: surface eBay's reason instead
+        # of pretending everything was deleted.
+        if _t(root, "e:Ack") not in ("Success", "Warning"):
+            raise ValueError(_t(root, "e:Errors/e:LongMessage") or "eBay hat das Löschen abgelehnt.")
+    return len(ids)
