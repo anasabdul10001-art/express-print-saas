@@ -6,10 +6,12 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
 from app.models.ebay_account import EbayAccount
+from app.models.order import Order
 from app.models.product import Product
 from app.models.tenant import Tenant
 from app.models.user import User
@@ -43,8 +45,55 @@ def conversations(current_user: User = Depends(get_current_user), db: Session = 
         Product.tenant_id == tenant.id, Product.ebay_item_id.in_(items), Product.image_url.isnot(None))) if items else {}
     for chat in chats:
         chat["image"] = images.get(chat["item_id"])
+    _attach_orders(db, tenant.id, chats)
     return {"chats": ebay_extras_service.newest_first(chats), "notices": ebay_extras_service.newest_first(notices),
             "errors": errors, "ai_configured": ai_reply_service.configured(), "ai_auto": tenant.ai_chat_enabled}
+
+
+def _order_data(order: Order) -> dict:
+    return {
+        "ref": order.external_order_ref,
+        "ordered_at": order.ordered_at.isoformat() if order.ordered_at else None,
+        "status": order.status,
+        "packed": bool(order.packed_at),
+        "tracking_number": order.tracking_number,
+        "buyer": (order.buyer_username or "").lower(),
+        "account_id": str(order.ebay_account_id) if order.ebay_account_id else None,
+        "item_ids": {item.product.ebay_item_id for item in order.items
+                     if item.product and item.product.ebay_item_id},
+        "items": [{"title": item.product.title if item.product else None, "quantity": item.quantity}
+                  for item in order.items],
+    }
+
+
+def _match_order(chat: dict, orders: list[dict]) -> dict | None:
+    """The buyer's order behind a conversation: same member, preferring the same
+    eBay account and the conversation's item, newest first (orders arrive sorted)."""
+    partner = (chat.get("partner") or "").lower()
+    mine = [o for o in orders if o["buyer"] == partner and o["ref"]]
+    if not mine:
+        return None
+    def score(order: dict) -> int:
+        return (2 if chat.get("item_id") and chat["item_id"] in order["item_ids"] else 0) \
+            + (1 if order["account_id"] == chat.get("account_id") else 0)
+    best = max(mine, key=score)  # max keeps the first (newest) on a tie
+    return {key: best[key] for key in ("ref", "ordered_at", "status", "packed", "tracking_number", "items")}
+
+
+def _attach_orders(db: Session, tenant_id, chats: list[dict]) -> None:
+    """Order number, date and tracking for the conversation header, matched from
+    the orders NettoDesk already holds - eBay messages carry no order reference."""
+    partners = {(c.get("partner") or "").lower() for c in chats if c.get("partner")}
+    orders = []
+    if partners:
+        rows = (db.query(Order)
+                .filter(Order.tenant_id == tenant_id, Order.external_order_ref.isnot(None),
+                        func.lower(Order.buyer_username).in_(partners))
+                .order_by(Order.ordered_at.desc().nullslast(), Order.created_at.desc())
+                .limit(500).all())
+        orders = [_order_data(order) for order in rows]
+    for chat in chats:
+        chat["order"] = _match_order(chat, orders)
 
 
 # [BITTE ERGÄNZEN: …], or a mark of masked data such as [SENDUNGSNUMMER]: nothing a buyer should read
