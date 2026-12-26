@@ -28,7 +28,7 @@
         <h1 class="text-2xl font-bold">Neues Amazon-Angebot</h1>
         <a href="products.html" class="text-slate-500 hover:text-brand-deep whitespace-nowrap">← Produkte</a>
     </div>
-    <div id="notice" class="hidden p-3 rounded bg-amber-50 text-amber-900"></div>
+    <div id="notice" class="p-3 rounded bg-amber-50 text-amber-900">In Vorbereitung — Angebote bei Amazon können noch nicht eingestellt werden.</div>
 
     <div id="work" class="hidden space-y-4">
     <section class="bg-white border border-slate-200 rounded-xl p-4 flex gap-4 items-center">
@@ -272,6 +272,7 @@ function stateButton() {
 
 (async function init() {
     const stop = text => { $("notice").textContent = text; $("notice").classList.remove("hidden"); };
+    return stop("In Vorbereitung — Angebote bei Amazon können noch nicht eingestellt werden.");
     if (!productId) return stop("Bitte ein Produkt auf der Produktseite über „Anbieten“ auswählen.");
     try {
         const accounts = (await call("/amazon/accounts")).filter(a => a.status === "CONNECTED");
