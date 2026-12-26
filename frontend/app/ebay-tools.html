@@ -166,6 +166,9 @@
         .nd-chat-account { color: #B49B89; }
         .nd-chat-itemline { font-size: .75rem; line-height: 1rem; color: #8A7466; }
         .nd-chat-itemline a { text-decoration: underline; }
+        .nd-chat-order { margin-top: .375rem; padding: .5rem .75rem; border: 1px solid #F0DFCE; border-radius: 12px; background: #FCF4EC; font-size: .8125rem; line-height: 1.25rem; color: #5C4A3F; }
+        .nd-chat-order a { color: #A8431F; font-weight: 700; text-decoration: underline; }
+        .nd-chat-order .nd-tracking { font-family: ui-monospace, monospace; }
         /* low windows: a shorter conversation, so the send button stays in sight */
         #chat-bubbles { max-height: clamp(8rem, calc(100vh - 35.5rem), 36vh); background: #FCF4EC; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; }
         #chat-bubbles > * + * { margin-top: .75rem; }
@@ -433,6 +436,23 @@ function chatTime(v) {
     const d = new Date(v || "");
     return isNaN(d) ? "" : d.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
+// The buyer's order in the conversation header: number, what and when they ordered,
+// and the tracking number with a link to the carrier. No live carrier status is
+// stored, so none is invented - the link shows what the post office says.
+function chatOrderLine(c) {
+    const o = c.order;
+    if (!o) return `<div class="nd-chat-order">Keine Bestellung zu diesem Gespräch gefunden.</div>`;
+    const status = { new: "Neu", ready_to_print: "Bereit zum Drucken", printed: "Etikett gedruckt",
+        shipped: "Versendet", canceled: "Storniert" }[o.status] || o.status || "";
+    const when = o.ordered_at ? new Date(o.ordered_at).toLocaleDateString("de-DE",
+        { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
+    const items = (o.items || []).filter(i => i.title)
+        .map(i => `${i.quantity > 1 ? i.quantity + "× " : ""}${esc(i.title)}`).join(", ");
+    const tracking = o.tracking_number
+        ? `Sendungsverfolgungsnummer: <a class="nd-tracking" target="_blank" rel="noopener" href="https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=${encodeURIComponent(o.tracking_number)}">${esc(o.tracking_number)}</a>`
+        : "Noch keine Sendungsverfolgungsnummer.";
+    return `<div class="nd-chat-order">Bestellnummer: <a href="orders.html" title="Bestellungen öffnen">${esc(o.ref)}</a>${when ? ` · bestellt am ${esc(when)}` : ""}${status ? ` · ${esc(status)}${o.packed && o.status !== "shipped" ? ", verpackt" : ""}` : ""}${items ? `<br>${items}` : ""}<br>${tracking}</div>`;
+}
 
 // Opens with the list only: the seller picks the conversation. "Aktualisieren" keeps the open one.
 async function showMessages(keep) {
@@ -539,6 +559,7 @@ function renderChat() {
             <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="nd-chat-close hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
             <div><b>${esc(c.partner)}</b> <button onclick="blockBuyer(${esc(JSON.stringify(c.partner))}, this)" aria-pressed="false" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button> <button onclick="deleteChat(this)" aria-pressed="false" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Gespräch löschen</button> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
             ${c.title || c.item_id ? `<div class="nd-chat-itemline text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
+            ${chatOrderLine(c)}
         </div>
         <div id="chat-bubbles" class="bg-slate-50 p-4 space-y-3 overflow-y-auto">${bubbles}</div>
         <div id="chat-ai" role="status" class="nd-chat-ai px-4 pt-3 text-sm"></div>
