@@ -115,3 +115,31 @@ def assist(body: AssistIn, current_user: User = Depends(get_current_user), db: S
                                        language)
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
+
+
+class DeleteIn(BaseModel):
+    account_id: UUID
+    message_ids: list[str] = Field(min_length=1, max_length=100)
+
+
+@router.post("/delete")
+def delete(body: DeleteIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Deletes a conversation's messages from the seller's own eBay mailbox.
+    Only called by the delete button after its in-page confirmation. The buyer's
+    copy stays - eBay cannot recall messages."""
+    ids = [i.strip() for i in body.message_ids if i and i.strip()]
+    if not ids or any(len(i) > 50 for i in ids):
+        raise HTTPException(status_code=422, detail="Keine gültige Nachricht zum Löschen angegeben.")
+    account = db.query(EbayAccount).filter(EbayAccount.id == body.account_id,
+                                           EbayAccount.tenant_id == current_user.tenant_id,
+                                           EbayAccount.status == "CONNECTED").first()
+    if not account:
+        raise HTTPException(status_code=404, detail="Kein verbundenes eBay-Konto gefunden.")
+    try:
+        deleted = buyer_chat_service.delete_messages(account, db, ids)
+    except httpx.HTTPError as exc:  # unknown outcome: say so, delete nothing locally
+        raise HTTPException(status_code=504, detail="eBay hat nicht geantwortet. Bitte bei eBay prüfen, ob die "
+                                                    "Nachrichten gelöscht sind.") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=f"Nicht gelöscht. eBay meldet: {exc}")
+    return {"deleted": deleted}
