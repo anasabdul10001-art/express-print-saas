@@ -22,7 +22,7 @@
             byProfit: "Nach Gewinn", article: "Artikel", margin: "Marge",
             liveShops: "Live aus allen Shops", platforms: "Plattformen",
             connectedShops: "Verbundene Shops & Konten", connected: "verbunden",
-            notConnected: "nicht verbunden", soon: "Bald verfügbar",
+            notConnected: "nicht verbunden", soon: "Bald verfügbar", inPreparation: "In Vorbereitung",
             accounts: n => n === 1 ? "1 Konto" : `${n} Konten`,
             vsYesterday: v => `vs. gestern (${v})`,
             openDelta: n => n ? `<b class="warn">${n} offen</b> · noch zu versenden` : "Alles versendet",
@@ -46,7 +46,7 @@
             byProfit: "By profit", article: "Item", margin: "Margin",
             liveShops: "Live from all shops", platforms: "Platforms",
             connectedShops: "Connected shops & accounts", connected: "connected",
-            notConnected: "not connected", soon: "Coming soon",
+            notConnected: "not connected", soon: "Coming soon", inPreparation: "In preparation",
             accounts: n => n === 1 ? "1 account" : `${n} accounts`,
             vsYesterday: v => `vs. yesterday (${v})`,
             openDelta: n => n ? `<b class="warn">${n} open</b> · still to ship` : "Everything shipped",
@@ -159,7 +159,6 @@
     const PLATFORMS = [
         ["ebay-accounts", "nd-chip-ebay", "eBay", "e", "#EAF0FE", "#2456C4"],
         ["shopify-accounts", "nd-chip-shopify", "Shopify", "S", "#E6F4EF", "#047857"],
-        ["amazon-accounts", "nd-chip-amazon", "Amazon", "a", "#FEF3E2", "#B45309"],
     ];
     function renderPlatforms() {
         const dict = tr();
@@ -177,11 +176,11 @@
                 <div><div class="pn">${name}</div><div class="ps">${count ? esc(dict.accounts(count)) : esc(dict.notConnected)}</div></div>
                 <span class="pstat ${count ? "ok" : "soon"}">${count ? esc(dict.connected) : esc(dict.notConnected)}</span></div>`);
         });
-        [["Kaufland", "K"], ["TikTok Shop", "♪"]].forEach(([name, letter]) => {
+        [["Amazon", "a", dict.inPreparation], ["Kaufland", "K", dict.soon], ["TikTok Shop", "♪", dict.soon]].forEach(([name, letter, label]) => {
             rows.push(`<div class="platrow soon">
                 <span class="plat-ico" style="background:#F3E9DC;color:#B49B89">${letter}</span>
-                <div><div class="pn">${name}</div><div class="ps">${esc(dict.soon)}</div></div>
-                <span class="pstat soon">${esc(dict.soon)}</span></div>`);
+                <div><div class="pn">${name}</div><div class="ps">${esc(label)}</div></div>
+                <span class="pstat soon">${esc(label)}</span></div>`);
         });
         const box = byId("nd-platform-rows");
         if (box) box.innerHTML = rows.join("");

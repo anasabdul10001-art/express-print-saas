@@ -187,7 +187,7 @@
         <div class="chips" aria-label="Plattform-Status">
             <span class="chip" id="nd-chip-ebay"><span class="sdot"></span>eBay <small>…</small></span>
             <span class="chip" id="nd-chip-shopify"><span class="sdot"></span>Shopify <small>…</small></span>
-            <span class="chip" id="nd-chip-amazon"><span class="sdot"></span>Amazon <small>…</small></span>
+            <span class="chip soon"><span class="sdot"></span>Amazon <span class="soon-txt">· in Vorbereitung</span></span>
             <span class="chip soon"><span class="sdot"></span>Kaufland <span class="soon-txt">· bald</span></span>
             <span class="chip soon"><span class="sdot"></span>TikTok Shop <span class="soon-txt">· bald</span></span>
         </div>
@@ -360,7 +360,7 @@
         </div>
 <div id="amazon-connection">
             <h2>Amazon-Konto</h2>
-            <p id="amazon-desc">Status wird geladen...</p>
+            <p id="amazon-desc">In Vorbereitung — Amazon kann noch nicht verbunden werden.</p>
             <ul id="amazon-accounts" data-numbered="list" ></ul>
             <div id="amazon-connect" class="hidden">
                 <button id="amazon-consent-btn" onclick="connectAmazon()" class="hidden bg-orange-500">
@@ -631,20 +631,17 @@
                 if (accRes.status === 401) { logout(); return; }
                 const accounts = await accRes.json();
                 const status = await stRes.json();
-                desc.innerText = accounts.length ? `Verbundene Konten: ${accounts.length}` : "Noch kein Amazon-Konto verbunden.";
+                desc.innerText = accounts.length ? `Verbundene Konten: ${accounts.length}` : "In Vorbereitung — Amazon kann noch nicht verbunden werden.";
                 document.getElementById("amazon-accounts").innerHTML = accounts.map(a => `
                     <li >
                         <span >Seller ${a.seller_id}</span>
                         <button onclick='disconnectAmazon(${JSON.stringify(a.id)})' >Trennen</button>
                     </li>`).join("");
                 const hint = document.getElementById("amazon-hint");
-                if (status.configured) {
-                    document.getElementById("amazon-connect").classList.remove("hidden");
-                    document.getElementById("amazon-consent-btn").classList.toggle("hidden", !status.consent_flow);
-                } else {
-                    hint.innerText = "Amazon ist serverseitig noch nicht eingerichtet (AMAZON_LWA_CLIENT_ID / AMAZON_LWA_CLIENT_SECRET).";
-                    hint.classList.remove("hidden");
-                }
+                // Amazon ist noch in Vorbereitung: Verbinden bleibt verborgen,
+                // bis die Anbindung mit einem echten Konto getestet ist.
+                hint.innerText = "In Vorbereitung";
+                hint.classList.remove("hidden");
             } catch (err) {
                 desc.innerText = "Server nicht erreichbar, bitte Seite neu laden.";
             }
@@ -701,7 +698,7 @@
     <script src="profit-chart.js"></script>
     <script src="dashboard-widgets.js"></script>
     <script src="toast.js?v=2"></script>
-    <script src="dashboard-design.js?v=fidelity1"></script>
+    <script src="dashboard-design.js?v=amazonprep1"></script>
 <script src="../assets/pwa.js?v=pwa1" defer></script>
 </body>
 </html>
