@@ -169,6 +169,13 @@
         .nd-chat-order { margin-top: .375rem; padding: .5rem .75rem; border: 1px solid #F0DFCE; border-radius: 12px; background: #FCF4EC; font-size: .8125rem; line-height: 1.25rem; color: #5C4A3F; }
         .nd-chat-order a { color: #A8431F; font-weight: 700; text-decoration: underline; }
         .nd-chat-order .nd-tracking { font-family: ui-monospace, monospace; }
+        .nd-chat-menu-wrap { position: relative; float: right; margin-left: .75rem; }
+        .nd-chat-menu-btn { width: 2.25rem; height: 2.25rem; border-radius: 13px; border: 1px solid #F0DFCE; background: #fff; font-size: 1.25rem; line-height: 1; color: #5C4A3F; }
+        .nd-chat-menu-btn:hover { background: #FDF0E4; }
+        .nd-chat-menu { position: absolute; right: 0; top: calc(100% + .375rem); z-index: 60; min-width: 13rem; padding: .375rem; background: #fff; border: 1px solid #F0DFCE; border-radius: 12px; box-shadow: 0 4px 8px rgba(0,0,0,.08), 0 16px 32px -8px rgba(0,0,0,.22); }
+        .nd-chat-menu[hidden] { display: none; }
+        .nd-chat-menu button { display: block; width: 100%; text-align: left; padding: .5625rem .75rem; border: 0; border-radius: 8px; background: transparent; color: #b91c1c; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
+        .nd-chat-menu button:hover { background: #FEF2F2; }
         /* low windows: a shorter conversation, so the send button stays in sight */
         #chat-bubbles { max-height: clamp(8rem, calc(100vh - 35.5rem), 36vh); background: #FCF4EC; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; }
         #chat-bubbles > * + * { margin-top: .75rem; }
@@ -436,6 +443,18 @@ function chatTime(v) {
     const d = new Date(v || "");
     return isNaN(d) ? "" : d.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
+// The header options (block, delete) hide behind the ⋮ menu beside the name,
+// so the header stays clean with the order and tracking numbers in sight.
+function toggleChatMenu(event) {
+    event.stopPropagation();
+    const menu = event.currentTarget.nextElementSibling;
+    if (menu) menu.hidden = !menu.hidden;
+}
+document.addEventListener("click", event => {
+    document.querySelectorAll(".nd-chat-menu:not([hidden])").forEach(menu => {
+        if (!menu.contains(event.target) || event.target.closest("button")) menu.hidden = true;
+    });
+});
 // The buyer's order in the conversation header: number, what and when they ordered,
 // and the tracking number with a link to the carrier. No live carrier status is
 // stored, so none is invented - the link shows what the post office says.
@@ -556,8 +575,9 @@ function renderChat() {
     view.innerHTML = `
         <div class="nd-chat-head px-4 py-3 border-b border-slate-200 text-sm">
             <button onclick="closeChat()" class="nd-chat-back sm:hidden mb-2 block underline">← Alle Nachrichten</button>
+            <span class="nd-chat-menu-wrap"><button onclick="toggleChatMenu(event)" aria-label="Weitere Optionen" aria-haspopup="menu" title="Weitere Optionen" class="nd-chat-menu-btn">⋮</button><span class="nd-chat-menu" role="menu" hidden><button role="menuitem" onclick="blockBuyer(${esc(JSON.stringify(c.partner))}, this)" aria-pressed="false">Käufer blockieren</button><button role="menuitem" onclick="deleteChat(this)" aria-pressed="false">Gespräch löschen</button></span></span>
             <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="nd-chat-close hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
-            <div><b>${esc(c.partner)}</b> <button onclick="blockBuyer(${esc(JSON.stringify(c.partner))}, this)" aria-pressed="false" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Käufer blockieren</button> <button onclick="deleteChat(this)" aria-pressed="false" class="nd-btn text-xs font-semibold px-2 py-1 rounded bg-white border border-red-300 text-red-700">Gespräch löschen</button> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
+            <div><b>${esc(c.partner)}</b> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
             ${c.title || c.item_id ? `<div class="nd-chat-itemline text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
             ${chatOrderLine(c)}
         </div>
