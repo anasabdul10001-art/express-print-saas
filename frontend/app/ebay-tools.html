@@ -163,9 +163,6 @@
             .nd-chat-head .nd-chat-close { display: block; float: right; margin-left: .75rem; width: 2.25rem; height: 2.25rem; border-radius: 13px; border: 1px solid #F0DFCE; background: #fff; font-size: 1.125rem; line-height: 1; }
             .nd-chat-head .nd-chat-close:hover { background: #FDF0E4; }
         }
-        .nd-chat-account { color: #B49B89; }
-        .nd-chat-itemline { font-size: .75rem; line-height: 1rem; color: #8A7466; }
-        .nd-chat-itemline a { text-decoration: underline; }
         .nd-chat-order { margin-top: .375rem; font-size: .8125rem; line-height: 1.25rem; color: #5C4A3F; }
         .nd-chat-order-btn { padding: 0; border: 0; background: transparent; font: inherit; color: #A8431F; font-weight: 700; text-decoration: underline; cursor: pointer; }
         .nd-chat-order-panel { margin-top: .375rem; padding: .5rem .75rem; border: 1px solid #F0DFCE; border-radius: 12px; background: #FCF4EC; }
@@ -598,8 +595,7 @@ function renderChat() {
             <button onclick="closeChat()" class="nd-chat-back sm:hidden mb-2 block underline">← Alle Nachrichten</button>
             <span class="nd-chat-menu-wrap"><button onclick="toggleChatMenu(event)" aria-label="Weitere Optionen" aria-haspopup="menu" title="Weitere Optionen" class="nd-chat-menu-btn">⋮</button><span class="nd-chat-menu" role="menu" hidden><button role="menuitem" onclick="blockBuyer(${esc(JSON.stringify(c.partner))}, this)" aria-pressed="false">Käufer blockieren</button><button role="menuitem" onclick="deleteChat(this)" aria-pressed="false">Gespräch löschen</button></span></span>
             <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="nd-chat-close hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
-            <div><b>${esc(c.partner)}</b> <span class="nd-chat-account text-slate-400">· ${esc(c.account)}${c.own_purchase ? " · dein Einkauf" : ""}</span></div>
-            ${c.title || c.item_id ? `<div class="nd-chat-itemline text-xs text-slate-500">${c.item_id ? `<a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(c.item_id)}">${esc(c.title || "Artikel " + c.item_id)}</a>` : esc(c.title)}</div>` : ""}
+            <div><b>${esc(c.partner)}</b></div>
             ${chatOrderLine(c)}
         </div>
         <div id="chat-bubbles" class="bg-slate-50 p-4 space-y-3 overflow-y-auto">${bubbles}</div>
