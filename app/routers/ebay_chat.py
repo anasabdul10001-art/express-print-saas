@@ -57,6 +57,12 @@ def _order_data(order: Order) -> dict:
         "status": order.status,
         "packed": bool(order.packed_at),
         "tracking_number": order.tracking_number,
+        "shipping_address": {
+            "name": order.recipient_name, "street1": order.recipient_street1,
+            "street2": order.recipient_street2, "zip": order.recipient_zip,
+            "city": order.recipient_city, "state": order.recipient_state,
+            "country_code": order.recipient_country_code,
+        },
         "buyer": (order.buyer_username or "").lower(),
         "account_id": str(order.ebay_account_id) if order.ebay_account_id else None,
         "item_ids": {item.product.ebay_item_id for item in order.items
@@ -77,7 +83,8 @@ def _match_order(chat: dict, orders: list[dict]) -> dict | None:
         return (2 if chat.get("item_id") and chat["item_id"] in order["item_ids"] else 0) \
             + (1 if order["account_id"] == chat.get("account_id") else 0)
     best = max(mine, key=score)  # max keeps the first (newest) on a tie
-    return {key: best[key] for key in ("ref", "ordered_at", "status", "packed", "tracking_number", "items")}
+    return {key: best.get(key) for key in ("ref", "ordered_at", "status", "packed", "tracking_number",
+                                             "items", "shipping_address")}
 
 
 def _attach_orders(db: Session, tenant_id, chats: list[dict]) -> None:
