@@ -719,6 +719,33 @@ $("from_photos").onclick = async () => {
     await draftTexts($("from_photos"), "/ebay/new-listing/from-photos", { sources, text });
 };
 const draftTexts = (button, path, input) => inTurn(() => askForTexts(button, path, input));
+// Pictures the shop would not give the NettoDesk server (a robot check against its
+// address) are fetched here, from the seller's own browser, and uploaded for the
+// same check and finish as the seller's own photos.
+async function browserPictures(wanted, style, color) {
+    const body = new FormData(), numbers = [], failed = [];
+    for (const item of wanted) {
+        let blob = null;
+        for (const url of item.urls) {
+            try {
+                const r = await fetch(url, { credentials: "omit" });
+                if (!r.ok) continue;
+                const got = await r.blob();
+                if (got.size && got.size <= 8 * 1024 * 1024 && (!got.type || got.type.startsWith("image/"))) { blob = got; break; }
+            } catch (e) { /* the next address, or this picture stays out */ }
+        }
+        if (blob) { body.append("files", blob, `bild-${item.number}`); numbers.push(item.number); }
+        else failed.push(item.number);
+    }
+    if (!numbers.length) return { pictures: [], warnings: [], failed };
+    body.append("account_id", $("account_id").value);
+    body.append("style", style);
+    body.append("color", color);
+    body.append("numbers", numbers.join(","));
+    const d = await call("/ebay/new-listing/pictures/browser", { method: "POST", body, headers: { "Authorization": H.Authorization } });
+    const taken = new Set(d.pictures.map(p => p.number));
+    return { pictures: d.pictures, warnings: d.warnings || [], failed: [...failed, ...numbers.filter(n => !taken.has(n))] };
+}
 async function askForTexts(button, path, input) {
     const label = button.textContent;
     busy(true);
@@ -740,6 +767,22 @@ async function askForTexts(button, path, input) {
         if (d.pictures) {
             d.pictures.forEach(p => pictureSources[p.url] = p.source);
             setPictures(d.pictures.map(p => p.url).slice(0, MAX_PICTURES));
+        }
+        if (d.browser_pictures && d.browser_pictures.length) {
+            button.textContent = "Bilder werden über deinen Browser geladen…";
+            try {
+                const got = await browserPictures(d.browser_pictures, input.style || $("picture_style").value,
+                                                  input.color || $("picture_color").value);
+                got.pictures.forEach(p => pictureSources[p.url] = p.source);
+                const all = [...(d.pictures || []), ...got.pictures].sort((a, b) => (a.number || 0) - (b.number || 0));
+                setPictures(all.map(p => p.url).slice(0, MAX_PICTURES));
+                got.warnings.forEach(w => supplierNote(w, "warning"));
+                if (got.failed.length)
+                    supplierNote(`Bild ${got.failed.join(", Bild ")} konnte auch dein Browser nicht laden. Bitte eigene Fotos unten auf dieser Seite verwenden.`, "warning");
+            } catch (e) {
+                supplierNote(`Die Bilder konnten auch über deinen Browser nicht geladen werden (${e.message}). Bitte eigene Fotos unten auf dieser Seite verwenden.`, "error");
+            }
+            if (!pictureUrls().length) $("own_material").open = true;
         }
         setField("specifics", Object.entries(d.specifics).map(([k, v]) => `${k}: ${v}`).join("\n"));
         if (d.categories.length) {

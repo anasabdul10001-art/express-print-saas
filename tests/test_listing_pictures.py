@@ -157,3 +157,30 @@ def test_robot_check_is_named_and_never_solved(monkeypatch):
     with pytest.raises(s.SupplierPageError, match="alibaba.com zeigt NettoDesk .*Sicherheitsabfrage.*Fotos"):
         s.read_page("Schau mal: https://www.alibaba.com/product-detail/x_1.html toll")
     assert fetched == ["https://www.alibaba.com/product-detail/x_1.html"]
+
+
+def _browser_upload(client, headers, account_id, files, numbers=""):
+    return client.post("/ebay/new-listing/pictures/browser", headers=headers,
+                       data={"account_id": account_id, "style": "white", "numbers": numbers},
+                       files=[("files", (f"bild-{i}", data, "image/jpeg")) for i, data in enumerate(files, 1)])
+
+
+def test_browser_pictures_are_checked_and_finished_like_own_photos(client, register, ebay, storage):  # noqa: F811
+    headers, account_id = _seller(client, register)
+    r = _browser_upload(client, headers, account_id, [_photo(), b"<html>robot check</html>"], "2,3")
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert [p["number"] for p in d["pictures"]] == [2]
+    assert d["pictures"][0]["url"].startswith("https://i.ebayimg.com/")
+    assert d["warnings"] == ["Bild 3 wurde übersprungen (kein Bild)."]
+    assert ebay.calls == []
+
+
+def test_browser_pictures_refuse_too_many_and_too_big(client, register, ebay, storage, monkeypatch):  # noqa: F811
+    headers, account_id = _seller(client, register)
+    r = _browser_upload(client, headers, account_id, [_photo()] * 13)
+    assert r.status_code == 422 and "12 Bilder" in r.json()["detail"]
+    monkeypatch.setattr(s, "MAX_IMAGE_BYTES", 100)
+    d = _browser_upload(client, headers, account_id, [_photo()], "1").json()
+    assert d["pictures"] == [] and "größer als 8 MB" in d["warnings"][0]
+    assert storage == {}

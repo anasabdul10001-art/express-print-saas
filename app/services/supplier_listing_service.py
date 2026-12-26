@@ -160,6 +160,9 @@ def _is_picture(body: bytes) -> bool:
             or (body[4:8] == b"ftyp" and body[8:12] in (b"avif", b"avis")))
 
 
+is_picture = _is_picture
+
+
 def safe_get(url: str, limit: int, kinds: tuple[str, ...] = PAGE, referer: str = "") -> httpx.Response:
     """GET with redirects followed by hand, so every hop is checked. kinds: the content types that are accepted."""
     deadline = time.monotonic() + MAX_SECONDS
@@ -425,12 +428,15 @@ def square_picture(data: bytes) -> bytes:
 
 def prepare_pictures(tenant_id, pictures: list[str], environment: str, token: str, style: str = "white",
                      color: str = listing_pictures.DEFAULT_COLOR, source_url: str = "",
-                     alternatives: list[list[str]] | None = None) -> tuple[list[dict], list[bytes], list[str]]:
-    """Returns (finished pictures with "url" and "source", the first ones for the AI, warnings).
+                     alternatives: list[list[str]] | None = None) -> tuple[list[dict], list[bytes], list[str], list[dict]]:
+    """Returns (finished pictures, the first ones for the AI, warnings, pictures for the browser).
 
     alternatives[i] holds other sizes of pictures[i]; if the big picture cannot be fetched,
-    one alternative is tried before the picture is skipped."""
-    ready, for_ai, warnings = [], [], []
+    one alternative is tried before the picture is skipped. A shop that answers this server
+    with a page instead of the picture (often a robot check against the server's address)
+    usually serves the seller's own browser, so those pictures come back as
+    {"number", "urls"} for the page to fetch itself and upload."""
+    ready, for_ai, warnings, for_browser = [], [], [], []
     for number, url in enumerate(pictures, 1):
         alts = alternatives[number - 1] if alternatives and number - 1 < len(alternatives) else []
         candidates = [url, *alts[:1]]
@@ -445,14 +451,17 @@ def prepare_pictures(tenant_id, pictures: list[str], environment: str, token: st
                 problem = exc
         if picture is None:
             logger.warning("picture %d skipped: host=%s problem=%s", number, httpx.URL(url).host, problem)
-            warnings.append(f"Bild {number} wurde übersprungen ({problem}).")
+            if "statt Bild" in str(problem):
+                for_browser.append({"number": number, "urls": [url, *alts]})
+            else:
+                warnings.append(f"Bild {number} wurde übersprungen ({problem}).")
             continue
         if squared is not None:
             for_ai.append(squared)
-        ready.append({"url": picture["url"], "source": picture["source"]})
+        ready.append({"number": number, "url": picture["url"], "source": picture["source"]})
         if picture["warning"]:
             warnings.append(f"Bild {number}: {picture['warning']}")
-    return ready, for_ai, warnings
+    return ready, for_ai, warnings, for_browser
 
 
 def picture_bytes(url: str, referer: str = "") -> bytes:

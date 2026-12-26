@@ -209,17 +209,16 @@ def from_saved_page(account_id: uuid.UUID = Form(...), url: str = Form("", max_l
 
 def _from_source(source: dict, account: EbayAccount, style: str, color: str, language: str, market: str,
                  user: User, db: Session) -> dict:
-    pictures, for_ai, warnings = supplier_listing_service.prepare_pictures(
+    pictures, for_ai, warnings, for_browser = supplier_listing_service.prepare_pictures(
         user.tenant_id, source["pictures"], account.environment, _token(account, db), style, color,
         source.get("source_url", ""), source.get("picture_alternatives"))
-    if not pictures:
-        detail = "Keines der Bilder konnte übernommen werden. " + " ".join(warnings)
-        if any("statt Bild" in warning for warning in warnings):
-            # The saved page would fetch the same pictures from the same shop, so it cannot help here.
-            detail += (" Bitte verwende eigene Fotos unten auf dieser Seite; die gespeicherte Seite hilft hier "
-                       "nicht, weil die Bilder auch dann vom Shop geladen werden.")
-        raise HTTPException(status_code=422, detail=detail)
+    if not pictures and not for_browser:
+        raise HTTPException(status_code=422,
+                            detail="Keines der Bilder konnte übernommen werden. " + " ".join(warnings))
+    # Pictures the shop would not give this server go back as addresses: the seller's
+    # own browser fetches them and uploads them to /pictures/browser, in the same click.
     return {**_written(source, language, market, for_ai, warnings), "pictures": pictures,
+            "browser_pictures": for_browser,
             "picture_urls": [p["url"] for p in pictures], "supplier_title": source["title"],
             # for the cost fields and the choice of the variant, never part of the listing itself
             "source": {k: source.get(k, v) for k, v in page_details.SOURCE.items()}}
@@ -269,6 +268,40 @@ def add_picture(account_id: uuid.UUID = Form(...), style: PictureStyle = Form("w
     if len(data) > listing_pictures.MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Das Bild ist zu groß (höchstens 15 MB).")
     return _finished(current_user.tenant_id, data, style, color, account, db)
+
+
+@router.post("/pictures/browser")
+def add_browser_pictures(account_id: uuid.UUID = Form(...), style: PictureStyle = Form("white"),
+                         color: str = Form(listing_pictures.DEFAULT_COLOR, pattern=COLOR),
+                         numbers: str = Form("", max_length=100), files: list[UploadFile] = File(...),
+                         current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Pictures the seller's browser fetched from the supplier's page, because the shop
+    would not give them to this server. Checked and finished like the seller's own
+    photos; nothing is trusted just because the browser sent it. Lists nothing."""
+    account = _account(db, current_user.tenant_id, account_id)
+    if len(files) > supplier_listing_service.MAX_PICTURES:
+        raise HTTPException(status_code=422,
+                            detail=f"Höchstens {supplier_listing_service.MAX_PICTURES} Bilder auf einmal.")
+    wanted = [int(n) for n in numbers.split(",") if n.strip().isdigit()]
+    pictures, warnings = [], []
+    for index, file in enumerate(files):
+        number = wanted[index] if index < len(wanted) else index + 1
+        data = file.file.read(supplier_listing_service.MAX_IMAGE_BYTES + 1)
+        if len(data) > supplier_listing_service.MAX_IMAGE_BYTES:
+            warnings.append(f"Bild {number} wurde übersprungen (größer als 8 MB).")
+            continue
+        if not supplier_listing_service.is_picture(data):
+            warnings.append(f"Bild {number} wurde übersprungen (kein Bild).")
+            continue
+        try:
+            done = _finished(current_user.tenant_id, data, style, color, account, db)
+        except HTTPException as exc:
+            warnings.append(f"Bild {number} wurde übersprungen ({exc.detail})")
+            continue
+        pictures.append({"number": number, "url": done["url"], "source": done["source"]})
+        if done.get("warning"):
+            warnings.append(f"Bild {number}: {done['warning']}")
+    return {"pictures": pictures, "warnings": warnings}
 
 
 class RestyleIn(BaseModel):
