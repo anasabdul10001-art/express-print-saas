@@ -341,13 +341,27 @@ def test_a_failed_big_picture_falls_back_to_another_size(monkeypatch):
     monkeypatch.setattr(s, "square_picture", lambda data: b"squared")
     monkeypatch.setattr(s.listing_pictures, "finish",
                         lambda *a: {"url": "https://i.ebayimg.com/1.jpg", "source": "s", "warning": ""})
-    ready, for_ai, warnings = s.prepare_pictures(
+    ready, for_ai, warnings, for_browser = s.prepare_pictures(
         "tenant", ["https://sc04.alicdn.com/kf/big.jpg"], "production", "t", "white",
         s.listing_pictures.DEFAULT_COLOR, "https://www.alibaba.com/product-detail/x_1.html",
         [["https://sc04.alicdn.com/kf/small.jpg"]])
     assert [url for url, _ in asked] == ["https://sc04.alicdn.com/kf/big.jpg", "https://sc04.alicdn.com/kf/small.jpg"]
     assert {referer for _, referer in asked} == {"https://www.alibaba.com/product-detail/x_1.html"}
-    assert ready == [{"url": "https://i.ebayimg.com/1.jpg", "source": "s"}] and for_ai == [b"squared"] and warnings == []
+    assert ready == [{"number": 1, "url": "https://i.ebayimg.com/1.jpg", "source": "s"}]
+    assert for_ai == [b"squared"] and warnings == [] and for_browser == []
+
+
+def test_a_picture_the_shop_refuses_the_server_goes_to_the_browser(monkeypatch):
+    def fetch(url, referer=""):
+        raise s.SupplierPageError("HTTP 200, text/html statt Bild (Sicherheitsabfrage)")
+    monkeypatch.setattr(s, "picture_bytes", fetch)
+    ready, for_ai, warnings, for_browser = s.prepare_pictures(
+        "tenant", ["https://sc04.alicdn.com/kf/big.jpg"], "production", "t", "white",
+        s.listing_pictures.DEFAULT_COLOR, "https://www.alibaba.com/product-detail/x_1.html",
+        [["https://sc04.alicdn.com/kf/small.jpg"]])
+    assert ready == [] and warnings == []
+    assert for_browser == [{"number": 1, "urls": ["https://sc04.alicdn.com/kf/big.jpg",
+                                                   "https://sc04.alicdn.com/kf/small.jpg"]}]
 
 
 def test_a_slow_page_is_given_up(net, monkeypatch):
@@ -420,7 +434,7 @@ def test_new_listing_from_a_link_of_any_shop_lists_nothing(client, register, net
     headers, account_id = _seller(client, register)
     from app.routers import ebay_create_listing as router
     monkeypatch.setattr(router, "_token", lambda account, db: "t")
-    monkeypatch.setattr(s, "prepare_pictures", lambda *a: ([{"url": "https://i.ebayimg.com/1.jpg", "source": "s"}], [], []))
+    monkeypatch.setattr(s, "prepare_pictures", lambda *a: ([{"url": "https://i.ebayimg.com/1.jpg", "source": "s"}], [], [], []))
     monkeypatch.setattr(s.invoice_ai_service, "providers", lambda: [])
     monkeypatch.setattr(s, "suggest_categories", lambda q, market: ([], "nichts"))
     net.pages["shop.example/p"] = (200, HTML, ld(PRODUCT).encode())
