@@ -283,3 +283,27 @@ def test_returns_page_has_replacement_verlauf_and_block():
     for text in ("Ersatzartikel verschicken", "Verlauf", "Nachricht senden", "Käufer blockieren",
                  "bmgt/BuyerBlock", "/verlauf?buyer=", "/buyer-message", "/replacements"):
         assert text in page
+
+
+def test_revise_applies_the_sellers_instruction_to_the_draft(register, client, monkeypatch):
+    headers, _ = register()
+    body = {"draft": "Guten Tag, Ihr Paket ist unterwegs. Viele Grüße",
+            "instruction": "ضيف: يوصل يوم الاثنين، وشيل Anna", "partner": "Anna", "target": "ar"}
+    assert client.post("/ebay/chats/revise", headers=headers, json=body).status_code == 503  # not switched on
+    for name, value in (("groq_api_key", "g"), ("openrouter_api_key", ""), ("ai_reply_enabled", True)):
+        monkeypatch.setattr(ai_reply_service.settings, name, value)
+    seen = []
+
+    def fake_post(url, **k):
+        seen.append(k["json"])
+        return _Resp(json.dumps({"antwort": "Guten Tag, Ihr Paket kommt am Montag. Viele Grüße",
+                                 "antwort_uebersetzung": "مرحبا، طردك يوصل الاثنين"}))
+
+    monkeypatch.setattr(ai_reply_service.httpx, "post", fake_post)
+    out = client.post("/ebay/chats/revise", headers=headers, json=body).json()
+    assert out["reply"].endswith("Viele Grüße") and out["reply_translation"]
+    sent = seen[0]["messages"]
+    assert "Anna" not in sent[1]["content"] and "الاثنين" in sent[1]["content"]  # name masked, instruction kept
+    assert "Erfinde keine Tatsachen" in sent[0]["content"]
+    assert client.post("/ebay/chats/revise", headers=headers,
+                       json=dict(body, instruction="")).status_code == 422

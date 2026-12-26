@@ -610,6 +610,10 @@ function renderChat() {
                 ${AI && lines.length ? `<button id="chat-suggest" onclick="assist({ draft: true, again: true })" class="nd-btn-outline border border-slate-300 bg-white text-sm font-semibold px-3 py-2 rounded"></button>` : ""}
             </div>
             <textarea id="chat-text" maxlength="2000" rows="5" placeholder="Deine Antwort" oninput="draftChanged()" class="w-full border border-slate-300 rounded-lg p-3 text-sm"></textarea>
+            ${AI ? `<div class="nd-revise-row flex gap-2">
+                <input id="chat-revise" maxlength="500" placeholder="Vorschlag ändern lassen, z. B. „Satz hinzufügen: …“ oder „letzten Satz streichen“" onkeydown="if (event.key === 'Enter') reviseDraft()" class="flex-1 min-w-0 border border-slate-300 rounded-lg px-3 py-2 text-sm">
+                <button id="chat-revise-btn" onclick="reviseDraft()" class="nd-btn-outline shrink-0 border border-slate-300 bg-white text-sm font-semibold px-3 py-2 rounded">Ändern</button>
+            </div>` : ""}
             <button id="chat-send" onclick="sendReply()" class="w-full bg-brand hover:bg-brand-hover text-ink text-base font-bold px-5 py-3.5 rounded-xl shadow-md disabled:opacity-50 disabled:shadow-none flex items-center justify-center gap-2 min-w-0">
                 <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4Z"/></svg>
                 <span class="truncate">Antwort an ${esc(c.partner)} senden</span></button>
@@ -653,6 +657,8 @@ function draftButtons() {
     document.getElementById("chat-send").disabled = empty || !!CHAT.sending;
     if (suggest) suggest.textContent = empty ? "Antwort vorschlagen" : "Neuer Vorschlag";
     if (again) again.classList.toggle("hidden", !LANG || empty || !!draft.translations[LANG]);
+    const revise = document.getElementById("chat-revise-btn");
+    if (revise) revise.disabled = empty || !!CHAT.revising;
 }
 function draftChanged() { // the translation below no longer fits the text
     DRAFTS[chatId(CHAT)] = { text: document.getElementById("chat-text").value, translations: {} };
@@ -674,6 +680,32 @@ async function retranslate() {
     if (CHAT !== c || DRAFTS[chatId(c)] !== draft) return;
     showDraft();
     if (draft.failed === lang && !draft.translations[lang]) note("Die Übersetzung hat gerade nicht geklappt. Bitte noch einmal versuchen.", true);
+}
+// The seller's instruction ("add this sentence", "remove that") applied to the draft by the AI.
+// The result only replaces the text in the reply box for his review; nothing is sent.
+async function reviseDraft() {
+    const c = CHAT, field = document.getElementById("chat-revise"), instruction = field.value.trim();
+    const draft = draftOf(c), text = draft.text;
+    if (!instruction) { note("Bitte eingeben, was geändert werden soll.", true); field.focus(); return; }
+    if (!text.trim() || c.revising) return;
+    c.revising = true;
+    draftButtons();
+    note("Vorschlag wird geändert …", false);
+    try {
+        const d = await api("/ebay/chats/revise", { method: "POST", body: JSON.stringify({
+            draft: text, instruction, target: LANG || null, partner: c.partner }) });
+        if (CHAT !== c) return;
+        DRAFTS[chatId(c)] = { text: d.reply, language: draft.language, ai: true,
+            translations: LANG && d.reply_translation ? { [LANG]: d.reply_translation } : {} };
+        field.value = "";
+        showDraft();
+        note("Vorschlag geändert – bitte prüfen. Noch nichts gesendet.", false);
+    } catch (e) {
+        if (CHAT === c) note("Die Änderung hat gerade nicht geklappt. Bitte noch einmal versuchen.", true);
+    } finally {
+        c.revising = false;
+        if (CHAT === c) draftButtons();
+    }
 }
 // job: { draft, again }. The conversation is translated along with it when a language is chosen.
 async function assist(job) {

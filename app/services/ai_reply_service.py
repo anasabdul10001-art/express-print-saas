@@ -248,3 +248,57 @@ def assist(messages: list[dict], target: str | None = None, names: list[str] | N
     answer, provider = _ask(system, prompt, 3000, lambda raw: _chat_answer(raw, len(messages), bool(target), draft))
     return {**answer, "provider": provider, "target": target, "sent_texts": sent,
             "reply_language": reply_language if draft else None}
+
+
+REVISE_PROMPT = (
+    "Du überarbeitest einen Antwortentwurf eines kleinen eBay-Shops an einen Käufer. "
+    "Der Verkäufer gibt dir eine Änderungsanweisung (oft auf Arabisch oder Deutsch); setze genau sie um: "
+    "einen Satz hinzufügen, streichen oder umformulieren, sonst nichts ändern. "
+    "Behalte Sprache, Ton, Anrede und Grußformel des Entwurfs bei und nenne niemals einen Namen. "
+    "Erfinde keine Tatsachen, Bestellnummern, Termine oder Zusagen, die weder im Entwurf noch in der "
+    "Anweisung des Verkäufers stehen. Platzhalter wie [BITTE ERGÄNZEN: …] bleiben unverändert stehen, "
+    "außer die Anweisung füllt sie ausdrücklich. " + NO_PLACEHOLDERS +
+    "Antworte nur mit einem JSON-Objekt: \"antwort\": der überarbeitete Entwurf"
+    "{translation}."
+)
+
+
+def revise_reply(draft: str, instruction: str, target: str | None = None,
+                 names: list[str] | None = None) -> dict:
+    """The seller's instruction applied to a draft reply, in the draft's own language.
+    Sends nothing to the buyer; the revised text only goes back into the reply box."""
+    if target is not None and target not in TRANSLATE_TARGETS:
+        raise ValueError("Diese Sprache wird nicht unterstützt.")
+    if not _providers():
+        raise ValueError("KI-Antwortvorschläge sind nicht eingerichtet.")
+    sent_draft = mask_personal_data(draft, names)
+    if not sent_draft:
+        raise ValueError("Kein Entwurf zum Ändern.")
+    # the instruction is the seller's own text: only the buyer's name is masked,
+    # facts he tells the AI to add (a date, a number) must survive
+    sent_instruction = instruction.strip()
+    for name in names or []:
+        for part in (name, *name.split()):
+            if len(part) >= 3:
+                sent_instruction = re.sub(re.escape(part), "[KUNDE]", sent_instruction, flags=re.I)
+    if not sent_instruction:
+        raise ValueError("Bitte eingeben, was geändert werden soll.")
+    system = REVISE_PROMPT.format(
+        translation=f", \"antwort_uebersetzung\": seine vollständige Übersetzung ins {TRANSLATE_TARGETS[target]}"
+        if target else "")
+    prompt = json.dumps({"entwurf": sent_draft, "anweisung_des_verkaeufers": sent_instruction},
+                        ensure_ascii=False)
+
+    def parse(raw: str) -> dict:
+        start, end = raw.find("{"), raw.rfind("}")
+        data = json.loads(raw[start:end + 1]) if start >= 0 else None
+        if not isinstance(data, dict) or not isinstance(data.get("antwort"), str) or not data["antwort"].strip():
+            raise ValueError("unvollständiger Antwortvorschlag")
+        translation = data.get("antwort_uebersetzung") if target else None
+        if target and not (isinstance(translation, str) and translation.strip()):
+            raise ValueError("unvollständige Übersetzung")
+        return {"reply": data["antwort"].strip(),
+                "reply_translation": translation.strip() if translation else None}
+
+    answer, provider = _ask(system, prompt, 1200, parse)
+    return {**answer, "provider": provider, "target": target}

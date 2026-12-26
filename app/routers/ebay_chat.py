@@ -173,6 +173,24 @@ def assist(body: AssistIn, current_user: User = Depends(get_current_user), db: S
         raise HTTPException(status_code=503, detail=str(exc))
 
 
+class ReviseIn(BaseModel):
+    draft: str = Field(min_length=1, max_length=2000)
+    instruction: str = Field(min_length=1, max_length=500)  # what to add, remove or reword
+    target: str | None = None  # the language the seller reads in; null = no translation
+    partner: str | None = None  # only used to mask the name, never sent
+
+
+@router.post("/revise")
+def revise(body: ReviseIn, current_user: User = Depends(get_current_user)):
+    """Applies the seller's instruction to a draft reply with the AI. The revised
+    text only goes back into the reply box for his review; nothing is sent."""
+    try:
+        return ai_reply_service.revise_reply(body.draft, body.instruction, body.target,
+                                             [body.partner] if body.partner else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+
 class DeleteIn(BaseModel):
     account_id: UUID
     message_ids: list[str] = Field(min_length=1, max_length=100)
