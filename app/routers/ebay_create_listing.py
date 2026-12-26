@@ -210,9 +210,15 @@ def from_saved_page(account_id: uuid.UUID = Form(...), url: str = Form("", max_l
 def _from_source(source: dict, account: EbayAccount, style: str, color: str, language: str, market: str,
                  user: User, db: Session) -> dict:
     pictures, for_ai, warnings = supplier_listing_service.prepare_pictures(
-        user.tenant_id, source["pictures"], account.environment, _token(account, db), style, color)
+        user.tenant_id, source["pictures"], account.environment, _token(account, db), style, color,
+        source.get("source_url", ""), source.get("picture_alternatives"))
     if not pictures:
-        raise HTTPException(status_code=422, detail="Keines der Bilder konnte übernommen werden. " + " ".join(warnings))
+        detail = "Keines der Bilder konnte übernommen werden. " + " ".join(warnings)
+        if any("statt Bild" in warning for warning in warnings):
+            # The saved page would fetch the same pictures from the same shop, so it cannot help here.
+            detail += (" Bitte verwende eigene Fotos unten auf dieser Seite; die gespeicherte Seite hilft hier "
+                       "nicht, weil die Bilder auch dann vom Shop geladen werden.")
+        raise HTTPException(status_code=422, detail=detail)
     return {**_written(source, language, market, for_ai, warnings), "pictures": pictures,
             "picture_urls": [p["url"] for p in pictures], "supplier_title": source["title"],
             # for the cost fields and the choice of the variant, never part of the listing itself

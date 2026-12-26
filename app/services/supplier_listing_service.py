@@ -20,6 +20,7 @@ import base64
 import html
 import ipaddress
 import json
+import logging
 import re
 import socket
 import threading
@@ -47,6 +48,9 @@ HEADERS = {
 }
 PAGE = ("text/html", "application/xhtml+xml")
 PICTURE = ("image/", "application/octet-stream", "binary/octet-stream")
+# Named formats only, so a picture server does not answer with a format the picture code cannot read (AVIF).
+PICTURE_ACCEPT = "image/jpeg,image/png,image/webp,image/gif"
+logger = logging.getLogger(__name__)
 LANGUAGES = {"de": "Deutsch", "en": "English", "fr": "Français", "it": "Italiano", "es": "Español",
              "nl": "Nederlands", "pl": "Polski"}
 # The fixed words of a listing in each language: eBay's own values for "no brand" and
@@ -115,11 +119,17 @@ def _client() -> httpx.Client:
     return httpx.Client(verify=ebay_browse_service._tls, timeout=10.0, follow_redirects=False, trust_env=False)
 
 
-def _open(client: httpx.Client, url: str, kinds: tuple[str, ...] = PAGE):
+def _open(client: httpx.Client, url: str, kinds: tuple[str, ...] = PAGE, referer: str = ""):
     """One request to the checked address itself, so the name cannot lead elsewhere a moment later."""
     parts, address = _check_host(url)
     host = parts.raw_host.decode()
-    return client.stream("GET", parts.copy_with(host=address), headers={**HEADERS, "Host": host, "Accept": "text/html" if kinds is PAGE else "image/*"},
+    headers = {**HEADERS, "Host": host, "Accept": "text/html" if kinds is PAGE else PICTURE_ACCEPT}
+    # Some picture servers refuse requests without the page the picture belongs to (hotlink protection).
+    # Naming that page is honest; it is where the seller found the picture.
+    if referer and kinds is not PAGE and referer.startswith(("http://", "https://")) \
+            and not any(c.isspace() or ord(c) < 32 for c in referer):
+        headers["Referer"] = referer[:2000]
+    return client.stream("GET", parts.copy_with(host=address), headers=headers,
                          extensions={"sni_hostname": host})
 
 
@@ -142,18 +152,37 @@ def _body(resp: httpx.Response, limit: int, deadline: float) -> bytes:
     return bytes(body)
 
 
-def safe_get(url: str, limit: int, kinds: tuple[str, ...] = PAGE) -> httpx.Response:
+def _is_picture(body: bytes) -> bool:
+    """The file signature of a JPEG, PNG, GIF, WebP or AVIF picture, whatever the server called it."""
+    return (body.startswith(b"\xff\xd8\xff") or body.startswith(b"\x89PNG\r\n\x1a\n")
+            or body.startswith((b"GIF87a", b"GIF89a"))
+            or (body[:4] == b"RIFF" and body[8:12] == b"WEBP")
+            or (body[4:8] == b"ftyp" and body[8:12] in (b"avif", b"avis")))
+
+
+def safe_get(url: str, limit: int, kinds: tuple[str, ...] = PAGE, referer: str = "") -> httpx.Response:
     """GET with redirects followed by hand, so every hop is checked. kinds: the content types that are accepted."""
     deadline = time.monotonic() + MAX_SECONDS
     with _client() as client:
         for _ in range(6):
-            with _open(client, url, kinds) as resp:
+            with _open(client, url, kinds, referer) as resp:
                 if resp.is_redirect:
                     url = urljoin(url, resp.headers.get("Location", ""))
                     continue
-                if resp.status_code == 200 and not resp.headers.get("Content-Type", "").lower().startswith(kinds):
-                    raise SupplierPageError("Unter diesem Link liegt " + ("keine Produktseite." if kinds is PAGE else "kein Bild."))
+                content_type = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                if resp.status_code == 200 and kinds is PAGE and not content_type.startswith(kinds):
+                    raise SupplierPageError(
+                        f"Unter diesem Link liegt keine Produktseite (HTTP 200, {content_type or 'ohne Content-Type'}).")
                 body = _body(resp, limit, deadline)
+                if resp.status_code == 200 and kinds is not PAGE \
+                        and not content_type.startswith(kinds) and not _is_picture(body):
+                    # The evidence, in the log and in the message: a shop that answers a picture
+                    # request with a page (often a robot check) must not look like a broken link.
+                    logger.warning("picture fetch refused: host=%s status=200 content-type=%s bytes=%d",
+                                   httpx.URL(url).host, content_type or "-", len(body))
+                    raise SupplierPageError(
+                        f"HTTP 200, {content_type or 'ohne Content-Type'} statt Bild "
+                        "(der Shop zeigt statt des Bildes eine Seite, oft eine Sicherheitsabfrage gegen Roboter)")
                 # already unpacked, so those headers must not come along
                 headers = {k: v for k, v in resp.headers.items()
                            if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")}
@@ -266,27 +295,39 @@ def extract(page: str, url: str) -> dict:
     title = _title(page, product)
     details = page_details.read(page, httpx.URL(url).host, product, lambda name: _meta(page, name), url)
 
-    pictures = list(details["pictures"])
+    alternatives = details.get("picture_alternatives") or []
+    entries = [(pic, alternatives[i] if i < len(alternatives) else [])
+               for i, pic in enumerate(details["pictures"])]
     m = re.search(r'"imagePathList"\s*:\s*\[([^\]]{0,20000})\]', page)
     if m:
-        pictures += re.findall(r'"([^"]+)"', m.group(1))
+        entries += [(pic, []) for pic in re.findall(r'"([^"]+)"', m.group(1))]
     # A variant with a page of its own is another article (Kaufland), so its picture does not belong here.
     path = httpx.URL(url).path
     variants = [v for v in page_details.rows(product.get("hasVariant"))
                 if httpx.URL(url).join(str(v.get("url") or url)[:2000]).path == path]
     for source in [product, *variants]:
-        pictures += _picture_addresses(source.get("image"))
-    pictures.append(_meta(page, "og:image"))
-    clean_pictures = []
-    for pic in pictures:
+        entries += [(pic, []) for pic in _picture_addresses(source.get("image"))]
+    entries.append((_meta(page, "og:image"), []))
+    clean_pictures, clean_alternatives = [], []
+    for pic, alts in entries:
         pic = _https(pic, url) if pic else None
-        if pic:
-            pic = re.sub(r"_\d+x\d+[^/]*?\.(jpg|jpeg|png|webp)$", "", pic, flags=re.I)  # full size, not a thumbnail
-            if pic not in clean_pictures:
-                clean_pictures.append(pic)
+        if not pic:
+            continue
+        pic = re.sub(r"_\d+x\d+[^/]*?\.(jpg|jpeg|png|webp)$", "", pic, flags=re.I)  # full size, not a thumbnail
+        # Alternatives keep their size suffix: they are only useful if they differ from the big picture.
+        alts = [a for a in (_https(a, url) for a in alts if a) if a and a != pic]
+        if pic in clean_pictures:
+            known = clean_alternatives[clean_pictures.index(pic)]
+            known += [a for a in alts if a not in known]
+        else:
+            clean_pictures.append(pic)
+            clean_alternatives.append(list(dict.fromkeys(alts)))
 
     if len(clean_pictures) < 3:
-        clean_pictures = list(dict.fromkeys([*clean_pictures, *_gallery(page, title, clean_pictures)]))
+        for pic in _gallery(page, title, clean_pictures):
+            if pic not in clean_pictures:
+                clean_pictures.append(pic)
+                clean_alternatives.append([])
 
     description = details["description"] or _meta(page, "og:description") or _meta(page, "description")
     details["description"] = "" if GENERIC_TEXT.search(description) else description
@@ -296,7 +337,8 @@ def extract(page: str, url: str) -> dict:
 
     if not title or not clean_pictures:
         raise SupplierPageError(f"Auf dieser Seite wurden kein Produkttitel oder keine Bilder gefunden. {OTHER_WAY}")
-    return {**details, "title": title[:300], "pictures": clean_pictures[:MAX_PICTURES], "text": text,
+    return {**details, "title": title[:300], "pictures": clean_pictures[:MAX_PICTURES],
+            "picture_alternatives": clean_alternatives[:MAX_PICTURES], "text": text,
             "variants": [], "chosen": {}, "source_url": url}
 
 
@@ -382,28 +424,44 @@ def square_picture(data: bytes) -> bytes:
 
 
 def prepare_pictures(tenant_id, pictures: list[str], environment: str, token: str, style: str = "white",
-                     color: str = listing_pictures.DEFAULT_COLOR) -> tuple[list[dict], list[bytes], list[str]]:
-    """Returns (finished pictures with "url" and "source", the first ones for the AI, warnings)."""
+                     color: str = listing_pictures.DEFAULT_COLOR, source_url: str = "",
+                     alternatives: list[list[str]] | None = None) -> tuple[list[dict], list[bytes], list[str]]:
+    """Returns (finished pictures with "url" and "source", the first ones for the AI, warnings).
+
+    alternatives[i] holds other sizes of pictures[i]; if the big picture cannot be fetched,
+    one alternative is tried before the picture is skipped."""
     ready, for_ai, warnings = [], [], []
     for number, url in enumerate(pictures, 1):
-        try:
-            data = picture_bytes(url)
-            picture = listing_pictures.finish(tenant_id, data, style, color, environment, token)
-            if len(for_ai) < AI_PICTURES:
-                for_ai.append(square_picture(data))
-        except (ValueError, httpx.HTTPError) as exc:
-            warnings.append(f"Bild {number} wurde übersprungen ({exc}).")
+        alts = alternatives[number - 1] if alternatives and number - 1 < len(alternatives) else []
+        candidates = [url, *alts[:1]]
+        picture, squared, problem = None, None, None
+        for candidate in candidates:
+            try:
+                data = picture_bytes(candidate, source_url)
+                squared = square_picture(data) if len(for_ai) < AI_PICTURES else None
+                picture = listing_pictures.finish(tenant_id, data, style, color, environment, token)
+                break
+            except (ValueError, httpx.HTTPError) as exc:
+                problem = exc
+        if picture is None:
+            logger.warning("picture %d skipped: host=%s problem=%s", number, httpx.URL(url).host, problem)
+            warnings.append(f"Bild {number} wurde übersprungen ({problem}).")
             continue
+        if squared is not None:
+            for_ai.append(squared)
         ready.append({"url": picture["url"], "source": picture["source"]})
         if picture["warning"]:
             warnings.append(f"Bild {number}: {picture['warning']}")
     return ready, for_ai, warnings
 
 
-def picture_bytes(url: str) -> bytes:
-    resp = safe_get(url, MAX_IMAGE_BYTES, PICTURE)
+def picture_bytes(url: str, referer: str = "") -> bytes:
+    resp = safe_get(url, MAX_IMAGE_BYTES, PICTURE, referer)
     if resp.status_code != 200:
-        raise ValueError(f"HTTP {resp.status_code}")
+        content_type = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        logger.warning("picture fetch refused: host=%s status=%d content-type=%s",
+                       httpx.URL(url).host, resp.status_code, content_type or "-")
+        raise ValueError(f"HTTP {resp.status_code}" + (f", {content_type} statt Bild" if content_type else ""))
     return resp.content
 
 
