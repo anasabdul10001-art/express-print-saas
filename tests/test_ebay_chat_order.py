@@ -7,7 +7,10 @@ def order(ref, buyer="buyer1", account="acc-1", items=(), tracking=None):
     return {"ref": ref, "ordered_at": "2026-12-25T10:00:00+01:00", "status": "shipped",
             "packed": True, "tracking_number": tracking, "buyer": buyer,
             "account_id": account, "item_ids": set(items),
-            "items": [{"title": "Adapter", "quantity": 1}]}
+            "items": [{"title": "Adapter", "quantity": 1}],
+            "shipping_address": {"name": "Max Muster", "street1": "Hauptstr. 1",
+                                 "street2": None, "zip": "04720", "city": "Döbeln",
+                                 "state": None, "country_code": "DE"}}
 
 
 def test_no_order_for_unknown_buyer():
@@ -23,6 +26,7 @@ def test_item_match_beats_newer_order_of_same_buyer():
     found = _match_order(chat, orders)
     assert found["ref"] == "11-11111-11111"
     assert found["tracking_number"] == "00340434161094042557"
+    assert found["shipping_address"]["city"] == "Döbeln"
     assert "buyer" not in found and "item_ids" not in found
 
 

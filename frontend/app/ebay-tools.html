@@ -166,9 +166,12 @@
         .nd-chat-account { color: #B49B89; }
         .nd-chat-itemline { font-size: .75rem; line-height: 1rem; color: #8A7466; }
         .nd-chat-itemline a { text-decoration: underline; }
-        .nd-chat-order { margin-top: .375rem; padding: .5rem .75rem; border: 1px solid #F0DFCE; border-radius: 12px; background: #FCF4EC; font-size: .8125rem; line-height: 1.25rem; color: #5C4A3F; }
-        .nd-chat-order a { color: #A8431F; font-weight: 700; text-decoration: underline; }
-        .nd-chat-order .nd-tracking { font-family: ui-monospace, monospace; }
+        .nd-chat-order { margin-top: .375rem; font-size: .8125rem; line-height: 1.25rem; color: #5C4A3F; }
+        .nd-chat-order-btn { padding: 0; border: 0; background: transparent; font: inherit; color: #A8431F; font-weight: 700; text-decoration: underline; cursor: pointer; }
+        .nd-chat-order-panel { margin-top: .375rem; padding: .5rem .75rem; border: 1px solid #F0DFCE; border-radius: 12px; background: #FCF4EC; }
+        .nd-chat-order-panel[hidden] { display: none; }
+        .nd-chat-order-panel a { color: #A8431F; font-weight: 700; text-decoration: underline; }
+        .nd-chat-order-panel .nd-tracking { font-family: ui-monospace, monospace; }
         .nd-chat-menu-wrap { position: relative; float: right; margin-left: .75rem; }
         .nd-chat-menu-btn { width: 2.25rem; height: 2.25rem; border-radius: 13px; border: 1px solid #F0DFCE; background: #fff; font-size: 1.25rem; line-height: 1; color: #5C4A3F; }
         .nd-chat-menu-btn:hover { background: #FDF0E4; }
@@ -455,9 +458,17 @@ document.addEventListener("click", event => {
         if (!menu.contains(event.target) || event.target.closest("button")) menu.hidden = true;
     });
 });
-// The buyer's order in the conversation header: number, what and when they ordered,
-// and the tracking number with a link to the carrier. No live carrier status is
-// stored, so none is invented - the link shows what the post office says.
+// Only the order number stays in the header, so the chat does not fill up.
+// Clicking it opens the details a seller needs when a buyer writes just
+// "wo ist die Ware": what they ordered, when, the shipping address it went
+// to, and the Deutsche Post tracking link. No live carrier status is stored,
+// so none is invented - the link shows what the post office says.
+function toggleChatOrder(event) {
+    const btn = event.currentTarget, panel = btn.nextElementSibling;
+    if (!panel) return;
+    panel.hidden = !panel.hidden;
+    btn.setAttribute("aria-expanded", String(!panel.hidden));
+}
 function chatOrderLine(c) {
     const o = c.order;
     if (!o) return `<div class="nd-chat-order">Keine Bestellung zu diesem Gespräch gefunden.</div>`;
@@ -466,13 +477,23 @@ function chatOrderLine(c) {
     const when = o.ordered_at ? new Date(o.ordered_at).toLocaleDateString("de-DE",
         { day: "2-digit", month: "2-digit", year: "numeric" }) : "";
     const items = (o.items || []).filter(i => i.title)
-        .map(i => `${i.quantity > 1 ? i.quantity + "× " : ""}${esc(i.title)}`).join(", ");
+        .map(i => `${i.quantity > 1 ? i.quantity + "× " : ""}${esc(i.title)}`).join("<br>");
+    const a = o.shipping_address || {};
+    const address = [a.name, a.street1, a.street2,
+        [a.zip, a.city].filter(Boolean).join(" "), a.state, a.country_code]
+        .filter(Boolean).map(esc).join("<br>");
     const tracking = o.tracking_number
-        ? `Sendungsverfolgungsnummer: <a class="nd-tracking" target="_blank" rel="noopener" href="https://www.dhl.de/de/privatkunden/pakete-empfangen/verfolgen.html?piececode=${encodeURIComponent(o.tracking_number)}">${esc(o.tracking_number)}</a>`
+        ? `Sendungsverfolgungsnummer: <a class="nd-tracking" target="_blank" rel="noopener" href="https://www.deutschepost.de/sendung/simpleQueryResult.html?form.sendungsnummer=${encodeURIComponent(o.tracking_number)}">${esc(o.tracking_number)}</a>`
         : "Noch keine Sendungsverfolgungsnummer.";
-    return `<div class="nd-chat-order">Bestellnummer: <a href="orders.html" title="Bestellungen öffnen">${esc(o.ref)}</a>${when ? ` · bestellt am ${esc(when)}` : ""}${status ? ` · ${esc(status)}${o.packed && o.status !== "shipped" ? ", verpackt" : ""}` : ""}${items ? `<br>${items}` : ""}<br>${tracking}</div>`;
+    const rows = [
+        items ? `<b>Bestellt:</b><br>${items}` : "",
+        when ? `Bestellt am ${esc(when)}${status ? ` · ${esc(status)}${o.packed && o.status !== "shipped" ? ", verpackt" : ""}` : ""}` : (status ? esc(status) : ""),
+        address ? `<b>Versandadresse:</b><br>${address}` : "Keine Versandadresse gespeichert.",
+        tracking,
+        `<a href="orders.html">Bestellung in den Bestellungen öffnen</a>`,
+    ].filter(Boolean).join("<br>");
+    return `<div class="nd-chat-order">Bestellnummer: <button type="button" class="nd-chat-order-btn" aria-expanded="false" title="Bestelldetails anzeigen" onclick="toggleChatOrder(event)">${esc(o.ref)}</button><div class="nd-chat-order-panel" hidden>${rows}</div></div>`;
 }
-
 // Opens with the list only: the seller picks the conversation. "Aktualisieren" keeps the open one.
 async function showMessages(keep) {
     const data = await api("/ebay/chats");
