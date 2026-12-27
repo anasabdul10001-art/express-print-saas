@@ -459,7 +459,7 @@ def _fetch_transactions(account, db, access_token, kind, notes):
                 url, headers=headers, timeout=20.0,
                 params={"filter": f"transactionType:{{{kind}}}", "limit": 200, "offset": page * 200},
             )
-        except (ebay_signing_service.SigningError, httpx.HTTPError, ValueError) as exc:
+        except (ebay_signing_service.SigningError, httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
             if notes is not None:
                 notes.append(f"Finanzen {kind}: {exc.__class__.__name__}: {exc}")
             return None
