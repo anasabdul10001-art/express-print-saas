@@ -110,6 +110,11 @@ class Tenant(Base):
     stock_sync_at = Column(DateTime(timezone=True), nullable=True)
     stock_sync_error = Column(String(500), nullable=True)
 
+    # Automatic buyer invoice by e-mail (auto_invoice_service.py). Only orders that
+    # arrive after auto_invoice_since are invoiced automatically.
+    auto_invoice_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    auto_invoice_since = Column(DateTime(timezone=True), nullable=True)
+
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now())
 

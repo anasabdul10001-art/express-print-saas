@@ -22,6 +22,10 @@ class Order(Base):
     # notification from eBay finds this buyer's data (see
     # app/services/ebay_deletion_service.py).
     buyer_username = Column(String(255), index=True)
+    # The buyer's (masked, for eBay) e-mail address, for sending them their invoice.
+    buyer_email = Column(String(255))
+    # The shipping service the buyer chose at the marketplace, printed on the invoice.
+    shipping_service = Column(String(100))
 
     # Recipient shipping address - needed to actually create a DHL shipment
     # label later (see app/routers/dhl.py). Null for orders created manually

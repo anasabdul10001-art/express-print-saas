@@ -78,7 +78,11 @@ def _extract_ship_to(ebay_order: dict) -> dict:
             continue
         contact_address = ship_to.get("contactAddress") or {}
         primary_phone = ship_to.get("primaryPhone") or {}
+        shipping_step = instruction.get("shippingStep") or {}
         return {
+            "buyer_email": ship_to.get("email"),
+            "shipping_service": (shipping_step.get("shippingServiceCode")
+                                 or shipping_step.get("shippingCarrierCode")),
             "recipient_name": ship_to.get("fullName"),
             "recipient_street1": contact_address.get("addressLine1"),
             "recipient_street2": contact_address.get("addressLine2"),
@@ -281,6 +285,9 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
         if not ebay_order_id:
             continue
         buyer_username = (ebay_order.get("buyer") or {}).get("username")
+        # The buyer's masked e-mail (members.ebay.com) - where their invoice goes.
+        buyer_email = (((ebay_order.get("buyer") or {}).get("buyerRegistrationAddress") or {}).get("email")
+                       or (ebay_order.get("buyer") or {}).get("email"))
 
         already_imported = (
             db.query(Order)
@@ -299,6 +306,11 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                 already_imported.buyer_username = buyer_username
             if already_imported.ordered_at is None:
                 already_imported.ordered_at = _parse_ebay_date(ebay_order.get("creationDate"))
+            ship_to = _extract_ship_to(ebay_order)
+            if not already_imported.buyer_email:
+                already_imported.buyer_email = buyer_email or ship_to.get("buyer_email")
+            if not already_imported.shipping_service:
+                already_imported.shipping_service = ship_to.get("shipping_service")
             # A refund can arrive long after the sale; eBay is the source of truth.
             _apply_amounts(already_imported, ebay_order)
             _apply_fulfillment(already_imported, ebay_order)
@@ -371,6 +383,8 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
             ebay_account_id=account.id,
             **_extract_ship_to(ebay_order),
         )
+        if not order.buyer_email:
+            order.buyer_email = buyer_email
         _apply_amounts(order, ebay_order)
         _apply_fulfillment(order, ebay_order)
         db.add(order)
@@ -410,6 +424,8 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
         from app.routers import internetmarke  # late: the router itself imports a lot of the app
         internetmarke.remember_plans(db, tenant_id, new_order_ids)
         internetmarke.auto_print_orders(db, tenant_id, new_order_ids)
+        from app.services import auto_invoice_service
+        auto_invoice_service.process_orders(db, tenant_id, new_order_ids)
         from app.services import push_service
         push_service.notify_new_orders(db, tenant_id, created_count)
 
@@ -443,7 +459,7 @@ def _fetch_transactions(account, db, access_token, kind, notes):
                 url, headers=headers, timeout=20.0,
                 params={"filter": f"transactionType:{{{kind}}}", "limit": 200, "offset": page * 200},
             )
-        except (ebay_signing_service.SigningError, httpx.HTTPError, ValueError) as exc:
+        except (ebay_signing_service.SigningError, httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
             if notes is not None:
                 notes.append(f"Finanzen {kind}: {exc.__class__.__name__}: {exc}")
             return None
