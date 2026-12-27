@@ -101,6 +101,20 @@ def test_picture_address_from_location_header(monkeypatch):
         editor.host_on_ebay("PRODUCTION", "tok", NEW)
 
 
+def test_a_picture_file_is_uploaded_to_ebay_directly(monkeypatch):
+    calls = []
+
+    def post(url, **kw):
+        calls.append((url, kw))
+        return Resp(201, headers={"Location": editor.MEDIA_URL["PRODUCTION"] + "/abc"})
+    monkeypatch.setattr(editor.httpx, "post", post)
+    monkeypatch.setattr(editor.httpx, "get", lambda url, **kw: Resp(200, data={"imageUrl": HOSTED}))
+    assert editor.host_bytes_on_ebay("PRODUCTION", "tok", b"jpeg-bytes") == HOSTED
+    url, kw = calls[0]
+    assert url.endswith("/create_image_from_file")
+    assert kw["files"]["image"][1] == b"jpeg-bytes" and kw["headers"]["Authorization"] == "Bearer tok"
+
+
 @pytest.mark.parametrize("changes, pictures, name, sets", [
     ([{"sku": None, "specifics": {"Farbe": "Gelb"}, "price": 3}], None, None, None),  # unknown variation
     ([{"sku": None, "specifics": {"Farbe": "Rot"}, "quantity": 5, "quantity_seen": 4}], None, None, None),  # sold meanwhile

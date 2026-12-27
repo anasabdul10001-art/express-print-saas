@@ -1,8 +1,10 @@
 """Pictures for a new listing: the seller's own photos (or a supplier's), in the look they choose.
 
 Every picture is kept twice: a reduced copy of the original ("source"), so the look can be
-changed later without stacking one look on the other, and the finished 1600 x 1600 square,
-which eBay then hosts. Nothing is cut off the product, and no AI touches the pictures.
+changed later without stacking one look on the other, and the finished 1600 x 1600 square.
+The finished square is uploaded to eBay Picture Services as a file; the source copy stays
+in our own database. Neither step needs the external file storage, whose quota running
+out used to refuse every picture. Nothing is cut off the product, and no AI touches them.
 """
 
 import io
@@ -14,9 +16,11 @@ import httpx
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 from app.config import settings
+from app.database import SessionLocal
+from app.models.listing_picture import ListingPicture
 from app.services import ebay_listing_editor
 
-BUCKET = "product-images"
+BUCKET = "product-images"  # where sources of older drafts still live
 SIDE = 1600
 SOURCE_SIDE = 2000
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
@@ -156,22 +160,62 @@ def _folder(tenant_id) -> str:
     return f"{settings.supabase_url}/storage/v1/object/public/{BUCKET}/{tenant_id}/"
 
 
+_OWN = re.compile(r"/ebay/new-listing/pictures/(source|listing)/([0-9a-f-]{36})\.(jpg|png)$")
+
+
+def own_picture(url: str) -> tuple[str, uuid.UUID] | None:
+    """(kind, id) if this address names a picture in our database, else None."""
+    found = _OWN.search(url or "")
+    if not found:
+        return None
+    try:
+        return found.group(1), uuid.UUID(found.group(2))
+    except ValueError:
+        return None
+
+
 def is_source(tenant_id, url: str) -> bool:
-    """True for a source picture this account stored itself."""
+    """True for a source picture this account stored itself (in the database now,
+    in the external file storage for older drafts). The database kind is only
+    named here; that it belongs to this account is checked when it is loaded."""
+    own = own_picture(url)
+    if own:
+        return own[0] == "source"
     return url.startswith(_folder(tenant_id)) and bool(
         re.fullmatch(r"source-[0-9a-f-]{36}\.(jpg|png)", url[len(_folder(tenant_id)):]))
 
 
 def store(tenant_id, data: bytes, kind: str = "listing") -> str:
+    """Keeps the bytes in the database and returns their NettoDesk address."""
     png = data.startswith(b"\x89PNG")
-    path = f"{tenant_id}/{kind}-{uuid.uuid4()}.{'png' if png else 'jpg'}"
-    resp = httpx.post(f"{settings.supabase_url}/storage/v1/object/{BUCKET}/{path}", content=data, timeout=30.0,
-                      headers={"Authorization": f"Bearer {settings.supabase_service_key}",
-                               "apikey": settings.supabase_service_key,
-                               "Content-Type": "image/png" if png else "image/jpeg"})
-    if resp.status_code not in (200, 201):
-        raise ValueError(f"Speichern fehlgeschlagen (HTTP {resp.status_code})")
-    return f"{settings.supabase_url}/storage/v1/object/public/{BUCKET}/{path}"
+    picture = ListingPicture(tenant_id=tenant_id, kind=kind, data=data,
+                             content_type="image/png" if png else "image/jpeg")
+    with SessionLocal() as db:
+        db.add(picture)
+        db.commit()
+        picture_id = picture.id
+    base = settings.public_base_url.rstrip("/")
+    return f"{base}/ebay/new-listing/pictures/{kind}/{picture_id}.{'png' if png else 'jpg'}"
+
+
+def load(tenant_id, url: str) -> bytes | None:
+    """The bytes of a database picture of this account, or None if it is not one."""
+    own = own_picture(url)
+    if not own:
+        return None
+    with SessionLocal() as db:
+        picture = db.query(ListingPicture).filter(
+            ListingPicture.id == own[1], ListingPicture.tenant_id == tenant_id,
+            ListingPicture.kind == own[0]).first()
+        return picture.data if picture else None
+
+
+def serve(picture_id: uuid.UUID) -> tuple[bytes, str] | None:
+    """A finished picture by its unguessable id, for eBay and the page to load."""
+    with SessionLocal() as db:
+        picture = db.query(ListingPicture).filter(
+            ListingPicture.id == picture_id, ListingPicture.kind == "listing").first()
+        return (picture.data, picture.content_type) if picture else None
 
 
 def _source_copy(data: bytes) -> bytes:
@@ -190,9 +234,11 @@ def finish(tenant_id, data: bytes, style: str, color: str, environment: str, tok
         done = render(data, style, color)
         copy = None if source else _source_copy(data)
     source = source or store(tenant_id, copy, "source")
-    stored = store(tenant_id, done)
     try:
-        return {"url": ebay_listing_editor.host_on_ebay(environment, token, stored), "source": source, "warning": None}
+        return {"url": ebay_listing_editor.host_bytes_on_ebay(environment, token, done),
+                "source": source, "warning": None}
     except (ValueError, httpx.HTTPError):
-        return {"url": stored, "source": source,
+        # eBay would not take the file: NettoDesk serves the finished picture
+        # itself, so the draft and the publish still have a working address.
+        return {"url": store(tenant_id, done), "source": source,
                 "warning": "eBay hat das Bild nicht selbst gespeichert, es wird von NettoDesk geladen."}

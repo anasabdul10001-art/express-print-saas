@@ -62,6 +62,21 @@ def host_on_ebay(environment: str, token: str, url: str) -> str:
     auth = {"Authorization": f"Bearer {token}"}
     resp = httpx.post(f"{MEDIA_URL[environment]}/create_image_from_url",
                       headers=auth, json={"imageUrl": url}, timeout=60.0)
+    return _hosted(environment, auth, resp)
+
+
+def host_bytes_on_ebay(environment: str, token: str, data: bytes) -> str:
+    """Uploads the picture file itself to eBay Picture Services (createImageFromFile).
+
+    No address of ours is involved, so this also works while our own file
+    storage is unavailable."""
+    auth = {"Authorization": f"Bearer {token}"}
+    resp = httpx.post(f"{MEDIA_URL[environment]}/create_image_from_file", headers=auth,
+                      files={"image": ("picture.jpg", data, "image/jpeg")}, timeout=60.0)
+    return _hosted(environment, auth, resp)
+
+
+def _hosted(environment: str, auth: dict, resp) -> str:
     if resp.status_code not in (200, 201):
         raise ValueError(f"eBay hat ein Bild nicht angenommen (HTTP {resp.status_code}): {resp.text[:300]}")
     hosted = _image_url(resp)
