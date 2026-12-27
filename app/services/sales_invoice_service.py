@@ -77,6 +77,7 @@ def build_snapshot(order, profile, vat_mode: str, delivery_date: date) -> dict:
         if item.unit_price is None:
             raise InvoiceError("Mindestens eine Position hat keinen Verkaufspreis.")
         lines.append({
+            "kind": "item",
             "title": item.product.title if item.product else "Artikel",
             "quantity": item.quantity,
             "unit_price": _money(item.unit_price),
@@ -90,7 +91,8 @@ def build_snapshot(order, profile, vat_mode: str, delivery_date: date) -> dict:
     difference = gross - sum(Decimal(line["total"]) for line in lines)
     if difference:
         label = "Versandkosten (abzgl. etwaiger Rabatte)" if difference > 0 else "Rabatt (inkl. etwaiger Versandkosten)"
-        lines.append({"title": label, "quantity": 1, "unit_price": _money(difference), "total": _money(difference)})
+        lines.append({"kind": "shipping" if difference > 0 else "discount", "title": label,
+                      "quantity": 1, "unit_price": _money(difference), "total": _money(difference)})
     if gross <= 0:
         raise InvoiceError("Der Rechnungsbetrag muss größer als 0 sein.")
 
@@ -108,8 +110,12 @@ def build_snapshot(order, profile, vat_mode: str, delivery_date: date) -> dict:
     snapshot = {
         "seller": {
             "name": profile.legal_name, "address": profile.address, "tax_number": profile.tax_number,
-            "vat_id": profile.vat_id, "email": profile.email,
+            "vat_id": profile.vat_id, "email": profile.email, "phone": getattr(profile, "phone", None),
         },
+        "buyer_email": getattr(order, "buyer_email", None),
+        "buyer_username": getattr(order, "buyer_username", None),
+        "order_date": order.ordered_at.date().isoformat() if getattr(order, "ordered_at", None) else None,
+        "shipping_service": getattr(order, "shipping_service", None),
         "buyer": buyer,
         # The same address in parts, for the e-invoice; None if it isn't complete.
         "buyer_address": {
@@ -128,7 +134,9 @@ def build_snapshot(order, profile, vat_mode: str, delivery_date: date) -> dict:
         snapshot.update(net=_money(net), vat=_money(vat), vat_rate=str(VAT_RATE))
     # Fail now, before a number is used up, if some text can't be printed.
     for text in [*buyer, *(line["title"] for line in lines), profile.legal_name, profile.address,
-                 profile.email or "", order.external_order_ref or ""]:
+                 profile.email or "", getattr(profile, "phone", None) or "",
+                 getattr(order, "buyer_email", None) or "", getattr(order, "buyer_username", None) or "",
+                 getattr(order, "shipping_service", None) or "", order.external_order_ref or ""]:
         pdf_text(text)
     return snapshot
 
@@ -157,67 +165,109 @@ def _eur(value: str) -> str:
 
 
 def render_pdf(snapshot: dict, number: str, issue_date: date) -> bytes:
+    """Laid out like the marketplace packing slip sellers know (RECHNUNG/PACKZETTEL,
+    three address blocks, item table, totals at the right) - but it is the seller's
+    own invoice: no marketplace logo, no platform name anywhere."""
     pdf = FPDF(format="A4", unit="mm")
     pdf.core_fonts_encoding = "windows-1252"
-    pdf.set_margins(20, 18, 20)
-    pdf.set_auto_page_break(auto=True, margin=20)
+    pdf.set_margins(15, 15, 15)
+    pdf.set_auto_page_break(auto=True, margin=18)
     pdf.add_page()
+    width = pdf.w - 30  # usable width between the margins
 
-    def line(text: str, height: float = 5, style: str = "", size: int = 10):
+    def line(text: str, height: float = 5, style: str = "", size: int = 10, align: str = "L"):
         pdf.set_font("Helvetica", style, size)
-        pdf.multi_cell(0, height, pdf_text(text), new_x="LMARGIN", new_y="NEXT")
+        pdf.multi_cell(0, height, pdf_text(text), align=align, new_x="LMARGIN", new_y="NEXT")
 
     seller = snapshot["seller"]
-    line(seller["name"], 7, "B", 13)
-    for part in seller["address"].splitlines():
-        line(part, size=9)
-    if seller.get("tax_number"):
-        line(f"Steuernummer: {seller['tax_number']}", size=9)
+    cancels = snapshot.get("cancels")
+    line("STORNORECHNUNG/PACKZETTEL" if cancels else "RECHNUNG/PACKZETTEL", 8, "B", 15)
+
+    # Three address blocks side by side, like the packing slip.
+    buyer = snapshot["buyer"] or ([snapshot["buyer_username"]] if snapshot.get("buyer_username") else [])
+    registration = [p for p in (snapshot.get("buyer_username"), snapshot.get("buyer_email")) if p]
+    blocks = (
+        ("Lieferadresse", buyer),
+        ("Absenderadresse", [seller["name"], *seller["address"].splitlines()]),
+        ("Anmeldeadresse des Käufers", registration),
+    )
+    col = width / 3
+    top = pdf.get_y() + 2
+    for index, (title, parts) in enumerate(blocks):
+        x = 15 + index * col
+        pdf.set_xy(x, top)
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.multi_cell(col - 3, 5, pdf_text(title))
+        pdf.set_font("Helvetica", size=9)
+        for part in parts:
+            pdf.set_x(x)
+            pdf.multi_cell(col - 3, 4.5, pdf_text(part))
+    pdf.set_y(top + 5 + 4.5 * max((len(parts) for _, parts in blocks), default=0) + 4)
+
     if seller.get("vat_id"):
         line(f"USt-IdNr.: {seller['vat_id']}", size=9)
-    if seller.get("email"):
-        line(seller["email"], size=9)
+    if seller.get("tax_number"):
+        line(f"Steuernummer: {seller['tax_number']}", size=9)
+    contact = "  ".join(p for p in (seller.get("phone"), seller.get("email")) if p)
+    if contact:
+        line(contact, size=9)
+    buyer_contact = "  ".join(p for p in (snapshot.get("buyer_email"),
+                                          f"Nutzername: {snapshot['buyer_username']}"
+                                          if snapshot.get("buyer_username") else None) if p)
+    if buyer_contact:
+        line(buyer_contact, size=9)
 
-    pdf.ln(10)
-    for part in snapshot["buyer"]:
-        line(part)
-
-    pdf.ln(10)
-    cancels = snapshot.get("cancels")
-    line(f"{'Stornorechnung' if cancels else 'Rechnung'} {number}", 9, "B", 16)
-    line(f"Rechnungsdatum: {issue_date.strftime('%d.%m.%Y')}", 6)
-    line(f"Lieferdatum: {_de_date(snapshot['delivery_date'])}", 6)
-    if snapshot.get("order_ref") and not snapshot["order_ref"].startswith("deleted:"):
-        line(f"Bestellnummer: {snapshot['order_ref']}", 6)
+    pdf.ln(4)
+    order_ref = snapshot.get("order_ref")
+    if order_ref and not order_ref.startswith("deleted:"):
+        order_date = f"  Bestelldatum: {_de_date(snapshot['order_date'])}" if snapshot.get("order_date") else ""
+        line(f"Bestellung: {order_ref}{order_date}", 6, "B", 11)
+    line(f"{'Stornorechnung' if cancels else 'Rechnung'} {number}", 6, "B", 11)
+    line(f"Rechnungsdatum: {issue_date.strftime('%d.%m.%Y')}  Lieferdatum: {_de_date(snapshot['delivery_date'])}", 6)
     if cancels:
         line(f"Storno zur Rechnung {cancels['number']} vom {_de_date(cancels['date'])}", 6)
 
-    pdf.ln(6)
-    pdf.set_font("Helvetica", size=10)
-    with pdf.table(col_widths=(94, 18, 29, 29), text_align=("LEFT", "RIGHT", "RIGHT", "RIGHT"),
+    pdf.ln(4)
+    vat_label = f"{snapshot['vat_rate']} %" if snapshot["vat_mode"] == "regular" else "0 %"
+    pdf.set_font("Helvetica", size=9.5)
+    with pdf.table(col_widths=(46, 14, 14, 12, 14), text_align=("LEFT", "RIGHT", "RIGHT", "RIGHT", "RIGHT"),
                    borders_layout="HORIZONTAL_LINES", line_height=6) as table:
         head = table.row()
-        for title in ("Beschreibung", "Menge", "Einzelpreis", "Betrag"):
+        for title in ("Artikel", "Stückzahl", "Artikelpreis", "MwSt.-Satz", "insgesamt"):
             head.cell(title)
         for item in snapshot["lines"]:
             row = table.row()
-            for value in (item["title"], str(item["quantity"]), _eur(item["unit_price"]), _eur(item["total"])):
+            for value in (item["title"], str(item["quantity"]), _eur(item["unit_price"]),
+                          vat_label, _eur(item["total"])):
                 row.cell(pdf_text(value))
 
+    if snapshot.get("shipping_service"):
+        pdf.ln(3)
+        line(f"Vom Käufer ausgewählter Versandservice: {snapshot['shipping_service']}", size=9)
+
     pdf.ln(5)
+    shipping = sum((Decimal(item["total"]) for item in snapshot["lines"] if item.get("kind") == "shipping"),
+                   Decimal("0"))
 
     def total(label: str, value: str, style: str = ""):
         pdf.set_font("Helvetica", style, 11 if style else 10)
-        pdf.cell(140, 7, pdf_text(label))
-        pdf.cell(0, 7, pdf_text(_eur(value)), align="R", new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(width - 35, 7, pdf_text(label), align="R")
+        pdf.cell(35, 7, pdf_text(_eur(value)), align="R", new_x="LMARGIN", new_y="NEXT")
 
     if snapshot["vat_mode"] == "regular":
         total("Nettobetrag", snapshot["net"])
+    total("Versand (ohne MwSt.)", _money(shipping))
+    if snapshot["vat_mode"] == "regular":
         total(f"enthaltene USt. {snapshot['vat_rate']} %", snapshot["vat"])
-        total("Gesamtbetrag", snapshot["gross"], "B")
     else:
-        total("Gesamtbetrag", snapshot["gross"], "B")
-        pdf.ln(3)
-        line("Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.")
+        total("MwSt.", "0.00")
+    total("Gesamtbetrag", snapshot["gross"], "B")
 
+    pdf.ln(4)
+    if snapshot["vat_mode"] != "regular":
+        line("Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.")
+    if snapshot.get("payment_terms"):
+        line(snapshot["payment_terms"])
+    pdf.ln(2)
+    line("Vielen Dank für Ihren Einkauf! Ich wünsche Ihnen viel Freude damit!")
     return bytes(pdf.output())

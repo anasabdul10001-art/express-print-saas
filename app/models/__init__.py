@@ -21,7 +21,7 @@ from app.models.plan import Plan, SiteSettings
 from app.models.payment_method import PaymentMethod
 from app.models.invoice import Invoice
 from app.models.paypal_payment import PaypalPayment
-from app.models.sales_invoice import SalesInvoice, SellerProfile
+from app.models.sales_invoice import InvoiceEmailDelivery, SalesInvoice, SellerProfile
 from app.models.dhl_account import DhlAccount
 from app.models.internetmarke import InternetmarkeAccount, InternetmarkePurchase, ProductPostageTier
 from app.models.affiliate import Affiliate, AffiliateReferral, AffiliateCommission, AffiliatePayout
@@ -43,5 +43,5 @@ __all__ = [
     "EbayAccount", "EbayOAuthState", "ShopifyAccount", "ShopifyOAuthState", "AmazonAccount", "AmazonOAuthState", "StockMovement", "Expense", "ExpenseReceipt", "Purchase", "PurchaseLine", "CashEvent", "EksProfile", "PasswordResetToken",
     "TrackedSearch", "MarketSnapshot", "WatchedSeller", "SellerListing", "SellerListingDay", "SellerDay", "WatchedItem", "TrackedItem", "TrackedItemDay", "Plan", "SiteSettings", "PaymentMethod", "Invoice", "PaypalPayment",
     "DhlAccount", "InternetmarkeAccount", "InternetmarkePurchase", "ProductPostageTier", "Affiliate", "AffiliateReferral", "AffiliateCommission", "AffiliatePayout",
-    "AffiliatePasswordToken", "SitePage", "SalesInvoice", "SellerProfile", "SupplierItem", "PortoJournalEntry", "ListingDraft", "ListingPicture", "EbayAutoAck", "EbayInquiry", "EbayReturn", "ChannelStock", "ReplacementShipment", "ReplacementShipmentItem", "PushSubscription", "PushVapidKeys", "PushSeenMessage", "EmailPrintSettings", "EmailPrintJob",
+    "AffiliatePasswordToken", "SitePage", "SalesInvoice", "SellerProfile", "InvoiceEmailDelivery", "SupplierItem", "PortoJournalEntry", "ListingDraft", "ListingPicture", "EbayAutoAck", "EbayInquiry", "EbayReturn", "ChannelStock", "ReplacementShipment", "ReplacementShipmentItem", "PushSubscription", "PushVapidKeys", "PushSeenMessage", "EmailPrintSettings", "EmailPrintJob",
 ]

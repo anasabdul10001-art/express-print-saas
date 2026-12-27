@@ -65,6 +65,11 @@ COLUMNS = {
         "recipient_phone VARCHAR(50)",
         "tracking_number VARCHAR(50)",
         "buyer_username VARCHAR(255)",
+        "buyer_email VARCHAR(255)",
+        "shipping_service VARCHAR(100)",
+    ],
+    "seller_profiles": [
+        "phone VARCHAR(50)",
     ],
     "products": [
         "supplier_shipping_cost DECIMAL(10,2)",
@@ -166,6 +171,8 @@ COLUMNS = {
         "custom_price_monthly DECIMAL(10,2)",
         "plan_overrides JSONB",
         "admin_note VARCHAR(2000)",
+        "auto_invoice_enabled BOOLEAN NOT NULL DEFAULT false",
+        "auto_invoice_since TIMESTAMPTZ",
     ],
     "site_settings": [
         "pricing_model_applied BOOLEAN NOT NULL DEFAULT FALSE",

@@ -249,3 +249,61 @@ def send_label_email(to_email: str, subject: str, pdf_bytes: bytes,
 
     if response.status_code not in (200, 201):
         raise RuntimeError(f"resend_send_failed: {response.text}")
+
+
+def sender_ready() -> bool:
+    """True once a verified sending domain is configured. Resend's sandbox
+    address (onboarding@resend.dev) only delivers to the account owner, so
+    buyer invoices must wait instead of vanishing into it."""
+    address = (settings.resend_from_email or "").lower()
+    return bool(settings.resend_api_key) and "resend.dev" not in address and "@" in address
+
+
+def _from_address(display_name: str) -> str:
+    """The configured sending address under the seller's own name - the buyer
+    sees the merchant, never the platform."""
+    configured = settings.resend_from_email or ""
+    address = configured.split("<")[-1].strip(" >") if "<" in configured else configured.strip()
+    safe_name = "".join(c for c in (display_name or "") if c not in '<>"\r\n').strip()
+    return f"{safe_name} <{address}>" if safe_name else address
+
+
+def buyer_invoice_payload(to_email: str, seller_name: str, seller_email: str | None,
+                          invoice_number: str, order_ref: str | None, pdf_bytes: bytes) -> dict:
+    """The Resend payload for a seller's invoice to their buyer. No platform
+    name in sender, subject or body."""
+    order_part = f" zu Ihrer Bestellung {order_ref}" if order_ref else ""
+    payload = {
+        "from": _from_address(seller_name),
+        "to": [to_email],
+        "subject": f"Ihre Rechnung {invoice_number}{order_part}",
+        "html": (
+            f"<p>Vielen Dank für Ihren Einkauf bei {html.escape(seller_name)}.</p>"
+            f"<p>Im Anhang finden Sie Ihre Rechnung <strong>{html.escape(invoice_number)}</strong>"
+            f"{html.escape(order_part)} als PDF.</p>"
+            f"<p>Bei Fragen zu Ihrer Bestellung antworten Sie einfach auf diese E-Mail.</p>"
+            f"<p>Viele Grüße<br>{html.escape(seller_name)}</p>"
+        ),
+        "attachments": [{
+            "filename": f"Rechnung-{invoice_number}.pdf",
+            "content": base64.b64encode(pdf_bytes).decode("ascii"),
+        }],
+    }
+    if seller_email:
+        payload["reply_to"] = seller_email
+    return payload
+
+
+def send_buyer_invoice_email(to_email: str, seller_name: str, seller_email: str | None,
+                             invoice_number: str, order_ref: str | None, pdf_bytes: bytes) -> None:
+    """Raises RuntimeError on failure; the caller records it and retries."""
+    if not sender_ready():
+        raise RuntimeError("Der E-Mail-Versand ist noch nicht eingerichtet (keine verifizierte Absender-Domain).")
+    response = httpx.post(
+        RESEND_API_URL,
+        headers={"Authorization": f"Bearer {settings.resend_api_key}", "Content-Type": "application/json"},
+        json=buyer_invoice_payload(to_email, seller_name, seller_email, invoice_number, order_ref, pdf_bytes),
+        timeout=20.0,
+    )
+    if response.status_code not in (200, 201):
+        raise RuntimeError(f"resend_send_failed: {response.text}")

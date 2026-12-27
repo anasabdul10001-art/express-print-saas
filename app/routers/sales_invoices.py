@@ -2,25 +2,24 @@
 
 import json
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, get_db
 from app.models.order import Order
-from app.models.sales_invoice import SalesInvoice, SellerProfile
+from app.models.sales_invoice import InvoiceEmailDelivery, SalesInvoice, SellerProfile
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.services import einvoice_service
+from app.services import auto_invoice_service, einvoice_service, email_service
 from app.services import sales_invoice_service as service
 
 router = APIRouter(prefix="/sales-invoices", tags=["sales-invoices"])
 
-PROFILE_FIELDS = ("legal_name", "address", "tax_number", "vat_id", "email", "number_prefix")
+PROFILE_FIELDS = ("legal_name", "address", "tax_number", "vat_id", "email", "phone", "number_prefix")
 
 
 class ProfileIn(BaseModel):
@@ -29,9 +28,10 @@ class ProfileIn(BaseModel):
     tax_number: str = Field("", max_length=50)
     vat_id: str = Field("", max_length=30)
     email: str = Field("", max_length=255)
+    phone: str = Field("", max_length=50)
     number_prefix: str = Field("RE", max_length=10, pattern=r"^[A-Za-z0-9-]*$")
 
-    @field_validator("legal_name", "address", "tax_number", "vat_id", "email", mode="before")
+    @field_validator("legal_name", "address", "tax_number", "vat_id", "email", "phone", mode="before")
     @classmethod
     def strip(cls, value):
         return (value or "").strip()
@@ -44,11 +44,7 @@ class IssueIn(BaseModel):
 
 
 def _locked_profile(db: Session, tenant_id) -> SellerProfile:
-    """The tenant's profile row, locked until commit: issuing and cancelling are serialised,
-    so two clicks can't take the same number or invoice one order twice."""
-    db.execute(insert(SellerProfile).values(tenant_id=tenant_id, number_prefix="RE", last_number=0)
-               .on_conflict_do_nothing())
-    return db.query(SellerProfile).filter(SellerProfile.tenant_id == tenant_id).with_for_update().one()
+    return auto_invoice_service.locked_profile(db, tenant_id)
 
 
 def _own_invoice(db: Session, tenant_id, invoice_id) -> SalesInvoice:
@@ -107,33 +103,21 @@ def list_invoices(current_user: User = Depends(get_current_user), db: Session = 
 @router.post("", status_code=201)
 def issue(payload: IssueIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     tenant_id = current_user.tenant_id
-    profile = _locked_profile(db, tenant_id)
+    _locked_profile(db, tenant_id)
     order = db.query(Order).filter(Order.id == payload.order_id, Order.tenant_id == tenant_id).first()
     if not order:
         raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
 
-    existing = db.query(SalesInvoice).filter(SalesInvoice.tenant_id == tenant_id,
-                                             SalesInvoice.order_id == order.id).all()
-    cancelled = {i.cancels_id for i in existing if i.cancels_id}
-    active = next((i for i in existing if i.kind == "invoice" and i.id not in cancelled), None)
+    active = auto_invoice_service.active_invoice(db, tenant_id, order.id)
     if active:
         raise HTTPException(status_code=409, detail=f"Für diese Bestellung gibt es schon die Rechnung {active.number}.")
 
     tenant = db.get(Tenant, tenant_id)
     try:
-        snapshot = service.build_snapshot(order, profile, tenant.vat_mode, payload.delivery_date)
+        invoice = auto_invoice_service.issue_invoice(db, tenant, order, payload.delivery_date)
     except service.InvoiceError as err:
         db.rollback()
         raise HTTPException(status_code=400, detail=str(err))
-
-    today = datetime.now(service.BERLIN).date()
-    invoice = SalesInvoice(
-        tenant_id=tenant_id, order_id=order.id, number=_next_number(profile, today), kind="invoice",
-        issue_date=today, gross_amount=snapshot["gross"], data=json.dumps(snapshot, ensure_ascii=False),
-    )
-    invoice.pdf = service.render_pdf(snapshot, invoice.number, today)
-    invoice.xml = einvoice_service.build_xml(snapshot, invoice.number, today)
-    db.add(invoice)
     db.commit()
     db.refresh(invoice)
     return _out(invoice, set())
@@ -181,3 +165,61 @@ def download_xml(invoice_id: uuid.UUID, current_user: User = Depends(get_current
     return Response(content=invoice.xml, media_type="application/xml",
                     headers={"Content-Disposition": f'attachment; filename="{invoice.number}.xml"'})
 
+
+
+class AutoSettingsIn(BaseModel):
+    enabled: bool
+
+
+def _auto_settings(db: Session, tenant_id) -> dict:
+    tenant = db.get(Tenant, tenant_id)
+    profile = db.get(SellerProfile, tenant_id)
+    return {
+        "enabled": bool(tenant.auto_invoice_enabled),
+        "since": tenant.auto_invoice_since.isoformat() if tenant.auto_invoice_since else None,
+        "sender_ready": email_service.sender_ready(),
+        "profile_complete": bool(profile and profile.legal_name and profile.address
+                                 and (profile.tax_number or profile.vat_id)),
+    }
+
+
+@router.get("/auto-settings")
+def get_auto_settings(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _auto_settings(db, current_user.tenant_id)
+
+
+@router.put("/auto-settings")
+def save_auto_settings(payload: AutoSettingsIn, current_user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    tenant = db.get(Tenant, current_user.tenant_id)
+    if payload.enabled and not tenant.auto_invoice_enabled:
+        # Only orders arriving from now on - never a backlog of old sales.
+        tenant.auto_invoice_since = datetime.now(timezone.utc)
+    tenant.auto_invoice_enabled = payload.enabled
+    db.commit()
+    return _auto_settings(db, current_user.tenant_id)
+
+
+@router.get("/deliveries")
+def list_deliveries(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    rows = (db.query(InvoiceEmailDelivery)
+            .filter(InvoiceEmailDelivery.tenant_id == current_user.tenant_id)
+            .order_by(InvoiceEmailDelivery.created_at.desc()).limit(500).all())
+    return [{
+        "order_id": str(row.order_id), "status": row.status, "detail": row.detail,
+        "attempts": row.attempts,
+        "sent_at": row.sent_at.isoformat() if row.sent_at else None,
+    } for row in rows]
+
+
+@router.post("/orders/{order_id}/send-email")
+def send_invoice_email(order_id: uuid.UUID, current_user: User = Depends(get_current_user),
+                       db: Session = Depends(get_db)):
+    """Send (or re-send) this order's invoice to the buyer by e-mail, by hand."""
+    order = db.query(Order).filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    result = auto_invoice_service.process_order(db, current_user.tenant_id, order_id, manual=True)
+    if result["status"] in ("skipped", "failed"):
+        raise HTTPException(status_code=400, detail=result["detail"] or "Versand nicht möglich.")
+    return result

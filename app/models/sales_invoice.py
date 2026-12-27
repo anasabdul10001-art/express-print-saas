@@ -27,6 +27,7 @@ class SellerProfile(Base):
     tax_number = Column(String(50))
     vat_id = Column(String(30))
     email = Column(String(255))
+    phone = Column(String(50))
     number_prefix = Column(String(10), nullable=False, default="RE")
     # Last number handed out. Only ever counts up, so numbers stay unique.
     last_number = Column(Integer, nullable=False, default=0)
@@ -54,3 +55,27 @@ class SalesInvoice(Base):
     xml = Column(LargeBinary, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class InvoiceEmailDelivery(Base):
+    """One order's automatic invoice e-mail. The row is claimed (unique per order)
+    before anything is sent, so an order's invoice can never go out twice.
+    status: waiting (sender not ready / retry due) | sending | sent | failed | skipped.
+    """
+
+    __tablename__ = "invoice_email_deliveries"
+    __table_args__ = (UniqueConstraint("order_id", name="uq_invoice_email_deliveries_order"),)
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tenant_id = Column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
+    order_id = Column(UUID(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    invoice_id = Column(UUID(as_uuid=True), ForeignKey("sales_invoices.id", ondelete="SET NULL"), nullable=True)
+
+    status = Column(String(20), nullable=False, default="waiting")
+    detail = Column(String(500), nullable=True)  # why skipped / waiting / failed, shown to the seller
+    attempts = Column(Integer, nullable=False, default=0)
+    next_attempt_at = Column(DateTime(timezone=True), nullable=True)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
