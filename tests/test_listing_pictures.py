@@ -5,7 +5,6 @@ import uuid
 import pytest
 from PIL import Image, ImageDraw
 
-from app.config import settings
 from app.services import listing_pictures as lp
 from app.services import supplier_listing_service as s
 from tests.test_ebay_create_listing import _body, _seller, ebay  # noqa: F401  (fixture)
@@ -56,16 +55,14 @@ def test_broken_and_huge_files_are_refused(monkeypatch):
 
 @pytest.fixture
 def storage(monkeypatch):
+    """The finished pictures eBay was handed as files; sources stay in the test database."""
     files = {}
-    monkeypatch.setattr(settings, "supabase_url", "https://store.example")
 
-    def store(tenant_id, data, kind="listing"):
-        url = f"{lp._folder(tenant_id)}{kind}-{uuid.uuid4()}.jpg"
+    def host(env, token, data):
+        url = f"https://i.ebayimg.com/{uuid.uuid4()}.jpg"
         files[url] = data
         return url
-    monkeypatch.setattr(lp, "store", store)
-    monkeypatch.setattr(lp.ebay_listing_editor, "host_on_ebay", lambda env, token, url: "https://i.ebayimg.com/" + url[-12:])
-    monkeypatch.setattr(s, "picture_bytes", lambda url: files[url])
+    monkeypatch.setattr(lp.ebay_listing_editor, "host_bytes_on_ebay", host)
     return files
 
 
@@ -79,11 +76,13 @@ def test_upload_then_another_style_starts_from_the_original(client, register, eb
     first = _upload(client, headers, account_id, _photo(), "gradient")
     assert first.status_code == 200, first.text
     d = first.json()
-    assert d["url"].startswith("https://i.ebayimg.com/") and _open(storage[d["source"]]).size == (800, 500)
+    assert d["url"].startswith("https://i.ebayimg.com/")
+    assert "/ebay/new-listing/pictures/source/" in d["source"]  # the original, in our database
+    assert _open(storage[d["url"]]).size == (1600, 1600)
     r = client.post("/ebay/new-listing/pictures/restyle", headers=headers,
                     json={"account_id": account_id, "url": d["source"], "style": "card"})
     assert r.status_code == 200 and r.json()["source"] == d["source"] and r.json()["url"] != d["url"]
-    assert len(storage) == 3  # one original, two finished
+    assert len(storage) == 2  # two finished pictures went to eBay as files
     assert ebay.calls == []
 
 
@@ -120,6 +119,8 @@ def test_texts_need_material_and_only_own_pictures(client, register, ebay, stora
     assert ask().status_code == 422
     foreign = f"{lp._folder(uuid.uuid4())}source-{uuid.uuid4()}.jpg"
     assert ask(sources=[foreign]).status_code == 422
+    invented = f"https://express-print-saas.onrender.com/ebay/new-listing/pictures/source/{uuid.uuid4()}.jpg"
+    assert ask(sources=[invented]).status_code == 422  # named like ours, but not this account's
     assert ask(sources=["https://evil.example/a.jpg"]).status_code == 422
 
 
@@ -184,3 +185,20 @@ def test_browser_pictures_refuse_too_many_and_too_big(client, register, ebay, st
     d = _browser_upload(client, headers, account_id, [_photo()], "1").json()
     assert d["pictures"] == [] and "größer als 8 MB" in d["warnings"][0]
     assert storage == {}
+
+
+def test_when_ebay_refuses_the_file_nettodesk_serves_the_picture_itself(client, register, ebay, storage, monkeypatch):  # noqa: F811
+    headers, account_id = _seller(client, register)
+
+    def refuse(env, token, data):
+        raise ValueError("eBay hat ein Bild nicht angenommen (HTTP 402)")
+    monkeypatch.setattr(lp.ebay_listing_editor, "host_bytes_on_ebay", refuse)
+    d = _upload(client, headers, account_id, _photo()).json()
+    assert "/ebay/new-listing/pictures/listing/" in d["url"] and "NettoDesk geladen" in d["warning"]
+    served = client.get(d["url"].split("onrender.com")[-1])  # no sign-in: eBay fetches this address
+    assert served.status_code == 200 and served.headers["content-type"] == "image/jpeg"
+    assert _open(served.content).size == (1600, 1600)
+    # the original is still there for another look, without any external storage
+    r = client.post("/ebay/new-listing/pictures/restyle", headers=headers,
+                    json={"account_id": account_id, "url": d["source"], "style": "card"})
+    assert r.status_code == 200 and r.json()["source"] == d["source"]

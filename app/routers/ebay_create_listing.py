@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Literal
 
 import httpx
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from pydantic import AwareDatetime, BaseModel, Field, field_validator, model_validator
 from sqlalchemy.orm import Session
 
@@ -312,12 +312,37 @@ class RestyleIn(BaseModel):
     color: str = Field(listing_pictures.DEFAULT_COLOR, pattern=COLOR)
 
 
+@router.get("/pictures/listing/{picture_id}.jpg")
+@router.get("/pictures/listing/{picture_id}.png")
+def serve_picture(picture_id: uuid.UUID):
+    """A finished picture eBay would not host, served by NettoDesk itself.
+
+    The id is unguessable and the picture is meant for the public listing, so
+    no sign-in: eBay fetches this address when the listing is published."""
+    found = listing_pictures.serve(picture_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="Bild nicht gefunden.")
+    data, content_type = found
+    return Response(content=data, media_type=content_type,
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+def _source_bytes(tenant_id, url: str) -> bytes:
+    """The original behind a source address of this account."""
+    if listing_pictures.own_picture(url):
+        data = listing_pictures.load(tenant_id, url)
+        if data is None:
+            raise HTTPException(status_code=422, detail="Diese Bilder gehören nicht zu deinem Konto.")
+        return data
+    return supplier_listing_service.picture_bytes(url)
+
+
 @router.post("/pictures/restyle")
 def restyle_picture(payload: RestyleIn, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """The same picture in another look, always made from the original."""
     account = _account(db, current_user.tenant_id, payload.account_id)
     try:
-        data = supplier_listing_service.picture_bytes(payload.url)
+        data = _source_bytes(current_user.tenant_id, payload.url)
     except (ValueError, httpx.HTTPError) as exc:
         raise HTTPException(status_code=422, detail=f"Das Bild konnte nicht geladen werden ({exc}).")
     source = payload.url if listing_pictures.is_source(current_user.tenant_id, payload.url) else None
@@ -344,7 +369,7 @@ def from_photos(payload: OwnMaterialIn, current_user: User = Depends(get_current
     warnings, for_ai = [], []
     for url in payload.sources[:supplier_listing_service.AI_PICTURES]:
         try:
-            for_ai.append(supplier_listing_service.square_picture(supplier_listing_service.picture_bytes(url)))
+            for_ai.append(supplier_listing_service.square_picture(_source_bytes(current_user.tenant_id, url)))
         except (ValueError, httpx.HTTPError) as exc:
             warnings.append(f"Ein Bild konnte die KI nicht ansehen ({exc}).")
     title = next((line.strip() for line in text.splitlines() if line.strip()), "")[:300]

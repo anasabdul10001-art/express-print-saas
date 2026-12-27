@@ -8,6 +8,8 @@ Deletes personal data once it is no longer needed (Art. 5(1)(e) GDPR).
 - The log of automatic acknowledgements (buyer name, subject): after the same months.
   Far longer than auto_ack_service looks back, so no message is answered twice.
 - Stored print files of finished print jobs: after 90 days.
+- Pictures kept for a listing being prepared (the originals behind a draft):
+  after 180 days, long after any draft is published or given up.
 - Expired one-time tokens: right away.
 
 Runs shortly after start and then once a day, so it hardly wakes the database.
@@ -28,6 +30,7 @@ from app.models.amazon_account import AmazonOAuthState
 from app.models.auto_ack import EbayAutoAck
 from app.models.ebay_account import EbayOAuthState
 from app.models.internetmarke import InternetmarkePurchase, remove_buyer_data
+from app.models.listing_picture import ListingPicture
 from app.models.order import Order
 from app.models.password_reset_token import PasswordResetToken
 from app.models.print_job import PrintJob
@@ -39,6 +42,7 @@ log = logging.getLogger("retention")
 CHOICES = (6, 12, 24, 36)
 DEFAULT_MONTHS = 36
 PRINT_FILE_DAYS = 90
+LISTING_PICTURE_DAYS = 180
 BUYER_FIELDS = ("buyer_username", "recipient_name", "recipient_street1", "recipient_street2",
                 "recipient_city", "recipient_state", "recipient_zip", "recipient_country_code",
                 "recipient_phone", "tracking_number")
@@ -92,8 +96,12 @@ def run(db: Session, now: datetime | None = None) -> dict:
     for model in (PasswordResetToken, AffiliatePasswordToken, EbayOAuthState, AmazonOAuthState,
                   ShopifyOAuthState):
         tokens += db.query(model).filter(model.expires_at < now).delete(synchronize_session=False)
+    pictures = db.query(ListingPicture).filter(
+        ListingPicture.created_at < now - timedelta(days=LISTING_PICTURE_DAYS),
+    ).delete(synchronize_session=False)
     db.commit()
-    return {"orders": orders, "auto_acks": acks, "print_files": files, "tokens": tokens}
+    return {"orders": orders, "auto_acks": acks, "print_files": files, "tokens": tokens,
+            "listing_pictures": pictures}
 
 
 def start() -> None:
