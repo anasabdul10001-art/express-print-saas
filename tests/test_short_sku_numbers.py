@@ -66,6 +66,98 @@ def test_preview_number_is_shelf_place_variants_separate(client, register):
     assert "920218558787" in skus and "3" not in skus
 
 
+def _petar_live_shape(client, register):
+    """The exact live shape behind the wrong preview of 2026-12-28: the
+    variation products (Weiß SKU 12 shelf 1, Schwarz SKU 13 shelf 2) are
+    still marked as stock goods, while parent-like duplicate rows titled
+    like the variations (SKU = the item number, no shelf place) are the
+    offered rows. The preview read those duplicates, so it showed the
+    long item number as old SKU and handed the variations 13/14 and the
+    shelf-less Ladekabel the free-looking 1."""
+    headers, _ = register()
+    tenant_id = _tenant(client, headers)
+    item = "920300611237"
+    title = "USB-C auf 3,5 mm Adapter Nylon Kopfhörer Buchse"
+    with SessionLocal() as db:
+        _account(db, tenant_id)
+        # Real variation products, in stock state.
+        _product(db, tenant_id, "12", f"{title} – Farbe: Weiß",
+                 shelf_location="1", ebay_item_id=item, unlisted=True)
+        _product(db, tenant_id, "13", f"{title} – Farbe: Schwarz",
+                 shelf_location="2", ebay_item_id=item, unlisted=True)
+        # Parent-like duplicates of the variations, offered, no shelf.
+        _product(db, tenant_id, item, f"{title} – Farbe: Weiß", ebay_item_id=item)
+        _product(db, tenant_id, item, f"{title} – Farbe: Schwarz", ebay_item_id=item)
+        _product(db, tenant_id, "920218558787", "Aux 8-Pin", shelf_location="3", ebay_item_id="920218558787")
+        _product(db, tenant_id, "920131593506", "8-Pin Buchse", shelf_location="4", ebay_item_id="920131593506")
+        _product(db, tenant_id, "920131669100", "USB-C Stecker", shelf_location="5", ebay_item_id="920131669100")
+        _product(db, tenant_id, "920131841385", "USB-C Buchse", shelf_location="8", ebay_item_id="920131841385")
+        _product(db, tenant_id, "920154196490", "SD Kartenleser", shelf_location="9", ebay_item_id="920154196490")
+        _product(db, tenant_id, "920154224545", "3in1 Kartenleser", shelf_location="10", ebay_item_id="920154224545")
+        _product(db, tenant_id, "11", "Hub", shelf_location="11", ebay_item_id="920259331290")
+        _product(db, tenant_id, "920262564198", "2 in 1", shelf_location="12", ebay_item_id="920262564198")
+        _product(db, tenant_id, "920145964090", "Ladekabel", ebay_item_id="920145964090")
+        _product(db, tenant_id, "14", "OTG geplant", ebay_item_id="920302291835",
+                 ebay_ended_at=datetime.now(timezone.utc))
+    return headers, tenant_id
+
+
+def test_preview_reads_variation_sku_and_shelf_not_parent_duplicate(client, register):
+    headers, _ = _petar_live_shape(client, register)
+    data = client.post("/products/renumber-skus", headers=headers,
+                       json={"dry_run": True}).json()
+    mapping = {i["title"]: (i["old_sku"], i["new_sku"]) for i in data["items"]}
+    assert len(data["items"]) == 11
+    # Each variation's own old SKU and shelf place, never the item number.
+    assert mapping["USB-C auf 3,5 mm Adapter Nylon Kopfhörer Buchse – Farbe: Weiß"] == ("12", "1")
+    assert mapping["USB-C auf 3,5 mm Adapter Nylon Kopfhörer Buchse – Farbe: Schwarz"] == ("13", "2")
+    assert all(old != "920300611237" for old, _ in mapping.values())
+    assert mapping["Hub"] == ("11", "11")
+    # No shelf: after the highest number handed out (12), not the gap at
+    # 1/2 the variations own, and 14 stays reserved for the scheduled one.
+    assert mapping["Ladekabel"] == ("920145964090", "13")
+    assert "OTG geplant" not in mapping
+
+
+def test_apply_renumbers_variation_products_not_parent_duplicates(client, register, monkeypatch):
+    headers, tenant_id = _petar_live_shape(client, register)
+    calls = []
+    monkeypatch.setattr(ebay_listing_service, "revise_sku",
+                        lambda a, db, item, old, new: calls.append((item, old, new)) or None)
+    data = client.post("/products/renumber-skus", headers=headers,
+                       json={"dry_run": False}).json()
+    assert data["failed"] == [] and data["skipped"] == []
+    assert ("920300611237", "12", "1") in calls
+    assert ("920300611237", "13", "2") in calls
+    assert all(old != "920300611237" for _, old, _ in calls)
+    with SessionLocal() as db:
+        rows = db.query(Product).filter_by(tenant_id=tenant_id).all()
+    by_title = {}
+    for row in rows:
+        by_title.setdefault(row.title, []).append(row)
+    white = [r for r in by_title["USB-C auf 3,5 mm Adapter Nylon Kopfhörer Buchse – Farbe: Weiß"]
+             if r.sku != "920300611237"]
+    assert [(r.sku, r.unlisted) for r in white] == [("1", False)]
+    # The parent-like duplicates and the scheduled product are untouched.
+    assert sum(1 for r in rows if r.sku == "920300611237") == 2
+    assert [r.sku for r in rows if r.title == "OTG geplant"] == ["14"]
+    assert [r.sku for r in rows if r.title == "Ladekabel"] == ["13"]
+
+
+def test_shelf_word_counts_but_shelf_code_does_not(client, register):
+    headers, _ = register()
+    tenant_id = _tenant(client, headers)
+    with SessionLocal() as db:
+        _product(db, tenant_id, "920000000007", "Regalprodukt",
+                 shelf_location="Regalplatz 7", ebay_item_id="920000000007")
+        _product(db, tenant_id, "920000000008", "Codeprodukt",
+                 shelf_location="A3-14", ebay_item_id="920000000008")
+    data = client.post("/products/renumber-skus", headers=headers,
+                       json={"dry_run": True}).json()
+    mapping = {i["title"]: i["new_sku"] for i in data["items"]}
+    assert mapping == {"Regalprodukt": "7", "Codeprodukt": "8"}
+
+
 def test_apply_sends_each_number_to_ebay_and_saves(client, register, monkeypatch):
     headers, tenant_id = _petar_like(client, register)
     calls = []
