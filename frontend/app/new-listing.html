@@ -32,7 +32,7 @@
         <h1 class="text-2xl font-bold">Neues eBay-Angebot</h1>
         <a href="products.html" class="text-sm text-slate-500 hover:text-brand-deep">← Produkte</a>
     </div>
-    <p class="text-sm text-slate-500">„Als Entwurf speichern“ hebt das Angebot in NettoDesk auf, ohne es bei eBay einzustellen – du machst später weiter. „Prüfen“ lässt eBay das Angebot kontrollieren, ohne es einzustellen. Eingestellt wird erst nach „Jetzt veröffentlichen“ bzw. „Planen“ und deiner Bestätigung. Varianten, GPSR- und WEEE-Angaben werden noch nicht unterstützt.</p>
+    <p class="text-sm text-slate-500">„Als Entwurf speichern“ hebt das Angebot in NettoDesk auf, ohne es bei eBay einzustellen – du machst später weiter. „Prüfen“ lässt eBay das Angebot kontrollieren, ohne es einzustellen. Eingestellt wird erst nach „Jetzt veröffentlichen“ bzw. „Planen“ und deiner Bestätigung. GPSR- und WEEE-Angaben werden noch nicht unterstützt.</p>
 
     <section id="drafts_box" class="hidden bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-sm">
         <h2 class="font-semibold text-base">Meine Entwürfe <span id="drafts_count" class="text-slate-400 font-normal"></span></h2>
@@ -105,6 +105,17 @@
         <label class="block">Standort (Ort) <input id="location" maxlength="45" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block">PLZ <input id="postal_code" maxlength="10" required class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
         <label class="block sm:col-span-2">Artikelmerkmale (eine pro Zeile, „Name: Wert“) <textarea id="specifics" rows="3" placeholder="Marke: Markenlos" class="mt-1 w-full p-2 border border-slate-300 rounded"></textarea></label>
+        <fieldset class="sm:col-span-2 border border-slate-200 rounded-lg p-3">
+            <legend class="px-1 font-semibold">Varianten (z. B. Farben)</legend>
+            <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" id="variations_on"> Mit Varianten einstellen – der Käufer wählt z. B. die Farbe im Angebot</label>
+            <div id="variations_box" class="hidden mt-3 space-y-3">
+                <label class="block max-w-xs">Merkmal <input id="variation_name" maxlength="50" value="Farbe" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+                <p class="text-slate-500">Jeder Wert bekommt eigene Menge, eigenen Preis und ein eigenes Bild aus den Angebotsbildern oben: Wählt der Käufer den Wert, zeigt eBay dessen Bild und Preis. Die SKU darf leer bleiben, dann macht NettoDesk eine. In NettoDesk bekommt jeder Wert einen eigenen Bestand.</p>
+                <div id="variation_rows" class="space-y-2"></div>
+                <button type="button" id="variation_add" class="bg-white border border-slate-300 font-semibold px-4 py-2 rounded">+ Wert hinzufügen</button>
+                <p id="variations_total" class="text-slate-600"></p>
+            </div>
+        </fieldset>
         <div id="policy-fields" class="contents">
         <label class="block">Versand <select id="shipping_policy_id" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
         <label class="block">Rückgabe <select id="return_policy_id" class="mt-1 w-full p-2 border border-slate-300 rounded"></select></label>
@@ -186,6 +197,7 @@ function show(text, kind) {
 }
 // The names of the fields as the page shows them, for messages about a refused value.
 const FIELD_NAMES = { title: "Titel", description: "Beschreibung", category_id: "Kategorie-Nummer", price: "Preis", quantity: "Menge",
+    variation_name: "Varianten-Merkmal", variations: "Varianten", value: "Varianten-Wert", picture_url: "Varianten-Bild",
     location: "Standort (Ort)", postal_code: "PLZ", picture_urls: "Bilder", sku: "Artikelnummer (SKU)", ean: "EAN", shipping_cost: "Versandkosten",
     purchase_price: "Einkaufspreis", supplier_shipping_cost: "Versand vom Lieferanten", packaging_cost: "Verpackung", ebay_fee_percent: "eBay-Provision",
     shelf_location: "Regalplatz", weight_kg: "Gewicht", length_cm: "Länge", width_cm: "Breite", height_cm: "Höhe" };
@@ -315,6 +327,59 @@ async function init() {
         await loadPolicies();
     } catch (e) { show(e.message, "error"); }
 }
+// ---- Variations: one attribute (Farbe), several values, each with quantity, price and picture
+const variationsOn = () => $("variations_on").checked;
+function variationRows() {
+    return [...$("variation_rows").children].map(row => ({
+        value: row.querySelector("[data-v=value]").value.trim(),
+        sku: row.querySelector("[data-v=sku]").value.trim(),
+        price: row.querySelector("[data-v=price]").value,
+        quantity: Number(row.querySelector("[data-v=quantity]").value),
+        picture_url: row.querySelector("[data-v=picture]").value,
+    }));
+}
+function renderVariations(rows) {
+    const urls = pictureUrls();
+    $("variation_rows").innerHTML = rows.map((r, i) => `<div class="border border-slate-200 rounded-lg p-2 grid gap-2 sm:grid-cols-2">
+        <label class="block">Wert <input data-v="value" maxlength="65" value="${esc(r.value)}" placeholder="z. B. Weiß" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <label class="block">Bild dieses Werts <select data-v="picture" class="mt-1 w-full p-2 border border-slate-300 rounded">
+            <option value="">Bitte wählen</option>${urls.map((u, n) => `<option value="${esc(u)}" ${u === r.picture_url ? "selected" : ""}>Bild ${n + 1}</option>`).join("")}</select></label>
+        <label class="block">Preis (${esc(currency())}) <input data-v="price" type="number" min="1" step="0.01" value="${esc(r.price)}" class="mt-1 w-full p-2 border border-slate-300 rounded text-right"></label>
+        <label class="block">Menge <input data-v="quantity" type="number" min="1" step="1" value="${esc(r.quantity)}" class="mt-1 w-full p-2 border border-slate-300 rounded text-right"></label>
+        <label class="block">SKU (optional) <input data-v="sku" maxlength="50" value="${esc(r.sku)}" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
+        <div class="flex items-end"><button type="button" data-v-remove="${i}" class="text-red-700 px-2 py-1">Wert entfernen</button></div>
+    </div>`).join("");
+    syncVariationTotals();
+}
+function refreshVariationPictures() { if (variationsOn()) renderVariations(variationRows()); }
+function syncVariationTotals() {
+    const on = variationsOn(), rows = on ? variationRows() : [];
+    $("variations_box").classList.toggle("hidden", !on);
+    $("price").readOnly = on;
+    $("quantity").readOnly = on;
+    if (!on) { $("variations_total").textContent = ""; return; }
+    const prices = rows.map(r => Number(r.price)).filter(p => p > 0);
+    const total = rows.reduce((sum, r) => sum + (r.quantity > 0 ? r.quantity : 0), 0);
+    if (prices.length) $("price").value = Math.min(...prices).toFixed(2);
+    if (total) $("quantity").value = total;
+    $("variations_total").textContent = rows.length
+        ? `Gesamt: ${total} Stück in ${rows.length} Werten. Verkaufspreis und Menge oben ergeben sich aus den Werten.`
+        : "";
+    showCosts();
+}
+$("variations_on").onchange = () => {
+    if (variationsOn() && !$("variation_rows").children.length)
+        renderVariations([{ value: "Weiß", sku: "", price: $("price").value, quantity: "", picture_url: pictureUrls()[0] || "" },
+                          { value: "Schwarz", sku: "", price: $("price").value, quantity: "", picture_url: pictureUrls()[1] || pictureUrls()[0] || "" }]);
+    syncVariationTotals();
+};
+$("variation_add").onclick = () => renderVariations([...variationRows(),
+    { value: "", sku: "", price: $("price").value, quantity: "", picture_url: pictureUrls()[0] || "" }]);
+$("variation_rows").onclick = e => {
+    const remove = e.target.closest("[data-v-remove]");
+    if (remove) renderVariations(variationRows().filter((_, i) => i !== Number(remove.dataset.vRemove)));
+};
+$("variation_rows").addEventListener("input", syncVariationTotals);
 function draft() {
     const body = {};
     ["account_id", "market", "country", "title", "description", "category_id", "price", "location", "postal_code", "shipping_policy_id", "return_policy_id", "payment_policy_id", "sku"].forEach(k => body[k] = $(k).value.trim());
@@ -336,6 +401,8 @@ function draft() {
     body.product = productFacts();
     body.specifics = Object.fromEntries($("specifics").value.split("\n").filter(l => l.includes(":")).map(l => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]));
     body.schedule_at = planned() ? planned().toISOString() : null;
+    body.variation_name = variationsOn() ? $("variation_name").value.trim() : "";
+    body.variations = variationsOn() ? variationRows() : [];
     return body;
 }
 // ---- Costs and stock data: stored with the product in NettoDesk, per piece
@@ -412,6 +479,7 @@ function showPictures() {
             <button type="button" data-remove="${i}" aria-label="Bild ${i + 1} entfernen" title="Entfernen" class="px-3 py-1 border border-slate-300 rounded text-red-700">✕</button>
             <button type="button" data-move="${i}" data-by="1" aria-label="Bild ${i + 1} nach hinten" class="px-3 py-1 border border-slate-300 rounded disabled:opacity-30" ${i < urls.length - 1 ? "" : "disabled"}>→</button>
         </div></div>`).join("");
+    if (typeof refreshVariationPictures === "function") refreshVariationPictures();
 }
 function showStyle() { $("picture_color_box").classList.toggle("hidden", !["gradient", "card"].includes($("picture_style").value)); }
 $("picture_urls").addEventListener("input", showPictures);
@@ -522,6 +590,13 @@ function showResult(data) {
 function missingFields() {
     const missing = ["title", "description", "category_id", "price", "quantity", "location", "postal_code"].filter(k => !$(k).value.trim()).map(k => FIELD_NAMES[k]);
     if (!pictureUrls().length) missing.unshift("Bilder");
+    if (variationsOn()) {
+        const rows = variationRows();
+        if (!$("variation_name").value.trim()) missing.push("Varianten-Merkmal");
+        if (rows.length < 2 || rows.some(r => !r.value || !(Number(r.price) >= 1) || !(r.quantity >= 1) || !r.picture_url))
+            missing.push("Varianten (mindestens zwei Werte mit Preis, Menge und Bild)");
+        if (new Set(rows.map(r => r.value.toLowerCase())).size !== rows.length) missing.push("Varianten-Werte doppelt");
+    }
     const costs = amount("purchase_price") !== null || amount("supplier_shipping_cost") !== null;
     if (costs && isTotal() && !(amount("cost_pieces") > 0)) missing.push("Gelieferte Stückzahl");
     return missing.length ? `Es fehlt noch: ${missing.join(", ")}.` : "";
@@ -547,7 +622,10 @@ $("publish").onclick = async () => {
     const when = plannedAt ? `geplant für ${plannedAt}` : "SOFORT";
     const risky = wordWarning.words();
     const careful = risky.length ? `ACHTUNG, bitte prüfen (Markenrecht): ${risky.join(", ")}\n\n` : "";
-    if (!(await askConfirm(`${careful}„${$("title").value}“ für ${$("price").value} ${currency()} (Menge ${$("quantity").value}) ${when} auf ${marketOption().textContent} einstellen? Es können eBay-Gebühren entstehen.`))) return;
+    const variantText = variationsOn()
+        ? `\nVarianten (${$("variation_name").value.trim()}): ` + variationRows().map(r => `${r.value} ${r.quantity} × ${r.price} ${currency()}`).join(", ")
+        : "";
+    if (!(await askConfirm(`${careful}„${$("title").value}“ für ${$("price").value} ${currency()} (Menge ${$("quantity").value}) ${when} auf ${marketOption().textContent} einstellen?${variantText}\nEs können eBay-Gebühren entstehen.`))) return;
     const data = await run($("publish"), "/ebay/new-listing/publish", { confirm: true, listing_draft_id: savedDraftId });
     if (data && data.ok) {
         show(plannedAt ? `Angebot geplant für ${plannedAt}. eBay-Artikelnummer: ${data.item_id}`
@@ -577,6 +655,9 @@ function forgetDraft() {
 function draftData() {
     const data = Object.fromEntries(DRAFT_FIELDS.map(k => [k, $(k).value]));
     data.when = isPlanned() ? "plan" : "now";
+    data.variations_on = variationsOn();
+    data.variation_name = $("variation_name").value;
+    data.variations = variationRows();
     data.picture_sources = Object.fromEntries(pictureUrls().filter(u => pictureSources[u]).map(u => [u, pictureSources[u]]));
     data.categories = [...$("category_choice").options].map(o => ({ value: o.value, text: o.textContent }));
     return data;
@@ -596,7 +677,11 @@ async function fillFromDraft(data) {
         el.value = data[k];
     });
     pictureSources = data.picture_sources || {};
+    $("variations_on").checked = !!data.variations_on;
+    if (data.variation_name) $("variation_name").value = data.variation_name;
     showPictures();
+    if (Array.isArray(data.variations) && data.variations.length) renderVariations(data.variations);
+    syncVariationTotals();
     showStyle();
     showCosts();
     showEan();

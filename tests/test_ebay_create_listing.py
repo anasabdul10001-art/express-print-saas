@@ -175,3 +175,82 @@ def test_incomplete_terms_never_reach_ebay(client, register, ebay, extra):
     headers, account_id = _seller(client, register)
     r = client.post("/ebay/new-listing/publish", headers=headers, json=_body(account_id, confirm=True, **extra))
     assert r.status_code == 422 and ebay.calls == []
+
+
+def _variations(account_id, **extra):
+    return _body(account_id, sku="AUX", price="2.99", quantity=200,
+                 picture_urls=["https://example.com/weiss.jpg", "https://example.com/schwarz.jpg"],
+                 specifics={"Marke": "Markenlos", "Farbe": "Weiß"},
+                 variation_name="Farbe",
+                 variations=[
+                     {"value": "Weiß", "sku": "", "price": "2.99", "quantity": 100,
+                      "picture_url": "https://example.com/weiss.jpg"},
+                     {"value": "Schwarz", "sku": "AUX-SCHWARZ", "price": "3.49", "quantity": 100,
+                      "picture_url": "https://example.com/schwarz.jpg"},
+                 ], **extra)
+
+
+def test_variations_xml_carries_value_price_quantity_sku_and_picture(client, register, ebay):
+    headers, account_id = _seller(client, register)
+    r = client.post("/ebay/new-listing/verify", headers=headers, json=_variations(account_id))
+    assert r.status_code == 200 and r.json()["ok"]
+    item = ET.fromstring(ebay.calls[0][1].encode()).find("e:Item", NS)
+    # Listing level: lowest price, total quantity; the attribute is not an item specific too.
+    assert item.findtext("e:StartPrice", namespaces=NS) == "2.99"
+    assert item.findtext("e:Quantity", namespaces=NS) == "200"
+    assert [n.findtext("e:Name", namespaces=NS) for n in item.findall("e:ItemSpecifics/e:NameValueList", NS)] == ["Marke"]
+    variations = item.find("e:Variations", NS)
+    name_list = variations.find("e:VariationSpecificsSet/e:NameValueList", NS)
+    assert name_list.findtext("e:Name", namespaces=NS) == "Farbe"
+    assert [v.text for v in name_list.findall("e:Value", NS)] == ["Weiß", "Schwarz"]
+    assert variations.findtext("e:Pictures/e:VariationSpecificName", namespaces=NS) == "Farbe"
+    sets = variations.findall("e:Pictures/e:VariationSpecificPictureSet", NS)
+    assert [(s.findtext("e:VariationSpecificValue", namespaces=NS),
+             s.findtext("e:PictureURL", namespaces=NS)) for s in sets] == [
+        ("Weiß", "https://example.com/weiss.jpg"), ("Schwarz", "https://example.com/schwarz.jpg")]
+    rows = variations.findall("e:Variation", NS)
+    assert [(row.findtext("e:SKU", namespaces=NS), row.findtext("e:StartPrice", namespaces=NS),
+             row.findtext("e:Quantity", namespaces=NS),
+             row.findtext("e:VariationSpecifics/e:NameValueList/e:Value", namespaces=NS)) for row in rows] == [
+        ("AUX-WEISS", "2.99", "100", "Weiß"), ("AUX-SCHWARZ", "3.49", "100", "Schwarz")]
+
+
+def test_publish_variations_creates_one_stock_product_per_value(client, register, ebay):
+    headers, account_id = _seller(client, register)
+    r = client.post("/ebay/new-listing/publish", headers=headers,
+                    json=_variations(account_id, confirm=True,
+                                     product={"purchase_price": "0.38", "supplier_shipping_cost": "0.14"}))
+    assert r.status_code == 200 and r.json()["item_id"] == "110000000001"
+    products = {p["sku"]: p for p in client.get("/products", headers=headers).json()}
+    assert set(products) == {"AUX-WEISS", "AUX-SCHWARZ"}
+    assert products["AUX-WEISS"]["stock_quantity"] == 100
+    assert float(products["AUX-WEISS"]["selling_price"]) == 2.99
+    assert products["AUX-WEISS"]["image_url"] == "https://example.com/weiss.jpg"
+    assert float(products["AUX-WEISS"]["purchase_price"]) == 0.38
+    assert products["AUX-SCHWARZ"]["stock_quantity"] == 100
+    assert float(products["AUX-SCHWARZ"]["selling_price"]) == 3.49
+    assert "Schwarz" in products["AUX-SCHWARZ"]["title"]
+
+
+@pytest.mark.parametrize("change", [
+    {"variations": [{"value": "Weiß", "price": "2.99", "quantity": 100,
+                     "picture_url": "https://example.com/weiss.jpg"}]},
+    {"variation_name": ""},
+    {"variations": [{"value": "Weiß", "price": "2.99", "quantity": 100,
+                     "picture_url": "https://example.com/weiss.jpg"},
+                    {"value": "weiß", "price": "2.99", "quantity": 100,
+                     "picture_url": "https://example.com/schwarz.jpg"}]},
+    {"variations": [{"value": "Weiß", "sku": "X-1", "price": "2.99", "quantity": 100,
+                     "picture_url": "https://example.com/weiss.jpg"},
+                    {"value": "Schwarz", "sku": "x-1", "price": "2.99", "quantity": 100,
+                     "picture_url": "https://example.com/schwarz.jpg"}]},
+    {"variations": [{"value": "Weiß", "price": "2.99", "quantity": 100,
+                     "picture_url": "https://example.com/not-in-gallery.jpg"},
+                    {"value": "Schwarz", "price": "2.99", "quantity": 100,
+                     "picture_url": "https://example.com/schwarz.jpg"}]},
+])
+def test_unsound_variations_never_reach_ebay(client, register, ebay, change):
+    headers, account_id = _seller(client, register)
+    r = client.post("/ebay/new-listing/publish", headers=headers,
+                    json=_variations(account_id, confirm=True, **change))
+    assert r.status_code == 422 and ebay.calls == []

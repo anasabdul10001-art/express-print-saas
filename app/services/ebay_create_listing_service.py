@@ -9,7 +9,11 @@ never retried. Item.UUID makes eBay reject a second submission of the same draft
 Shipping, return and payment terms come from the seller's eBay business policies.
 Sellers eBay does not allow to use those send shipping and returns with the listing
 itself (payment is handled by eBay, so nothing is sent for it).
-Not handled here: variations, GPSR / WEEE fields, UPC / ISBN (only EAN), auctions, picture upload (the
+Variations: one attribute (e.g. Farbe) with several values, each with its own SKU,
+price, quantity and picture (Trading API Variations + VariationSpecificPictureSet,
+so picking a value on eBay shows that value's picture and price). Whether a
+category allows variations is eBay's call; Verify reports it before anything is listed.
+Not handled here: GPSR / WEEE fields, UPC / ISBN (only EAN), auctions, picture upload (the
 pictures must already be reachable by https).
 """
 
@@ -118,6 +122,28 @@ def _terms_xml(draft: dict) -> str:
             + "</ReturnPolicy>")
 
 
+def _variations_xml(draft: dict) -> str:
+    """One attribute, several values; each value carries SKU, price, quantity and picture."""
+    name = draft["variation_name"]
+    values = draft["variations"]
+    specifics_set = (f"<VariationSpecificsSet><NameValueList>{_tag('Name', name)}"
+                     + "".join(_tag("Value", v["value"]) for v in values) + "</NameValueList></VariationSpecificsSet>")
+    pictures = ""
+    sets = "".join(
+        f"<VariationSpecificPictureSet>{_tag('VariationSpecificValue', v['value'])}"
+        f"{_tag('PictureURL', v['picture_url'])}</VariationSpecificPictureSet>"
+        for v in values if v.get("picture_url"))
+    if sets:
+        pictures = f"<Pictures>{_tag('VariationSpecificName', name)}{sets}</Pictures>"
+    rows = "".join(
+        "<Variation>" + _tag("SKU", v["sku"]) + _tag("StartPrice", f"{v['price']:.2f}")
+        + _tag("Quantity", v["quantity"])
+        + f"<VariationSpecifics><NameValueList>{_tag('Name', name)}{_tag('Value', v['value'])}</NameValueList></VariationSpecifics>"
+        + "</Variation>"
+        for v in values)
+    return f"<Variations>{specifics_set}{pictures}{rows}</Variations>"
+
+
 def build_item_xml(call: str, draft: dict) -> str:
     """draft: already validated by the router."""
     market = ebay_markets.get(draft.get("market") or "DE")
@@ -149,6 +175,8 @@ def build_item_xml(call: str, draft: dict) -> str:
         item.append("<ItemSpecifics>" + "".join(
             f"<NameValueList>{_tag('Name', n)}{_tag('Value', v)}</NameValueList>"
             for n, v in draft["specifics"].items()) + "</ItemSpecifics>")
+    if draft.get("variations"):
+        item.append(_variations_xml(draft))
     if draft.get("schedule_at"):
         when = draft["schedule_at"].astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         item.append(_tag("ScheduleTime", when))
