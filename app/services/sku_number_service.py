@@ -32,13 +32,21 @@ from app.models.product import Product
 from app.services import ebay_listing_service, listing_group_service
 
 _NUMERIC = re.compile(r"^\d+$")
+# A shelf place the seller wrote as a word plus its number ("Regal 1",
+# "Regalplatz: 2", "Regal 2 / Fach C") is still that shelf's number.
+# A code like "A3-14" is not: its digits are not a shelf number.
+_SHELF_WORD = re.compile(
+    r"^(?:regal(?:platz)?|fach)\s*[:#-]?\s*(\d{1,4})(?:\s*(?:/|-).*)?$",
+    re.IGNORECASE)
 
 
 def shelf_number(product: Product) -> int | None:
-    """The shelf place as a number, when it is a plain number ("3", not "A3-14")."""
+    """The shelf place as a number, when it is a plain number ("3", not
+    "A3-14") or the word for the shelf plus its number ("Regal 3")."""
     raw = (product.shelf_location or "").strip()
-    if _NUMERIC.match(raw):
-        number = int(raw)
+    match = _NUMERIC.match(raw) or _SHELF_WORD.match(raw)
+    if match:
+        number = int(match.group(1) if match.re is _SHELF_WORD else raw)
         if 1 <= number <= 9999:
             return number
     return None
@@ -62,11 +70,58 @@ def next_number(db: Session, tenant_id, taken: set[str] | None = None) -> str:
     return str(highest + 1)
 
 
+def _is_offered(product: Product) -> bool:
+    return (product.merged_into is None and product.active
+            and not product.unlisted and product.ebay_ended_at is None)
+
+
+def _variation_siblings(products: list[Product]) -> dict[str, list[Product]]:
+    """The real variation products of a listing, by item number: each
+    carries its own SKU (and its own shelf place), unlike a parent row
+    whose SKU is the item number itself."""
+    siblings: dict[str, list[Product]] = {}
+    for product in products:
+        if product.ebay_item_id and product.sku != product.ebay_item_id \
+                and product.merged_into is None and product.active:
+            siblings.setdefault(product.ebay_item_id, []).append(product)
+    return siblings
+
+
 def _offered(products: list[Product]) -> list[Product]:
+    """The products to renumber: every offered product, with a variation
+    listing represented by its variation products themselves.
+
+    A parent-like row (SKU = the item number, no shelf place of its own)
+    must never stand in for a variation: when the variation products are
+    in a different state than the parent-like row (still marked as stock
+    goods, or with a stale ended stamp, while the listing itself is live
+    and offered), the state-matched duplicate-parent check does not see
+    the parent-like row as a duplicate, and renumbering used to read the
+    item number as the variation's old SKU and miss its shelf place.
+    Where a listing is offered and its variation products exist, those
+    products -- with their own SKU and shelf place -- are renumbered,
+    and the parent-like row is left out.
+    """
     parents = listing_group_service.duplicate_parent_ids(products)
-    return [p for p in products
-            if p.merged_into is None and p.active and not p.unlisted
-            and p.ebay_ended_at is None and p.id not in parents]
+    offered = [p for p in products if _is_offered(p) and p.id not in parents]
+    siblings = _variation_siblings(products)
+    # A listing counts as live when any row of it is offered -- including
+    # a parent-like duplicate row, which is exactly the row being replaced
+    # by its variation products here.
+    live_listings = {p.ebay_item_id for p in products
+                     if p.ebay_item_id and _is_offered(p)}
+    rescued = [sibling for item_id in live_listings
+               for sibling in siblings.get(item_id, [])
+               if len(siblings[item_id]) > 1 or " – " in (sibling.title or "")]
+    if not rescued:
+        return offered
+    rescued_ids = {p.id for p in rescued}
+    rescued_listings = {p.ebay_item_id for p in rescued}
+    kept = [p for p in offered
+            if p.id not in rescued_ids
+            and not (p.ebay_item_id in rescued_listings
+                     and p.sku == p.ebay_item_id)]
+    return kept + rescued
 
 
 def plan(db: Session, tenant_id) -> dict:
@@ -82,7 +137,8 @@ def plan(db: Session, tenant_id) -> dict:
     def order_key(p: Product):
         shelf = shelf_number(p)
         return (shelf is None, shelf or 0, p.created_at is None,
-                p.created_at, (p.title or "").lower())
+                p.created_at, (p.title or "").lower(), p.sku or "",
+                str(p.id))
 
     offered.sort(key=order_key)
     assigned: dict = {}
@@ -158,8 +214,14 @@ def apply(db: Session, tenant_id) -> dict:
     accounts = db.query(EbayAccount).filter(
         EbayAccount.tenant_id == tenant_id,
         EbayAccount.status == "CONNECTED").all()
-    by_id = {str(p.id): p for p in db.query(Product).filter(
-        Product.tenant_id == tenant_id, Product.merged_into.is_(None)).all()}
+    all_products = db.query(Product).filter(
+        Product.tenant_id == tenant_id, Product.merged_into.is_(None)).all()
+    by_id = {str(p.id): p for p in all_products}
+    # Variation products the plan rescued from a parent-like duplicate row
+    # (see _offered): their listing is live, so once eBay confirms the new
+    # number their stale stock/ended state is cleared with it.
+    rescued_ids = {item["id"] for item in preview["items"]
+                   if not _is_offered(by_id[item["id"]])}
 
     # Work entries in plan order; "current" is the SKU both sides hold now.
     work = [{**item, "product": by_id[item["id"]], "current": item["old_sku"],
@@ -171,6 +233,9 @@ def apply(db: Session, tenant_id) -> dict:
             entry["error"] = error
             return False
         entry["product"].sku = target
+        if entry["id"] in rescued_ids and target == entry["new_sku"]:
+            entry["product"].unlisted = False
+            entry["product"].ebay_ended_at = None
         db.commit()
         entry["current"] = target
         return True

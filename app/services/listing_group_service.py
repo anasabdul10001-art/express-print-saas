@@ -37,15 +37,26 @@ def duplicate_parent_ids(products: list[Product]) -> set:
     parent is the listing and stays.
     """
     variation_states: dict[str, set] = {}
+    active_variations: set[str] = set()
     for product in products:
         if product.ebay_item_id and product.sku != product.ebay_item_id \
                 and product.merged_into is None:
             variation_states.setdefault(product.ebay_item_id, set()).add(_state(product))
+            if product.active:
+                active_variations.add(product.ebay_item_id)
     return {
         product.id for product in products
         if product.merged_into is None
         and product.ebay_item_id in (None, product.sku)
-        and _state(product) in variation_states.get(product.sku, set())
+        and (_state(product) in variation_states.get(product.sku, set())
+             # A row titled like one variation ("… – Farbe: Weiß") whose
+             # SKU is the item number is a duplicate of that variation
+             # product even when the two are in different states (the
+             # variation still marked as stock goods, say): it carries
+             # neither the variation's SKU nor its shelf place, so no
+             # surface may read it as the variation.
+             or (" – " in (product.title or "")
+                 and product.sku in active_variations))
     }
 
 
