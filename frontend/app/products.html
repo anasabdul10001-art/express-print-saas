@@ -1716,11 +1716,14 @@
                 if (!preview.items.length) { showBanner("Keine angebotenen Produkte zum Nummerieren.", true); return; }
                 const lines = preview.items.map(i =>
                     `${i.old_sku} → ${i.new_sku}  ${String(i.title || "").slice(0, 60)}${i.changed ? "" : " (bleibt)"}`);
+                const freed = (preview.reserved_freed || []).map(f =>
+                    `${f.sku} → ${f.sku}-alt  ${String(f.title || "").slice(0, 60)} (beendet, Nummer wird frei)`);
                 const ok = await askConfirm(
                     "Jedes angebotene Produkt bekommt eine kurze Nummer statt der langen " +
                     "eBay-Artikelnummer. Wo ein Regalplatz eingetragen ist, ist die Nummer " +
                     "der Regalplatz. Die Nummern werden auch bei eBay gesetzt, damit sie auf " +
                     "dem Versandetikett stehen.\n\n" + lines.join("\n") +
+                    (freed.length ? "\n" + freed.join("\n") : "") +
                     `\n\n${preview.changed} Nummer(n) ändern sich, ${preview.unchanged} bleiben. Fortfahren?`);
                 if (!ok) return;
                 const data = await call(false);
