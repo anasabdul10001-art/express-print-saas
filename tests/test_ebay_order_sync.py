@@ -53,7 +53,11 @@ def test_line_without_sku_falls_back_to_item_number(register, client, monkeypatc
     tenant_id, result = _sync(register, client, monkeypatch, orders)
     assert result["created"] == 1
     with SessionLocal() as db:
-        assert db.query(Product).filter_by(tenant_id=tenant_id, sku="920105301438").one()
+        # Short number instead of the long item number; the item number
+        # stays on the product so the next order line matches it again.
+        product = db.query(Product).filter_by(tenant_id=tenant_id,
+                                              ebay_item_id="920105301438").one()
+        assert product.sku == "1"
 
 
 def test_line_with_neither_sku_nor_item_number_is_skipped(register, client, monkeypatch):
@@ -101,7 +105,7 @@ def test_variation_photo_is_stored_and_beats_the_listing_photo(register, client,
          "lineItemCost": {"value": "3.59"}}]}]
     tenant_id, _ = _sync(register, client, monkeypatch, orders)
     with SessionLocal() as db:
-        db.query(Product).filter_by(tenant_id=tenant_id, sku="920179866330").one().image_url = "https://img/white.jpg"
+        db.query(Product).filter_by(tenant_id=tenant_id, ebay_item_id="920179866330").one().image_url = "https://img/white.jpg"
         item = db.query(OrderItem).join(Order).filter(Order.external_order_ref == "ov1").one()
         assert item.image_url == "https://img/black.jpg"
         from app.routers.orders import _serialize_order

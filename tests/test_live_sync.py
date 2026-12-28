@@ -32,6 +32,9 @@ def shop(register, client, monkeypatch):
 
     monkeypatch.setattr(ebay_order_service, "sync_orders", orders)
     monkeypatch.setattr(ebay_listing_service, "fetch_active_listings", listings)
+    # The new listing has no SKU: it gets the short number 2, sent to eBay.
+    monkeypatch.setattr(ebay_listing_service, "revise_sku",
+                        lambda account, db, item, old, new: None)
     with SessionLocal() as db:
         db.add(EbayAccount(id=uuid.uuid4(), tenant_id=tenant_id, environment="PRODUCTION", status="CONNECTED"))
         db.add(Product(tenant_id=tenant_id, sku="1", title="DAC", stock_quantity=0))

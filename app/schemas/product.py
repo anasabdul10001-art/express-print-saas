@@ -3,7 +3,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from pydantic import BaseModel, Field
 class ProductCreate(BaseModel):
-    sku: str = Field(..., min_length=1, max_length=100)
+    # Empty/missing = NettoDesk assigns the next short number (1, 2, 3, ...).
+    sku: str | None = Field(None, max_length=100)
     title: str = Field(..., min_length=1, max_length=500)
     image_url: str | None = None
     shelf_location: str | None = None

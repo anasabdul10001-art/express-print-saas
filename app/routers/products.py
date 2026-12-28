@@ -19,7 +19,7 @@ from app.models.supplier_item import SupplierItem
 from app.models.user import User
 from app.models.ebay_account import EbayAccount
 from app.services import (ebay_listing_service, ebay_quantity_push, listing_group_service,
-                          page_details, supplier_listing_service)
+                          page_details, sku_number_service, supplier_listing_service)
 from app.services.ebay_csv_import import CsvImportError, parse_active_listings_csv
 from app.schemas.product import ProductCreate, ProductOut, ProductUpdate, RestockCreate, StockMovementOut
 
@@ -98,6 +98,26 @@ def bulk_price(
     return {"applied": not payload.dry_run, "changed": len(changes), "skipped_no_price": skipped, "items": changes}
 
 
+class RenumberSkusIn(BaseModel):
+    dry_run: bool = True
+
+
+@router.post("/renumber-skus")
+def renumber_skus(
+    payload: RenumberSkusIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Short numbers (1, 2, 3, ...; the shelf place where one is entered)
+    instead of the long eBay item number as SKU. dry_run=True only previews
+    old -> new per product/variant. Applying sends each new number to the
+    live eBay listing in the same operation; a number eBay refuses stays
+    unchanged on both sides and is reported (see sku_number_service)."""
+    if payload.dry_run:
+        return {"applied": False, **sku_number_service.plan(db, current_user.tenant_id)}
+    return sku_number_service.apply(db, current_user.tenant_id)
+
+
 @router.post("/import-ebay-csv")
 async def import_ebay_csv(
     file: UploadFile,
@@ -127,16 +147,37 @@ async def import_ebay_csv(
             Product.sku.in_([item["sku"] for item in parsed["products"]]),
         )
     }
-    created = updated = unchanged = 0
+    # A product NettoDesk already gave a short number is found by its eBay
+    # item number, so the CSV row (SKU = item number) does not create it twice.
+    by_item_id = {
+        p.ebay_item_id: p
+        for p in db.query(Product).filter(
+            Product.tenant_id == current_user.tenant_id,
+            Product.ebay_item_id.in_(
+                [item["item_number"] for item in parsed["products"] if item.get("item_number")]),
+        )
+    }
+    created = updated = unchanged = short_numbers = 0
+    assigned: set[str] = set()
     for item in parsed["products"]:
-        product = existing.get(item["sku"])
+        product = existing.get(item["sku"]) or by_item_id.get(item.get("item_number"))
         if product is None:
             created += 1
+            # No own SKU in the file: a short number instead of the long
+            # eBay item number. The CSV import stays read-only towards
+            # eBay, so the number reaches eBay with the next
+            # "Kurze SKU-Nummern vergeben" (which re-sends every number).
+            sku = item["sku"]
+            if item.get("sku_from_item_number"):
+                sku = sku_number_service.next_number(db, current_user.tenant_id, assigned)
+                assigned.add(sku)
+                short_numbers += 1
             if not dry_run:
                 stock = item["stock_quantity"] or 0
                 product = Product(
-                    tenant_id=current_user.tenant_id, sku=item["sku"], title=item["title"],
-                    selling_price=item["selling_price"], stock_quantity=stock, image_url=item["image_url"],
+                    tenant_id=current_user.tenant_id, sku=sku, title=item["title"],
+                    selling_price=item["selling_price"], stock_quantity=stock,
+                    image_url=item["image_url"], ebay_item_id=item.get("item_number"),
                 )
                 db.add(product)
                 db.flush()
@@ -184,6 +225,7 @@ async def import_ebay_csv(
         "updated": updated,
         "unchanged": unchanged,
         "skipped": parsed["skipped"],
+        "short_numbers_assigned": short_numbers,
         "warnings": parsed["warnings"][:50],
     }
 
@@ -247,15 +289,18 @@ def create_product(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    data = payload.model_dump()
+    data["sku"] = (data.get("sku") or "").strip() or sku_number_service.next_number(
+        db, current_user.tenant_id)
     duplicate = (
         db.query(Product)
-        .filter(Product.tenant_id == current_user.tenant_id, Product.sku == payload.sku)
+        .filter(Product.tenant_id == current_user.tenant_id, Product.sku == data["sku"])
         .first()
     )
     if duplicate:
-        raise HTTPException(status_code=409, detail=f"SKU '{payload.sku}' existiert bereits.")
+        raise HTTPException(status_code=409, detail=f"SKU '{data['sku']}' existiert bereits.")
 
-    product = Product(tenant_id=current_user.tenant_id, **payload.model_dump())
+    product = Product(tenant_id=current_user.tenant_id, **data)
     db.add(product)
     db.commit()
     db.refresh(product)

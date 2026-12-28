@@ -151,8 +151,10 @@ def parse_active_listings_csv(content: bytes) -> dict:
             continue
 
         sku = cell(row, "sku")
+        sku_from_item_number = False
         if not sku:
             sku = cell(row, "item_number")
+            sku_from_item_number = bool(sku)
             if sku and sku[:100] in seen_skus:
                 # Variation child rows repeat the parent's item number; the parent row
                 # already carries the total quantity, so they are folded in silently.
@@ -173,6 +175,8 @@ def parse_active_listings_csv(content: bytes) -> dict:
 
         products.append({
             "sku": sku,
+            "item_number": cell(row, "item_number"),
+            "sku_from_item_number": sku_from_item_number,
             "title": title[:500],
             "selling_price": parse_price(cell(row, "price")),
             "stock_quantity": _parse_int(cell(row, "quantity")),
@@ -181,7 +185,7 @@ def parse_active_listings_csv(content: bytes) -> dict:
 
     if fallback_rows:
         warnings.append(
-            f"{fallback_rows} Angebot(e) ohne eigene Artikelnummer (SKU): die eBay-Artikelnummer wird als SKU benutzt."
+            f"{fallback_rows} Angebot(e) ohne eigene Artikelnummer (SKU): NettoDesk vergibt eine kurze Nummer statt der langen eBay-Artikelnummer. Bei eBay wird sie mit „Kurze SKU-Nummern vergeben“ gesetzt."
         )
     if variation_rows:
         warnings.append(

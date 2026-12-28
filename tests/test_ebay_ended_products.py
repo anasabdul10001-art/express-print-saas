@@ -121,6 +121,9 @@ def test_live_sync_marks_it_and_the_products_list_shows_it(tenant, client, monke
     monkeypatch.setattr(ebay_order_service, "sync_orders", lambda account, tenant, db: {"created": 0})
     monkeypatch.setattr(ebay_listing_service, "fetch_active_listings",
                         lambda account, db: [_listing("920000000012")])
+    # The live listing has no SKU: it gets a short number, sent to eBay.
+    monkeypatch.setattr(ebay_listing_service, "revise_sku",
+                        lambda account, db, item, old, new: None)
     with SessionLocal() as db:
         db.add(EbayAccount(id=uuid.uuid4(), tenant_id=tenant_id, environment="PRODUCTION", status="CONNECTED"))
         db.commit()
@@ -130,7 +133,8 @@ def test_live_sync_marks_it_and_the_products_list_shows_it(tenant, client, monke
     assert result["ended"] == 1 and result["errors"] == []
     rows = {p["sku"]: p for p in client.get("/products", headers=headers).json()}
     assert rows["920000000013"]["ebay_ended_at"] is not None
-    assert rows["920000000012"]["ebay_ended_at"] is None
+    assert rows["1"]["ebay_item_id"] == "920000000012"
+    assert rows["1"]["ebay_ended_at"] is None
     assert _get(gone).active
 
 
