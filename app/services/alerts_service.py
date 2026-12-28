@@ -25,7 +25,7 @@ from app.models.product import Product
 from app.models.seller_watch import (SellerDay, SellerListing, SellerListingDay, TrackedItem, TrackedItemDay,
                                      WatchedItem, WatchedSeller)
 from app.models.shopify_account import ShopifyAccount
-from app.services import ebay_return_service, order_money
+from app.services import ebay_return_service, listing_group_service, order_money
 
 SALES_WINDOW_DAYS = 30     # basis for "how fast does this sell"
 LOW_STOCK_DAYS = 14        # warn when the stock lasts no longer than this
@@ -241,8 +241,10 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items:
         for item in order.items:
             if item.product_id:
                 sold[item.product_id] = sold.get(item.product_id, 0) + item.quantity
-    products = db.query(Product).filter(Product.tenant_id == tenant_id, Product.active.is_(True),
-                                        Product.unlisted.is_(False), Product.ebay_ended_at.is_(None)).all()
+    products = listing_group_service.without_duplicate_parents(
+        db.query(Product).filter(Product.tenant_id == tenant_id, Product.active.is_(True),
+                                 Product.unlisted.is_(False), Product.ebay_ended_at.is_(None),
+                                 Product.merged_into.is_(None)).all())
     empty, low = [], []
     for product in products:
         units = sold.get(product.id, 0)
@@ -287,7 +289,13 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items:
         product, left = entry["product"], entry["left"]
         days = max(left.days + (1 if left.seconds else 0), 1)
         until = entry["end"].astimezone(BERLIN)
-        text = (f"{_short(product.title)}: endet in {days} Tg. ({until:%d.%m.}), "
+        # A variation product's title carries its colour suffix; the
+        # listing itself is named without it.
+        title = product.title
+        if product.ebay_item_id and sum(1 for p in products
+                                        if p.ebay_item_id == product.ebay_item_id) > 1:
+            title = title.split(" – ")[0]
+        text = (f"{_short(title)}: endet in {days} Tg. ({until:%d.%m.}), "
                 f"nur {entry['sold']} verkauft in {SALES_WINDOW_DAYS} Tg. – "
                 f"Preis/Bilder/Titel ändern oder vor der Verlängerung beenden")
         target = (text, f"products.html?product={product.id}&weak=1")

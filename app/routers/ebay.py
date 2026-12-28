@@ -180,7 +180,18 @@ def push_prices(
         if not payload.product_ids:
             raise HTTPException(status_code=400, detail="Keine Produkte ausgewählt.")
         query = query.filter(Product.id.in_(payload.product_ids))
-    products = {p.sku: p for p in query.all()}
+    selected = query.all()
+    products = {p.sku: p for p in selected}
+    # All variation products of a listing, selected or not: a price sent to
+    # a variation listing reaches every variation, so it may only go out
+    # when every variation is selected and carries the same price here.
+    siblings: dict[str, list[Product]] = {}
+    for sibling in db.query(Product).filter(
+            Product.tenant_id == current_user.tenant_id, Product.active.is_(True),
+            Product.unlisted.is_(False), Product.merged_into.is_(None),
+            Product.ebay_item_id.isnot(None)).all():
+        if sibling.sku != sibling.ebay_item_id:
+            siblings.setdefault(sibling.ebay_item_id, []).append(sibling)
 
     changes, errors, matched = [], [], set()
     for account in accounts:
@@ -192,18 +203,35 @@ def push_prices(
             continue
         todo = []
         for listing in listings:
-            product = products.get(listing["sku"] or "") or products.get(listing["item_id"])
-            if not product:
-                continue
-            matched.add(product.sku)
+            variations = [p for p in siblings.get(listing["item_id"], []) if p.sku in products]
+            if variations:
+                matched.update(p.sku for p in variations)
+                all_siblings = siblings[listing["item_id"]]
+                prices = {Decimal(p.selling_price).quantize(Decimal("0.01"))
+                          for p in all_siblings if p.selling_price is not None}
+                if len(variations) != len(all_siblings) or len(prices) != 1:
+                    errors.append(
+                        f"{variations[0].title.split(' – ')[0]}: Varianten haben unterschiedliche "
+                        "Preise oder sind nicht alle ausgewählt – bitte je Variante im "
+                        "Angebots-Editor ändern.")
+                    continue
+                product = variations[0]
+            else:
+                product = products.get(listing["sku"] or "") or products.get(listing["item_id"])
+                if not product:
+                    continue
+                matched.add(product.sku)
             new_price = None
             if payload.include_price and product.selling_price is not None and listing["price"] is not None:
                 candidate = Decimal(product.selling_price).quantize(Decimal("0.01"))
                 if listing["price"] != candidate:
                     new_price = candidate
             new_qty = None
-            if payload.include_quantity and product.stock_quantity is not None and listing["available"] != product.stock_quantity:
+            if payload.include_quantity and not variations \
+                    and product.stock_quantity is not None and listing["available"] != product.stock_quantity:
                 new_qty = max(0, int(product.stock_quantity))
+            # A variation listing's quantity is per variation, never the
+            # total: it is changed in the listing editor, not here.
             if new_price is None and new_qty is None:
                 continue
             todo.append((listing["item_id"], new_price, new_qty))
@@ -306,10 +334,18 @@ def _own_product(db: Session, user: User, product_id: UUID) -> Product:
 
 
 def _listing_of(account: EbayAccount, db: Session, product: Product) -> str | None:
-    """The item number of a product's listing: its SKU is the number, or an active listing has this SKU."""
+    """The item number of a product's listing.
+
+    A variation product knows it directly (all variations of one listing
+    share it); otherwise its SKU is the number, or an active listing has
+    this SKU -- as the listing SKU or as one of its variation SKUs.
+    """
+    if product.ebay_item_id:
+        return product.ebay_item_id
     if product.sku.isdigit() and len(product.sku) >= 9:
         return product.sku
-    match = next((l for l in ebay_listing_service.fetch_active_listings(account, db) if l["sku"] == product.sku), None)
+    match = next((l for l in ebay_listing_service.fetch_active_listings(account, db)
+                  if l["sku"] == product.sku or product.sku in (l.get("variation_skus") or [])), None)
     return match["item_id"] if match else None
 
 
@@ -380,16 +416,44 @@ def save_listing(
                     account, db, payload.item_id, info, changes,
                     payload.pictures, payload.picture_name, payload.picture_sets,
                     payload.title, payload.description)
-                if sent.get("title"):
-                    product.title = sent["title"][:500]
-                if sent["pictures"]:
-                    product.image_url = sent["pictures"][0][:1000]
-                if sent["todo"]:
-                    quantity, lowest = ebay_listing_editor.totals(info, sent["todo"])
-                    if any(qty is not None for _, _, qty in sent["todo"]):
-                        product.stock_quantity = quantity
-                    if any(price is not None for _, price, _ in sent["todo"]):
-                        product.selling_price = lowest
+                # The variations are products of their own, each with its
+                # SKU: price and quantity land on the variation they belong
+                # to, never as a listing total on one of them.
+                siblings = db.query(Product).filter(
+                    Product.tenant_id == current_user.tenant_id,
+                    Product.ebay_item_id == payload.item_id,
+                    Product.merged_into.is_(None)).all() or [product]
+                by_sku = {p.sku: p for p in siblings}
+                quantity, lowest = ebay_listing_editor.totals(info, sent["todo"])
+                # Only when the variations are products of their own here;
+                # a lone parent product keeps the listing total as before.
+                if info["variations"] and any(p.sku != payload.item_id for p in siblings):
+                    for variation, price, qty in sent["todo"]:
+                        sibling = by_sku.get(variation.get("sku"))
+                        if sibling is None:
+                            continue
+                        if qty is not None:
+                            sibling.stock_quantity = qty
+                        if price is not None:
+                            sibling.selling_price = price
+                    for sibling in siblings:
+                        if sent.get("title"):
+                            suffix = sibling.title.split(" – ", 1)
+                            sibling.title = (sent["title"] + (f" – {suffix[1]}" if len(suffix) > 1 else ""))[:500]
+                        # The picture set of a colour belongs to that colour.
+                        for value, urls in (payload.picture_sets or {}).items():
+                            if urls and value in sibling.title:
+                                sibling.image_url = urls[0][:1000]
+                else:
+                    if sent.get("title"):
+                        product.title = sent["title"][:500]
+                    if sent["pictures"]:
+                        product.image_url = sent["pictures"][0][:1000]
+                    if sent["todo"]:
+                        if any(qty is not None for _, _, qty in sent["todo"]):
+                            product.stock_quantity = quantity
+                        if any(price is not None for _, price, _ in sent["todo"]):
+                            product.selling_price = lowest
                 db.commit()
                 live_sync.postpone(current_user.tenant_id)
             return {"item_id": payload.item_id, "stock_quantity": product.stock_quantity,

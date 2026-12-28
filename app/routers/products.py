@@ -18,7 +18,8 @@ from app.models.stock_movement import StockMovement
 from app.models.supplier_item import SupplierItem
 from app.models.user import User
 from app.models.ebay_account import EbayAccount
-from app.services import ebay_listing_service, ebay_quantity_push, page_details, supplier_listing_service
+from app.services import (ebay_listing_service, ebay_quantity_push, listing_group_service,
+                          page_details, supplier_listing_service)
 from app.services.ebay_csv_import import CsvImportError, parse_active_listings_csv
 from app.schemas.product import ProductCreate, ProductOut, ProductUpdate, RestockCreate, StockMovementOut
 
@@ -75,8 +76,15 @@ def bulk_price(
         if not payload.product_ids:
             raise HTTPException(status_code=400, detail="Keine Produkte ausgewählt.")
         query = query.filter(Product.id.in_(payload.product_ids))
+    # A duplicate parent row of a variation listing is not a product of its
+    # own: its price is the listing's, the variations carry theirs.
+    parents = listing_group_service.duplicate_parent_ids(
+        db.query(Product).filter(Product.tenant_id == current_user.tenant_id).all())
     changes, skipped = [], 0
     for product in query.all():
+        if product.id in parents:
+            skipped += 1
+            continue
         if product.selling_price is None:
             skipped += 1
             continue
@@ -192,8 +200,16 @@ def list_products(
         query = query.filter(Product.active == active)
     if search:
         like = f"%{search}%"
-        query = query.filter((Product.title.ilike(like)) | (Product.sku.ilike(like)))
+        # The item number finds the whole variation listing, not only a
+        # parent row that may carry it as SKU.
+        query = query.filter((Product.title.ilike(like)) | (Product.sku.ilike(like))
+                             | (Product.ebay_item_id.ilike(like)))
     products = query.order_by(Product.created_at.desc()).all()
+    # One variation listing, one listing: a duplicate parent row (SKU =
+    # item number, stock = listing total) next to the variation products
+    # is left out, so counts and stock are never doubled. The row stays
+    # in the database with its orders; the import merges it away.
+    products = listing_group_service.without_duplicate_parents(products)
     sold = dict(
         db.query(OrderItem.product_id, func.sum(OrderItem.quantity))
         .join(Order, Order.id == OrderItem.order_id)

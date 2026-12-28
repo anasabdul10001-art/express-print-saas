@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.models.ebay_account import EbayAccount
 from app.models.product import Product
-from app.services import stock_listing_service
+from app.services import listing_group_service, stock_listing_service
 from app.services import ebay_oauth_service
 
 TRADING_URL = {
@@ -356,11 +356,31 @@ def import_listings(account: EbayAccount, tenant_id: UUID, db: Session,
     stock_linked = stock_listing_service.seen_in_shop(db, tenant_id, [
         (key, listing["image_url"], listing["price"])
         for listing in listings for key in (listing["sku"], listing["item_id"]) if key])
-    products = {p.sku: p for p in db.query(Product).filter(Product.tenant_id == tenant_id).all()}
+    all_products = db.query(Product).filter(Product.tenant_id == tenant_id).all()
+    products = {p.sku: p for p in all_products}
     existing = set(products)
+    # Variation products already belonging to a listing, by its item number:
+    # that listing is known through them, one product per variation SKU.
+    variation_item_ids = {p.ebay_item_id for p in all_products
+                          if p.ebay_item_id and p.sku != p.ebay_item_id
+                          and p.merged_into is None}
     created = skipped = 0
     for listing in listings:
         sku = listing["sku"] or listing["item_id"]
+        # The variations of this listing are already products here (matched
+        # by their SKUs, or by the item number they share): never add a
+        # parent product with the listing total on top of them, that would
+        # count the same pieces twice. Their link to the listing is filled
+        # in where it was missing.
+        variations = [products[s] for s in (listing.get("variation_skus") or []) if s in products]
+        if variations or listing["item_id"] in variation_item_ids:
+            for variation in variations:
+                if variation.ebay_item_id != listing["item_id"]:
+                    variation.ebay_item_id = listing["item_id"]
+                if not variation.image_url:
+                    variation.image_url = listing["image_url"]
+            skipped += 1
+            continue
         # An order line without SKU is stored under its item number, so
         # accept either spelling as "already known".
         if sku in existing or listing["item_id"] in existing:
@@ -371,21 +391,25 @@ def import_listings(account: EbayAccount, tenant_id: UUID, db: Session,
                 known.image_url = listing["image_url"]
             skipped += 1
             continue
-        db.add(
-            Product(
-                tenant_id=tenant_id,
-                sku=sku,
-                title=listing["title"][:255],
-                selling_price=listing["price"],
-                stock_quantity=listing["available"],
-                image_url=listing["image_url"],
-            )
+        product = Product(
+            tenant_id=tenant_id,
+            sku=sku,
+            title=listing["title"][:255],
+            selling_price=listing["price"],
+            stock_quantity=listing["available"],
+            image_url=listing["image_url"],
+            ebay_item_id=listing["item_id"],
         )
+        db.add(product)
+        products[sku] = product
         existing.add(sku)
         created += 1
+    # A duplicate parent an earlier import created next to the variations
+    # is merged away now that the listing is seen again.
+    parents_merged = listing_group_service.merge_duplicate_parents(db, tenant_id)
     db.commit()
     return {"listings_found": len(listings), "products_created": created, "already_known": skipped,
-            "stock_linked": stock_linked}
+            "stock_linked": stock_linked, "parents_merged": parents_merged}
 
 
 def end_listing(account: EbayAccount, db: Session, item_id: str) -> None:
