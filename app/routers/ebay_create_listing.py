@@ -1,6 +1,8 @@
 """New eBay listings: business policies, a dry-run check, and the confirmed publish."""
 
 import json
+import re
+import unicodedata
 import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -51,6 +53,25 @@ class ProductFacts(BaseModel):
     height_cm: int | None = Field(None, gt=0, le=1000)
 
 
+class VariationIn(BaseModel):
+    """One value of the variation attribute (e.g. Farbe: Weiß), with its own stock."""
+    value: str = Field(..., min_length=1, max_length=65)
+    # Empty: made from the listing SKU (or the draft) plus the value, so every
+    # variation still has the SKU eBay order lines carry and stock can follow it.
+    sku: str = Field("", max_length=50)
+    price: Decimal = Field(..., ge=1, le=100000, decimal_places=2)
+    quantity: int = Field(..., ge=1, le=10000)
+    # One of the gallery pictures: eBay shows it when the buyer picks this value.
+    picture_url: str = Field(..., min_length=10, max_length=500, pattern=r"^https://")
+
+    @field_validator("value", "sku")
+    @classmethod
+    def no_control_characters(cls, value):
+        if any(ord(c) < 32 for c in value):
+            raise ValueError("Der Text enthält unzulässige Steuerzeichen.")
+        return value.strip()
+
+
 class DraftIn(BaseModel):
     account_id: uuid.UUID
     # The eBay site the listing goes on; price and shipping costs are in its currency.
@@ -83,6 +104,9 @@ class DraftIn(BaseModel):
     ean_mode: Literal["", "none", "code"] = ""
     ean: str = Field("", max_length=20)
     specifics: dict[str, str] = Field(default_factory=dict, max_length=30)
+    # Variations of one attribute (e.g. Farbe with Weiß/Schwarz); empty = a plain listing.
+    variation_name: str = Field("", max_length=50)
+    variations: list[VariationIn] = Field(default_factory=list, max_length=30)
     schedule_at: AwareDatetime | None = None
     confirm: bool = False
     # The saved draft ("Entwurf") this listing came from: deleted once eBay took the listing.
@@ -118,6 +142,32 @@ class DraftIn(BaseModel):
             raise ValueError("Bild-Adressen müssen mit https:// beginnen.")
         return urls
 
+    @model_validator(mode="after")
+    def sound_variations(self):
+        self.variation_name = self.variation_name.strip()
+        if any(ord(c) < 32 for c in self.variation_name):
+            raise ValueError("Der Text enthält unzulässige Steuerzeichen.")
+        if not self.variations:
+            if self.variation_name:
+                raise ValueError("Bitte mindestens zwei Varianten eintragen oder das Varianten-Merkmal leer lassen.")
+            return self
+        if not self.variation_name:
+            raise ValueError("Bitte das Varianten-Merkmal eintragen (z. B. Farbe).")
+        if len(self.variations) < 2:
+            raise ValueError("Ein Angebot mit Varianten braucht mindestens zwei Werte (z. B. Weiß und Schwarz).")
+        values = [v.value.lower() for v in self.variations]
+        if len(set(values)) != len(values):
+            raise ValueError("Jeder Varianten-Wert darf nur einmal vorkommen.")
+        skus = [v.sku.lower() for v in self.variations if v.sku]
+        if len(set(skus)) != len(skus):
+            raise ValueError("Jede Variante braucht eine eigene Artikelnummer (SKU).")
+        if sum(v.quantity for v in self.variations) > 10000:
+            raise ValueError("Die Gesamtmenge aller Varianten ist zu groß.")
+        for v in self.variations:
+            if v.picture_url not in self.picture_urls:
+                raise ValueError("Das Bild jeder Variante muss eines der Angebotsbilder sein.")
+        return self
+
     @field_validator("title", "description", "location", "sku")
     @classmethod
     def no_control_characters(cls, value):
@@ -134,6 +184,15 @@ def _account(db: Session, tenant_id, account_id) -> EbayAccount:
     return account
 
 
+def _variation_sku(base: str, value: str) -> str:
+    """A readable, unique-enough SKU for a variation the seller left blank."""
+    german = value.translate(str.maketrans({"ß": "ss", "ä": "ae", "ö": "oe", "ü": "ue",
+                                            "Ä": "Ae", "Ö": "Oe", "Ü": "Ue"}))
+    plain = unicodedata.normalize("NFKD", german).encode("ascii", "ignore").decode()
+    slug = re.sub(r"[^A-Za-z0-9]+", "-", plain).strip("-").upper() or "VAR"
+    return f"{base}-{slug}"[:50]
+
+
 def _draft(payload: DraftIn) -> dict:
     if payload.schedule_at and not service.is_future(payload.schedule_at):
         raise HTTPException(status_code=400, detail="Der geplante Zeitpunkt muss in der Zukunft liegen.")
@@ -143,6 +202,21 @@ def _draft(payload: DraftIn) -> dict:
     draft["postal_code"] = payload.postal_code.upper()
     draft["draft_id"] = str(payload.draft_id)
     draft["specifics"] = {k.strip(): v.strip() for k, v in payload.specifics.items() if k.strip() and v.strip()}
+    if payload.variations:
+        # The variation attribute travels in Variations, not again as an item specific.
+        draft["specifics"] = {k: v for k, v in draft["specifics"].items()
+                              if k.lower() != payload.variation_name.lower()}
+        base = payload.sku or f"ND{str(payload.draft_id).replace('-', '')[:8].upper()}"
+        used = {v.sku.lower() for v in payload.variations if v.sku}
+        for row in draft["variations"]:
+            if not row["sku"]:
+                row["sku"] = _variation_sku(base, row["value"])
+                while row["sku"].lower() in used:  # two values that slug alike (Weiß / Weiss)
+                    row["sku"] = f"{row['sku'][:47]}-2"
+                used.add(row["sku"].lower())
+        # eBay's listing-level price/quantity are the lowest price and the total.
+        draft["price"] = min(v.price for v in payload.variations)
+        draft["quantity"] = sum(v.quantity for v in payload.variations)
     return draft
 
 
@@ -405,18 +479,32 @@ def publish(payload: DraftIn, current_user: User = Depends(get_current_user), db
             db.query(ListingDraft).filter(ListingDraft.id == payload.listing_draft_id,
                                           ListingDraft.tenant_id == current_user.tenant_id).delete()
             db.commit()
-        sku = draft["sku"] or result["item_id"]
+        # One NettoDesk product per variation SKU: order lines carry that SKU,
+        # so a sale takes stock from the colour that was actually bought.
+        rows = draft["variations"] or [{"sku": draft["sku"] or result["item_id"], "value": "",
+                                        "price": payload.price, "quantity": payload.quantity,
+                                        "picture_url": draft["picture_urls"][0]}]
         stock_listing_service.seen_in_shop(db, current_user.tenant_id,
-                                           [(sku, draft["picture_urls"][0], payload.price)])
+                                           [(r["sku"], r["picture_url"], r["price"]) for r in rows])
         db.commit()
-        product = db.query(Product).filter(Product.tenant_id == current_user.tenant_id, Product.sku == sku).first()
-        if not product:
-            product = Product(tenant_id=current_user.tenant_id, sku=sku, title=draft["title"],
-                              selling_price=payload.price, stock_quantity=payload.quantity,
-                              image_url=draft["picture_urls"][0])
-            db.add(product)
-        for name, value in payload.product.model_dump(exclude_none=True).items():
-            setattr(product, name, value)  # only what the seller filled in; the rest stays as it was
+        for row in rows:
+            product = db.query(Product).filter(Product.tenant_id == current_user.tenant_id,
+                                               Product.sku == row["sku"]).first()
+            if not product:
+                title = draft["title"] + (f" – {draft['variation_name']}: {row['value']}" if row["value"] else "")
+                product = Product(tenant_id=current_user.tenant_id, sku=row["sku"], title=title[:500],
+                                  selling_price=row["price"], stock_quantity=row["quantity"],
+                                  image_url=row["picture_url"])
+                db.add(product)
+            elif draft["variations"]:
+                # This listing is the stock truth for its variations from now on.
+                product.stock_quantity = row["quantity"]
+                product.selling_price = row["price"]
+                product.image_url = row["picture_url"]
+            product.ebay_item_id = result["item_id"]
+            product.ebay_ended_at = None
+            for name, value in payload.product.model_dump(exclude_none=True).items():
+                setattr(product, name, value)  # only what the seller filled in; the rest stays as it was
         db.commit()
     return result
 

@@ -122,3 +122,27 @@ def test_variation_photo_from_listing_picture_set_by_colour(register, client, mo
     with SessionLocal() as db:
         item = db.query(OrderItem).join(Order).filter(Order.external_order_ref == "ov2").one()
         assert item.image_url == "https://img/black-set.jpg"
+
+
+def test_sale_of_one_colour_takes_only_that_variations_stock(register, client, monkeypatch):
+    headers, _ = register()
+    tenant_id = client.get("/auth/me", headers=headers).json()["tenant_id"]
+    with SessionLocal() as db:
+        db.add_all([
+            Product(tenant_id=tenant_id, sku="AUX-WEISS", title="AUX Weiß", selling_price="2.99", stock_quantity=100,
+                    image_url="https://example.com/weiss.jpg"),
+            Product(tenant_id=tenant_id, sku="AUX-SCHWARZ", title="AUX Schwarz", selling_price="2.99", stock_quantity=100,
+                    image_url="https://example.com/schwarz.jpg"),
+        ])
+        account = EbayAccount(id=uuid.uuid4(), tenant_id=tenant_id, environment="PRODUCTION", status="CONNECTED")
+        db.add(account)
+        db.commit()
+        monkeypatch.setattr(ebay_order_service.ebay_oauth_service, "get_valid_access_token", lambda a, d: "t")
+        orders = [{"orderId": "ov-stock", "lineItems": [
+            {"sku": "AUX-SCHWARZ", "legacyItemId": "110000000001", "title": "AUX", "quantity": 2,
+             "lineItemCost": {"value": "5.98"}}]}]
+        monkeypatch.setattr(ebay_order_service.httpx, "get", lambda *a, **k: _Resp(orders))
+        result = ebay_order_service.sync_orders(account, tenant_id, db)
+        assert result["created"] == 1
+        stock = {p.sku: p.stock_quantity for p in db.query(Product).filter_by(tenant_id=tenant_id)}
+        assert stock == {"AUX-WEISS": 100, "AUX-SCHWARZ": 98}
