@@ -40,13 +40,40 @@
         return "";
     }
 
+    // The Verlauf as a neat list under the product: one day per row,
+    // newest first (API order), aligned columns instead of inline spans.
+    function historyList(hist) {
+        return `
+            <div class="overflow-x-auto">
+            <table class="w-full max-w-xl text-xs">
+                <thead class="text-slate-400 border-b border-slate-200">
+                    <tr>
+                        <th class="px-2 py-1.5 text-start font-semibold">${tx("watch.colDay", "Tag")}</th>
+                        <th class="px-2 py-1.5 text-end font-semibold">${tx("watch.colSold", "Verkauft")}</th>
+                        <th class="px-2 py-1.5 text-end font-semibold">${tx("watch.colTotal", "Gesamt")}</th>
+                        <th class="px-2 py-1.5 text-end font-semibold">${tx("market.colPrice", "Preis")}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${hist.map(h => `
+                    <tr class="border-b border-slate-100">
+                        <td class="px-2 py-1.5 whitespace-nowrap">${day(h.day)}</td>
+                        <td class="px-2 py-1.5 text-end whitespace-nowrap font-semibold ${h.sold ? "text-emerald-600" : "text-slate-500"}">${h.is_baseline ? esc(tx("watch.start", "Start")) : num(h.sold)}</td>
+                        <td class="px-2 py-1.5 text-end whitespace-nowrap text-slate-700">${num(h.sold_total)}</td>
+                        <td class="px-2 py-1.5 text-end whitespace-nowrap text-slate-700">${eur(h.price)}</td>
+                    </tr>`).join("")}
+                </tbody>
+            </table>
+            </div>`;
+    }
+
     function historyRow(i) {
         const hist = openHistory[i.id];
         if (!hist) return "";
         const body = hist === "loading"
             ? `<span class="text-slate-400">${t("market.loadingHistory")}</span>`
             : hist.length
-                ? hist.map(h => `<span class="inline-block me-4 mb-1">${day(h.day)}: <b class="${h.sold ? "text-emerald-600" : "text-slate-500"}">${h.is_baseline ? tx("watch.start", "Start") : (h.sold ?? "—")}</b> <span class="text-slate-400">(${tx("watch.colTotal", "Gesamt")} ${h.sold_total ?? "—"}${h.price !== null ? ", " + Number(h.price).toFixed(2) + " €" : ""})</span></span>`).join("")
+                ? historyList(hist)
                 : `<span class="text-slate-400">${tx("watch.noDays", "Noch keine Daten. Die erste Erfassung läuft oder startet heute Nacht.")}</span>`;
         return `<tr class="bg-slate-50"><td></td><td colspan="8" class="px-2 py-2 text-xs">${body}</td></tr>`;
     }
