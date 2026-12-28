@@ -58,7 +58,7 @@ def test_preview_number_is_shelf_place_variants_separate(client, register):
         "Aux 8-Pin": ("920218558787", "3"),
         "Hub": ("11", "11"),
         "2 in 1": ("920262564198", "12"),
-        "Ladekabel": ("920145964090", "13"),  # after the highest, 14 stays reserved
+        "Ladekabel": ("920145964090", "4"),  # lowest free number, 14 stays reserved
     }
     assert data["changed"] == 5 and data["unchanged"] == 1
     # Preview writes nothing.
@@ -113,9 +113,9 @@ def test_preview_reads_variation_sku_and_shelf_not_parent_duplicate(client, regi
     assert mapping["USB-C auf 3,5 mm Adapter Nylon Kopfhörer Buchse – Farbe: Schwarz"] == ("13", "2")
     assert all(old != "920300611237" for old, _ in mapping.values())
     assert mapping["Hub"] == ("11", "11")
-    # No shelf: after the highest number handed out (12), not the gap at
-    # 1/2 the variations own, and 14 stays reserved for the scheduled one.
-    assert mapping["Ladekabel"] == ("920145964090", "13")
+    # No shelf: the lowest free number (6; 1-5 and 8-12 are shelf places),
+    # and 14 stays reserved for the scheduled one.
+    assert mapping["Ladekabel"] == ("920145964090", "6")
     assert "OTG geplant" not in mapping
 
 
@@ -141,7 +141,7 @@ def test_apply_renumbers_variation_products_not_parent_duplicates(client, regist
     # The parent-like duplicates and the scheduled product are untouched.
     assert sum(1 for r in rows if r.sku == "920300611237") == 2
     assert [r.sku for r in rows if r.title == "OTG geplant"] == ["14"]
-    assert [r.sku for r in rows if r.title == "Ladekabel"] == ["13"]
+    assert [r.sku for r in rows if r.title == "Ladekabel"] == ["6"]
 
 
 def test_preview_variation_shelf_text_and_ended_blockers(client, register):
@@ -184,9 +184,9 @@ def test_preview_variation_shelf_text_and_ended_blockers(client, register):
     assert [(i["old_sku"], i["new_sku"]) for i in data["items"]] == [
         ("12", "1"), ("13", "2"), ("920218558787", "3"),
         ("920131593506", "4"), ("920131669100", "5"),
+        ("920145964090", "6"),
         ("920131841385", "8"), ("920154196490", "9"),
         ("920154224545", "10"), ("11", "11"), ("920262564198", "12"),
-        ("920145964090", "13"),
     ]
     assert {f["sku"] for f in data["reserved_freed"]} == {"1", "2"}
 
@@ -248,7 +248,8 @@ def test_shelf_word_counts_but_shelf_code_does_not(client, register):
     data = client.post("/products/renumber-skus", headers=headers,
                        json={"dry_run": True}).json()
     mapping = {i["title"]: i["new_sku"] for i in data["items"]}
-    assert mapping == {"Regalprodukt": "7", "Codeprodukt": "8"}
+    # A code is no shelf number, so the product fills the lowest free one.
+    assert mapping == {"Regalprodukt": "7", "Codeprodukt": "1"}
 
 
 def test_apply_sends_each_number_to_ebay_and_saves(client, register, monkeypatch):
@@ -270,7 +271,7 @@ def test_apply_sends_each_number_to_ebay_and_saves(client, register, monkeypatch
     with SessionLocal() as db:
         skus = {p.title: p.sku for p in db.query(Product).filter_by(tenant_id=tenant_id)}
     assert skus == {"Aux Weiß": "1", "Aux Schwarz": "2", "Aux 8-Pin": "3", "Hub": "11",
-                    "2 in 1": "12", "Ladekabel": "13", "OTG geplant": "14"}
+                    "2 in 1": "12", "Ladekabel": "4", "OTG geplant": "14"}
 
 
 def test_ebay_refusal_leaves_product_unchanged_on_both_sides(client, register, monkeypatch):
@@ -289,7 +290,7 @@ def test_ebay_refusal_leaves_product_unchanged_on_both_sides(client, register, m
     # Refused product keeps its old number; the others still renumbered,
     # and no number is used twice.
     assert skus["Aux 8-Pin"] == "920218558787"
-    assert skus["Aux Weiß"] == "1" and skus["Ladekabel"] == "13"
+    assert skus["Aux Weiß"] == "1" and skus["Ladekabel"] == "4"
     assert len(set(skus.values())) == len(skus)
 
 
@@ -429,3 +430,92 @@ def test_products_page_has_renumber_button_with_confirmation():
     # (askConfirm), only then apply. Cancelling changes nothing.
     assert "/products/renumber-skus" in html
     assert "await askConfirm(" in html.split("async function renumberSkus()")[1].split("const SHOPS")[0]
+
+
+def _petar_verified_shape(client, register):
+    """Verified live shape, read-only diagnosis 2026-12-29: the aux
+    variations have NO shelf place at all (REGALPLATZ "—", Weiß SKU 12,
+    Schwarz SKU 13, qty 100 each); shelf products 3,4,5,8,9,10,11,12;
+    Ladekabel without shelf; ended products on shelf 6 and 2 with long
+    SKUs; scheduled OTG Kartenleser SKU 14 in the ended tab; deactivated
+    SKUs 8PIN-35MM-WEISS and 123 (shelf A3-45). No product holds SKU
+    "1" or "2". The old plan deferred no-shelf products after the
+    highest number, so the preview showed Schwarz 13->15, Weiß 12->16
+    and Ladekabel 13 while 1 and 2 stood empty."""
+    headers, _ = register()
+    tenant_id = _tenant(client, headers)
+    item = "920300611237"
+    title = "USB-C auf 3,5 mm Adapter Nylon Kopfhörer Buchse"
+    with SessionLocal() as db:
+        _account(db, tenant_id)
+        _product(db, tenant_id, "12", f"{title} – Farbe: Weiß",
+                 ebay_item_id=item, stock_quantity=100)
+        _product(db, tenant_id, "13", f"{title} – Farbe: Schwarz",
+                 ebay_item_id=item, stock_quantity=100)
+        _product(db, tenant_id, "920218558787", "Aux 8-Pin", shelf_location="3", ebay_item_id="920218558787")
+        _product(db, tenant_id, "920131593506", "8-Pin Buchse", shelf_location="4", ebay_item_id="920131593506")
+        _product(db, tenant_id, "920131669100", "USB-C Stecker", shelf_location="5", ebay_item_id="920131669100")
+        _product(db, tenant_id, "920131841385", "USB-C Buchse", shelf_location="8", ebay_item_id="920131841385")
+        _product(db, tenant_id, "920154196490", "SD Kartenleser", shelf_location="9", ebay_item_id="920154196490")
+        _product(db, tenant_id, "920154224545", "3in1 Kartenleser", shelf_location="10", ebay_item_id="920154224545")
+        _product(db, tenant_id, "11", "Hub", shelf_location="11", ebay_item_id="920259331290")
+        _product(db, tenant_id, "920262564198", "2 in 1", shelf_location="12", ebay_item_id="920262564198")
+        _product(db, tenant_id, "920145964090", "Ladekabel", ebay_item_id="920145964090")
+        # Ended, shelf 6 and 2, long SKUs: not renumbered, no number held.
+        _product(db, tenant_id, "920179866330", "Beendet Regal 6", shelf_location="6",
+                 ebay_item_id="920179866330", stock_quantity=0,
+                 ebay_ended_at=datetime.now(timezone.utc))
+        _product(db, tenant_id, "920123322554", "Beendet Regal 2", shelf_location="2",
+                 ebay_item_id="920123322554", stock_quantity=0,
+                 ebay_ended_at=datetime.now(timezone.utc))
+        _product(db, tenant_id, "14", "OTG geplant", ebay_item_id="920302291835",
+                 ebay_ended_at=datetime.now(timezone.utc),
+                 ebay_listing_end_at=datetime(2027, 1, 5, tzinfo=timezone.utc))
+        _product(db, tenant_id, "8PIN-35MM-WEISS", "Deaktiviert Weiß", active=False)
+        _product(db, tenant_id, "123", "Mobil", shelf_location="A3-45", active=False)
+    return headers, tenant_id
+
+
+def test_preview_no_shelf_variants_fill_from_one(client, register):
+    headers, _ = _petar_verified_shape(client, register)
+    data = client.post("/products/renumber-skus", headers=headers,
+                       json={"dry_run": True}).json()
+    # Numbers start at 1 and go up, Weiß before Schwarz; 7 stays free
+    # (no product for it), the scheduled 14 is not in the preview.
+    assert [(i["old_sku"], i["new_sku"]) for i in data["items"]] == [
+        ("12", "1"), ("13", "2"), ("920218558787", "3"),
+        ("920131593506", "4"), ("920131669100", "5"),
+        ("920145964090", "6"), ("920131841385", "8"),
+        ("920154196490", "9"), ("920154224545", "10"),
+        ("11", "11"), ("920262564198", "12"),
+    ]
+    assert data["reserved_freed"] == []
+
+
+def test_apply_no_shelf_number_becomes_shelf_place(client, register, monkeypatch):
+    headers, tenant_id = _petar_verified_shape(client, register)
+    calls = []
+    monkeypatch.setattr(ebay_listing_service, "revise_sku",
+                        lambda a, db, item, old, new: calls.append((item, old, new)) or None)
+    data = client.post("/products/renumber-skus", headers=headers,
+                       json={"dry_run": False}).json()
+    assert data["failed"] == [] and data["skipped"] == []
+    assert ("920300611237", "12", "1") in calls
+    assert ("920300611237", "13", "2") in calls
+    assert all(item != "920302291835" for item, _, _ in calls)
+    with SessionLocal() as db:
+        rows = {r.title: (r.sku, r.shelf_location)
+                for r in db.query(Product).filter_by(tenant_id=tenant_id)}
+    title = "USB-C auf 3,5 mm Adapter Nylon Kopfhörer Buchse"
+    # The number became the shelf place for the three no-shelf products.
+    assert rows[f"{title} – Farbe: Weiß"] == ("1", "1")
+    assert rows[f"{title} – Farbe: Schwarz"] == ("2", "2")
+    assert rows["Ladekabel"] == ("6", "6")
+    # Entered shelf places and non-offered products are untouched.
+    assert rows["Hub"] == ("11", "11")
+    assert rows["Mobil"] == ("123", "A3-45")
+    assert rows["OTG geplant"][0] == "14"
+    assert rows["Beendet Regal 6"] == ("920179866330", "6")
+    assert rows["Beendet Regal 2"] == ("920123322554", "2")
+    skus = [sku for sku, _ in rows.values()]
+    assert len(set(skus)) == len(skus)
