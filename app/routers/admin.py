@@ -1,9 +1,7 @@
 import re
 import secrets
-import uuid
 from datetime import datetime, timezone
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import func
@@ -45,15 +43,12 @@ from app.routers.plans import DEFAULT_SITE_PAGES, _get_or_create_page
 from app.services.billing_service import (
     cancel_invoice, deliver_invoice, issue_invoice, stored_pdf, subscription_description,
 )
+from app.services import uploaded_images
 from app.services.customer_deal import price_for
 from app.services.email_service import send_affiliate_password_email
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
-# Reuses the same Supabase bucket product images already go into (see
-# app/routers/uploads.py) rather than requiring a second bucket to be
-# created in the Supabase dashboard just for one logo file.
-LOGO_BUCKET = "product-images"
 ALLOWED_LOGO_TYPES = {"image/jpeg", "image/png", "image/webp", "image/svg+xml"}
 
 
@@ -165,8 +160,9 @@ def remove_logo(
     current_user: User = Depends(get_current_superadmin),
     db: Session = Depends(get_db),
 ):
-    """Goes back to the built-in logo. The uploaded file stays in storage; the next upload overwrites it."""
+    """Goes back to the built-in logo and deletes the uploaded picture."""
     settings_row = _get_or_create_settings(db)
+    uploaded_images.discard(db, settings_row.logo_url, "logo")
     settings_row.logo_url = None
     settings_row.logo_height = None
     db.commit()
@@ -180,41 +176,25 @@ async def upload_logo(
     current_user: User = Depends(get_current_superadmin),
     db: Session = Depends(get_db),
 ):
+    """The site logo is kept in the database and served by NettoDesk itself
+    (app/services/uploaded_images.py), like the profile and product pictures,
+    so no upload depends on the external file storage any more."""
     if file.content_type not in ALLOWED_LOGO_TYPES:
         raise HTTPException(status_code=400, detail="Nur JPEG, PNG, WEBP oder SVG erlaubt.")
 
     contents = await file.read()
     if len(contents) > 2 * 1024 * 1024:  # 2 MB - a logo has no reason to be bigger
         raise HTTPException(status_code=400, detail="Datei zu groß (max. 2 MB).")
-
-    extension = file.filename.rsplit(".", 1)[-1] if "." in file.filename else "png"
-    # Fixed path (not a random uuid) so re-uploading the logo simply
-    # overwrites the previous one instead of accumulating old files.
-    path = f"site/logo.{extension}"
-
-    upload_url = f"{settings.supabase_url}/storage/v1/object/{LOGO_BUCKET}/{path}"
-
-    async with httpx.AsyncClient() as client:
-        response = await client.post(
-            upload_url,
-            content=contents,
-            headers={
-                "Authorization": f"Bearer {settings.supabase_service_key}",
-                "apikey": settings.supabase_service_key,
-                "Content-Type": file.content_type,
-                "x-upsert": "true",  # overwrite if a logo was already uploaded at this path
-            },
-        )
-
-    if response.status_code not in (200, 201):
-        raise HTTPException(status_code=502, detail="Logo-Upload fehlgeschlagen.")
-
-    # Cache-bust: without a changing query string, browsers/CDNs would keep
-    # showing the old logo image at the same URL after a re-upload.
-    public_url = f"{settings.supabase_url}/storage/v1/object/public/{LOGO_BUCKET}/{path}?v={uuid.uuid4().hex[:8]}"
+    try:
+        uploaded_images.check(contents, file.content_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     settings_row = _get_or_create_settings(db)
-    settings_row.logo_url = public_url
+    # The replaced logo goes away with the same commit; an address from the
+    # old external storage names nothing here and is left alone.
+    uploaded_images.discard(db, settings_row.logo_url, "logo")
+    settings_row.logo_url = uploaded_images.store(db, None, "logo", contents, file.content_type)
     db.commit()
     db.refresh(settings_row)
     return settings_row
