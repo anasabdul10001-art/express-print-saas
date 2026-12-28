@@ -81,6 +81,10 @@ def _run_accounts(db: Session, tenant_id, accounts: list, result: dict) -> None:
             found = ebay_listing_service.fetch_active_listings(account, db)
             imported = ebay_listing_service.import_listings(account, tenant_id, db, found)
             result["new_products"] += imported["products_created"]
+            for failed in imported.get("sku_not_sent", []):
+                result["errors"].append(
+                    f"Kurze Nummer {failed['sku']} für Angebot {failed['item_id']} "
+                    f"wurde bei eBay nicht gesetzt: {failed['error']}")
             listings += found
         except Exception as exc:  # one broken account must not stop the others
             db.rollback()

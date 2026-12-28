@@ -37,7 +37,21 @@ def _setup(register, client, monkeypatch, text=XML):
         db.add(EbayAccount(id=uuid.uuid4(), tenant_id=tenant_id, environment="PRODUCTION", status="CONNECTED"))
         db.commit()
     monkeypatch.setattr(ebay_listing_service.ebay_oauth_service, "get_valid_access_token", lambda a, d: "t")
-    monkeypatch.setattr(ebay_listing_service.httpx, "post", lambda *a, **k: _Resp(text))
+
+    def fake_post(url, headers=None, content=None, timeout=None):
+        # A listing without SKU gets a short number, sent to eBay right away:
+        # GetItem (no variations) and the Revise call answer like eBay would.
+        if content and "GetItemRequest" in content:
+            return _Resp('<?xml version="1.0"?><GetItemResponse '
+                         'xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack>'
+                         '<Item><ItemID>222</ItemID></Item></GetItemResponse>')
+        if content and "ReviseFixedPriceItemRequest" in content:
+            return _Resp('<?xml version="1.0"?><ReviseFixedPriceItemResponse '
+                         'xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack>'
+                         '</ReviseFixedPriceItemResponse>')
+        return _Resp(text)
+
+    monkeypatch.setattr(ebay_listing_service.httpx, "post", fake_post)
     return headers, tenant_id
 
 
@@ -49,7 +63,9 @@ def test_import_creates_products_from_listings(register, client, monkeypatch):
         kabel = db.query(Product).filter_by(tenant_id=tenant_id, sku="KAB-1").one()
         assert kabel.title == "USB-C Kabel" and float(kabel.selling_price) == 3.59
         assert kabel.stock_quantity == 6 and kabel.image_url == "https://img/1.jpg"
-        assert db.query(Product).filter_by(tenant_id=tenant_id, sku="222").one()  # item number fallback
+        # No own SKU at eBay: a short number, not the long item number.
+        adapter = db.query(Product).filter_by(tenant_id=tenant_id, ebay_item_id="222").one()
+        assert adapter.sku == "1"
 
 
 def test_import_is_repeatable_and_keeps_existing_products(register, client, monkeypatch):

@@ -553,18 +553,26 @@ def import_products(
     if not accounts:
         raise HTTPException(status_code=400, detail="Kein verbundenes eBay-Konto gefunden.")
 
-    total = {"listings_found": 0, "products_created": 0, "already_known": 0}
+    total = {"listings_found": 0, "products_created": 0, "already_known": 0,
+             "short_numbers_assigned": 0}
     errors = []
+    failed_accounts = 0
     for account in accounts:
         try:
             with live_sync.lock_for(current_user.tenant_id):
                 result = ebay_listing_service.import_listings(account, current_user.tenant_id, db)
         except (ValueError, httpx.HTTPError) as exc:
+            failed_accounts += 1
             errors.append(f"{account.ebay_user_id or 'eBay'}: {exc}")
             continue
         for key in total:
-            total[key] += result[key]
-    if errors and len(errors) == len(accounts):
+            total[key] += result.get(key, 0)
+        for failed in result.get("sku_not_sent", []):
+            errors.append(
+                f"Kurze Nummer {failed['sku']} für „{failed['title']}“ wurde in NettoDesk "
+                f"vergeben, aber eBay hat sie nicht übernommen: {failed['error']} "
+                "Mit „Kurze SKU-Nummern vergeben“ erneut senden.")
+    if failed_accounts and failed_accounts == len(accounts):
         raise HTTPException(status_code=502, detail=f"eBay-Import fehlgeschlagen: {'; '.join(errors)}")
     total["errors"] = errors
     return total

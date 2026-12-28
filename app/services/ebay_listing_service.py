@@ -364,7 +364,9 @@ def import_listings(account: EbayAccount, tenant_id: UUID, db: Session,
     variation_item_ids = {p.ebay_item_id for p in all_products
                           if p.ebay_item_id and p.sku != p.ebay_item_id
                           and p.merged_into is None}
-    created = skipped = 0
+    created = skipped = short_numbers = 0
+    sku_not_sent = []
+    assigned: set[str] = set()
     for listing in listings:
         sku = listing["sku"] or listing["item_id"]
         # The variations of this listing are already products here (matched
@@ -391,6 +393,18 @@ def import_listings(account: EbayAccount, tenant_id: UUID, db: Session,
                 known.image_url = listing["image_url"]
             skipped += 1
             continue
+        if not listing["sku"] or listing["sku"] == listing["item_id"]:
+            # No own SKU at eBay: a short number (1, 2, 3, ...) instead of
+            # the long item number, sent to the listing right away so the
+            # order lines and the shipping label carry the short number.
+            # A trader's real SKU is never overwritten. If eBay refuses,
+            # the product keeps the short number in NettoDesk (orders
+            # still match it by item number) and the failure is reported,
+            # never silent; "Kurze SKU-Nummern vergeben" re-sends it.
+            from app.services import sku_number_service
+            sku = sku_number_service.next_number(db, tenant_id, assigned | existing)
+            assigned.add(sku)
+            short_numbers += 1
         product = Product(
             tenant_id=tenant_id,
             sku=sku,
@@ -404,12 +418,26 @@ def import_listings(account: EbayAccount, tenant_id: UUID, db: Session,
         products[sku] = product
         existing.add(sku)
         created += 1
+        if sku in assigned:
+            # Committed first, so a refused send (and its rollback) can
+            # never take the products created before it with it.
+            db.commit()
+            try:
+                error = revise_sku(account, db, listing["item_id"],
+                                   listing["sku"] or listing["item_id"], sku)
+            except Exception as exc:  # token/network/eBay refusal text
+                db.rollback()
+                error = str(exc)[:300]
+            if error is not None:
+                sku_not_sent.append({"item_id": listing["item_id"], "sku": sku,
+                                     "title": listing["title"], "error": error})
     # A duplicate parent an earlier import created next to the variations
     # is merged away now that the listing is seen again.
     parents_merged = listing_group_service.merge_duplicate_parents(db, tenant_id)
     db.commit()
     return {"listings_found": len(listings), "products_created": created, "already_known": skipped,
-            "stock_linked": stock_linked, "parents_merged": parents_merged}
+            "stock_linked": stock_linked, "parents_merged": parents_merged,
+            "short_numbers_assigned": short_numbers, "sku_not_sent": sku_not_sent}
 
 
 def end_listing(account: EbayAccount, db: Session, item_id: str) -> None:

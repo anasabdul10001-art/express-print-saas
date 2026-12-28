@@ -212,6 +212,10 @@
                 <button type="button" onclick="openStockForm()" class="tool-btn" title="Ware erfassen, die noch nicht angeboten wird.">
                     <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg></span><span>Ware ins Lager legen</span>
                 </button>
+                <button type="button" id="renumber-skus-btn" onclick="renumberSkus()" class="tool-btn"
+                        title="Jedes angebotene Produkt bekommt eine kurze Nummer (1, 2, 3 …; der Regalplatz, wo einer eingetragen ist) statt der langen eBay-Artikelnummer. Die Nummern werden auch bei eBay gesetzt.">
+                    <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg></span><span>Kurze SKU-Nummern vergeben</span>
+                </button>
                 <a href="purchases.html" class="tool-btn">
                     <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2v20l3-2 3 2 2-2 2 2 3-2 3 2V2l-3 2-3-2-2 2-2-2-3 2z"/><path d="M8 9h8"/><path d="M8 14h6"/></svg></span><span>Lieferantenrechnung erfassen</span>
                 </a>
@@ -1362,7 +1366,7 @@
                     if (!upload.ok) { showBanner("Das Bild wurde nicht hochgeladen: " + (result.detail || upload.status), true); return; }
                     image_url = result.url || result.image_url;
                 }
-                const body = { title: value("st-title"), sku: value("st-sku") || "LAGER-" + Date.now().toString().slice(-8),
+                const body = { title: value("st-title"), sku: value("st-sku") || null,
                     stock_quantity: Number(value("st-quantity")), purchase_price: value("st-price") === "" ? null : value("st-price"),
                     acquired_on: value("st-date") || null, image_url, unlisted: true };
                 const response = await fetch(`${API_URL}/products`, { method: "POST", headers: authHeaders(true), body: JSON.stringify(body) });
@@ -1688,6 +1692,54 @@
                 }
             } catch (err) {
                 showBanner("Serverfehler, bitte erneut versuchen.", true);
+            }
+        }
+
+        // Short numbers instead of the long eBay item number as SKU. The
+        // preview mapping is shown in the in-page confirmation; cancelling
+        // changes nothing. Applying sends every number to eBay as well.
+        async function renumberSkus() {
+            const btn = document.getElementById("renumber-skus-btn");
+            btn.disabled = true;
+            try {
+                const call = async dryRun => {
+                    const response = await fetch(`${API_URL}/products/renumber-skus`, {
+                        method: "POST", headers: authHeaders(true),
+                        body: JSON.stringify({ dry_run: dryRun }) });
+                    if (response.status === 401) { logout(); return null; }
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) { showBanner(data.detail || "Fehler", true); return null; }
+                    return data;
+                };
+                const preview = await call(true);
+                if (!preview) return;
+                if (!preview.items.length) { showBanner("Keine angebotenen Produkte zum Nummerieren.", true); return; }
+                const lines = preview.items.map(i =>
+                    `${i.old_sku} → ${i.new_sku}  ${String(i.title || "").slice(0, 60)}${i.changed ? "" : " (bleibt)"}`);
+                const ok = await askConfirm(
+                    "Jedes angebotene Produkt bekommt eine kurze Nummer statt der langen " +
+                    "eBay-Artikelnummer. Wo ein Regalplatz eingetragen ist, ist die Nummer " +
+                    "der Regalplatz. Die Nummern werden auch bei eBay gesetzt, damit sie auf " +
+                    "dem Versandetikett stehen.\n\n" + lines.join("\n") +
+                    `\n\n${preview.changed} Nummer(n) ändern sich, ${preview.unchanged} bleiben. Fortfahren?`);
+                if (!ok) return;
+                const data = await call(false);
+                if (!data) return;
+                await loadProducts();
+                const problems = [...(data.failed || []), ...(data.skipped || [])];
+                if (problems.length) {
+                    await ndAlert(
+                        `${data.changed} Nummer(n) geändert, ${data.unchanged} unverändert. ` +
+                        "Diese Produkte behalten ihre bisherige Nummer, weil eBay die Änderung " +
+                        "nicht übernommen hat:\n\n" +
+                        problems.map(p => `${p.old_sku}  ${String(p.title || "").slice(0, 60)}\n${p.error || ""}`).join("\n\n"));
+                } else {
+                    showBanner(`${data.changed} kurze Nummer(n) vergeben und bei eBay gesetzt, ${data.unchanged} unverändert.`, false);
+                }
+            } catch (err) {
+                showBanner("Serverfehler, bitte erneut versuchen.", true);
+            } finally {
+                btn.disabled = false;
             }
         }
 

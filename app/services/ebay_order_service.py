@@ -342,17 +342,37 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                 if sku
                 else None
             )
+            if not product and sku and sku == line_item.get("legacyItemId"):
+                # The listing has no SKU at eBay, but NettoDesk already gave
+                # the product a short number: match it by item number
+                # instead of creating a second product with the long number.
+                # Only when exactly one product belongs to the listing --
+                # variations share the item number and are matched by SKU.
+                by_item = (
+                    db.query(Product)
+                    .filter(Product.tenant_id == tenant_id,
+                            Product.ebay_item_id == sku,
+                            Product.merged_into.is_(None))
+                    .all()
+                )
+                if len(by_item) == 1:
+                    product = by_item[0]
 
             if not product and sku:
                 # An unknown product must not hide a real sale: create it from
                 # the order line (no purchase price yet, so no profit figure
                 # until the seller fills it in) and import the order normally.
+                # A line without its own SKU gets a short number, not the
+                # long item number; the item number is kept for matching.
+                from app.services import sku_number_service
+                own_sku = line_item.get("sku")
                 product = Product(
                     tenant_id=tenant_id,
-                    sku=sku,
+                    sku=own_sku or sku_number_service.next_number(db, tenant_id),
                     title=(line_item.get("title") or sku)[:255],
                     selling_price=_unit_price(line_item, quantity),
                     stock_quantity=0,
+                    ebay_item_id=line_item.get("legacyItemId"),
                 )
                 db.add(product)
                 db.flush()
