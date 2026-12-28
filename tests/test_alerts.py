@@ -141,3 +141,76 @@ def test_ebay_fulfilled_orders_become_shipped():
     canceled = Order(status="canceled")
     _apply_fulfillment(canceled, {"orderFulfillmentStatus": "FULFILLED"})
     assert canceled.status == "canceled"
+
+
+def test_weak_listing_warns_before_renewal(client, register):
+    headers, _ = register()
+    soon = _product(client, headers, "SOON", 100)      # ends in 2 days, 0 sold
+    later = _product(client, headers, "LATER", 100)    # ends in 6 days, 1 sold
+    strong = _product(client, headers, "STRONG", 100)  # ends in 2 days, sells well
+    far = _product(client, headers, "FAR", 100)        # ends in 20 days, 0 sold
+    _order(client, headers, later, 1, ref="w1")
+    _order(client, headers, strong, 5, ref="w2")
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        for pid, days, item in ((soon, 2, "111111111111"), (later, 6, "222222222222"),
+                                (strong, 2, "333333333333"), (far, 20, "444444444444")):
+            product = db.get(Product, pid)
+            product.ebay_item_id = item
+            product.ebay_listing_end_at = now + timedelta(days=days, hours=1)
+        db.commit()
+    alerts = _alerts(client, headers)
+    assert alerts["weak_listing_soon"]["severity"] == "critical"
+    assert alerts["weak_listing_soon"]["links"] == [f"products.html?product={soon}&weak=1"]
+    assert "nur 0 verkauft" in alerts["weak_listing_soon"]["items"][0]
+    assert alerts["weak_listing"]["links"] == [f"products.html?product={later}&weak=1"]
+    assert "nur 1 verkauft" in alerts["weak_listing"]["items"][0]
+
+
+def test_weak_listing_variations_warn_once(client, register):
+    headers, _ = register()
+    white = _product(client, headers, "W-1", 100)
+    black = _product(client, headers, "B-1", 100)
+    _order(client, headers, white, 1, ref="v1")
+    _order(client, headers, black, 1, ref="v2")  # together 2 sold: still weak, one warning
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        for pid in (white, black):
+            product = db.get(Product, pid)
+            product.ebay_item_id = "555555555555"
+            product.ebay_listing_end_at = now + timedelta(days=5, hours=1)
+        db.commit()
+    alert = _alerts(client, headers)["weak_listing"]
+    assert alert["count"] == 1 and "nur 2 verkauft" in alert["items"][0]
+
+
+def test_listing_end_time_is_parsed_and_stored(client, register):
+    from app.services import ebay_ended_service, ebay_listing_service
+
+    xml = """<?xml version="1.0"?><GetMyeBaySellingResponse xmlns="urn:ebay:apis:eBLBaseComponents">
+    <Ack>Success</Ack><ActiveList><PaginationResult><TotalNumberOfPages>1</TotalNumberOfPages></PaginationResult>
+    <ItemArray><Item><ItemID>123456789012</ItemID><SKU>ABC</SKU><Title>T</Title>
+    <Quantity>10</Quantity><QuantityAvailable>9</QuantityAvailable>
+    <SellingStatus><CurrentPrice>2.99</CurrentPrice><QuantitySold>1</QuantitySold></SellingStatus>
+    <ListingDetails><StartTime>2026-12-01T10:00:00.000Z</StartTime>
+    <EndTime>2027-01-01T10:00:00.000Z</EndTime></ListingDetails></Item></ItemArray></ActiveList>
+    </GetMyeBaySellingResponse>"""
+    listings, _ = ebay_listing_service.parse_active_list(xml)
+    assert listings[0]["end_time"] == datetime(2027, 1, 1, 10, tzinfo=timezone.utc)
+
+    headers, _ = register()
+    pid = _product(client, headers, "ABC", 10)
+    tenant_id = client.get("/auth/me", headers=headers).json()["tenant_id"]
+    with SessionLocal() as db:
+        ebay_ended_service.update(db, tenant_id, listings)
+        product = db.get(Product, pid)
+        assert product.ebay_listing_end_at == datetime(2027, 1, 1, 10, tzinfo=timezone.utc)
+
+
+def test_editor_xml_carries_title_and_description():
+    from app.services import ebay_listing_editor
+
+    xml = ebay_listing_editor.build_xml("123", [], None, None, None,
+                                        title="Neuer Titel", description="Text ]]> mehr")
+    assert "<Title>Neuer Titel</Title>" in xml
+    assert "<Description><![CDATA[Text ]]]]><![CDATA[> mehr]]></Description>" in xml

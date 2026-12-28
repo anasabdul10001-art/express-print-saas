@@ -8,6 +8,7 @@ created, with the listing price and the quantity eBay still has available.
 """
 
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from xml.sax.saxutils import escape
 from decimal import Decimal, InvalidOperation
 from uuid import UUID
@@ -44,6 +45,13 @@ def _text(node, path):
     return found.text.strip() if found is not None and found.text else None
 
 
+def _time(value):
+    try:
+        return datetime.fromisoformat((value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 def _int(value, default=0):
     try:
         return max(int(value), 0)
@@ -78,6 +86,9 @@ def parse_active_list(xml_text: str) -> tuple[list[dict], int]:
                 "price": price,
                 "available": _int(_text(item, "e:QuantityAvailable"), max(quantity - sold, 0)),
                 "image_url": _text(item, "e:PictureDetails/e:GalleryURL"),
+                "sold": sold,
+                "start_time": _time(_text(item, "e:ListingDetails/e:StartTime")),
+                "end_time": _time(_text(item, "e:ListingDetails/e:EndTime")),
                 "variations": len(item.findall("e:Variations/e:Variation", NS)),
                 "variation_skus": [_text(v, "e:SKU") for v in item.findall("e:Variations/e:Variation", NS)
                                    if _text(v, "e:SKU")],
@@ -156,6 +167,7 @@ def get_item_variations(account: EbayAccount, db: Session, item_id: str) -> dict
         "sold": _text(item, "e:SellingStatus/e:QuantitySold"),
         "listing_type": _text(item, "e:ListingType"),
         "title": _text(item, "e:Title"),
+        "description": _text(item, "e:Description"),
         "pictures": _urls(item, "e:PictureDetails/e:PictureURL"),
         "picture_name": _text(item, "e:Variations/e:Pictures/e:VariationSpecificName"),
         "picture_sets": {
@@ -326,3 +338,23 @@ def import_listings(account: EbayAccount, tenant_id: UUID, db: Session,
     db.commit()
     return {"listings_found": len(listings), "products_created": created, "already_known": skipped,
             "stock_linked": stock_linked}
+
+
+def end_listing(account: EbayAccount, db: Session, item_id: str) -> None:
+    """Ends one live fixed-price listing at eBay (EndFixedPriceItem), so it does
+    not renew and no further insertion fee is charged. Raises ValueError."""
+    token = ebay_oauth_service.get_valid_access_token(account, db)
+    xml = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<EndFixedPriceItemRequest xmlns="urn:ebay:apis:eBLBaseComponents">'
+        f"<ItemID>{escape(item_id)}</ItemID><EndingReason>NotAvailable</EndingReason>"
+        "</EndFixedPriceItemRequest>"
+    )
+    resp = httpx.post(TRADING_URL[account.environment], headers=_headers(token, "EndFixedPriceItem"),
+                      content=xml, timeout=30.0)
+    if resp.status_code != 200:
+        raise ValueError(f"HTTP {resp.status_code}")
+    root = ET.fromstring(resp.text)
+    if _text(root, "e:Ack") not in ("Success", "Warning"):
+        raise ValueError(_text(root, "e:Errors/e:LongMessage")
+                         or _text(root, "e:Errors/e:ShortMessage") or "unknown")

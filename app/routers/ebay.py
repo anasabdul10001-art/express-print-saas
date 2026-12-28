@@ -351,6 +351,8 @@ class ListingEditIn(BaseModel):
     pictures: list[str] | None = None
     picture_name: str | None = None
     picture_sets: dict[str, list[str]] | None = None
+    title: str | None = None
+    description: str | None = None
 
 
 @router.post("/listing-editor/{product_id}")
@@ -376,7 +378,10 @@ def save_listing(
                 info = ebay_listing_service.get_item_variations(account, db, payload.item_id)
                 sent = ebay_listing_editor.apply(
                     account, db, payload.item_id, info, changes,
-                    payload.pictures, payload.picture_name, payload.picture_sets)
+                    payload.pictures, payload.picture_name, payload.picture_sets,
+                    payload.title, payload.description)
+                if sent.get("title"):
+                    product.title = sent["title"][:500]
                 if sent["pictures"]:
                     product.image_url = sent["pictures"][0][:1000]
                 if sent["todo"]:
@@ -389,6 +394,42 @@ def save_listing(
                 live_sync.postpone(current_user.tenant_id)
             return {"item_id": payload.item_id, "stock_quantity": product.stock_quantity,
                     "selling_price": str(product.selling_price) if product.selling_price is not None else None}
+        except (ValueError, httpx.HTTPError, ET.ParseError) as exc:
+            errors.append(str(exc))
+    raise HTTPException(status_code=502, detail="; ".join(errors) or "Kein passendes eBay-Angebot gefunden.")
+
+
+@router.post("/end-listing/{product_id}")
+def end_listing(
+    product_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Ends the product's live eBay listing now, so it does not renew and no
+    further insertion fee is charged. Only on the seller's explicit click."""
+    from datetime import datetime, timezone
+
+    product = _own_product(db, current_user, product_id)
+    accounts = _connected_accounts(current_user, db).all()
+    if not accounts:
+        raise HTTPException(status_code=400, detail="Kein verbundenes eBay-Konto gefunden.")
+    errors = []
+    for account in accounts:
+        try:
+            item_id = _listing_of(account, db, product)
+            if not item_id:
+                continue
+            with live_sync.lock_for(current_user.tenant_id):
+                ebay_listing_service.end_listing(account, db, item_id)
+                siblings = db.query(Product).filter(
+                    Product.tenant_id == current_user.tenant_id,
+                    Product.ebay_item_id == item_id).all()
+                for sibling in siblings or [product]:
+                    sibling.ebay_ended_at = datetime.now(timezone.utc)
+                    sibling.ebay_listing_end_at = None
+                db.commit()
+                live_sync.postpone(current_user.tenant_id)
+            return {"item_id": item_id, "ended": True}
         except (ValueError, httpx.HTTPError, ET.ParseError) as exc:
             errors.append(str(exc))
     raise HTTPException(status_code=502, detail="; ".join(errors) or "Kein passendes eBay-Angebot gefunden.")

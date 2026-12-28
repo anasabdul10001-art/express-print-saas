@@ -36,7 +36,10 @@ MAX_ITEMS = 5              # per alert in the e-mail
 MAX_ITEMS_PAGE = 50        # per alert behind the bell
 RETURN_URGENT_HOURS = 48    # a return or inquiry that has to be answered this soon is critical
 WATCH_RECENT_DAYS = 2      # watch alerts only for what the last two nightly reads found
-SPIKE_MIN_SOLD = 5         # a watched seller's listing that sold at least this many since the read before
+SPIKE_MIN_SOLD = 5
+WEAK_LISTING_DAYS = 7      # warn this long before a listing ends / renews (insertion fee)
+WEAK_LISTING_URGENT_DAYS = 3
+WEAK_LISTING_MAX_SOLD = 2  # "weak": at most this many units sold in SALES_WINDOW_DAYS         # a watched seller's listing that sold at least this many since the read before
 BERLIN = ZoneInfo("Europe/Berlin")
 SEVERITY_ORDER = {"critical": 0, "warning": 1, "info": 2}
 
@@ -259,6 +262,43 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items:
     if low:
         alerts.append(_listed("low_stock", "warning", "Bestand wird bald knapp",
                               [(text, key) for _, text, key in sorted(low)], "products.html", "product"))
+
+    # Listings that end / renew soon (renewal costs an insertion fee) but barely
+    # sell: warn in time to change price, pictures, title or end the listing.
+    # Computed on demand like every alert, so it shows from 7 days before the
+    # end, turns critical at 3 days, and disappears once renewed or ended -
+    # no stored state, no repeated notifications. Variation products of one
+    # listing count together and warn once.
+    weak_soon, weak_later = [], []
+    by_listing: dict = {}
+    for product in products:
+        end = getattr(product, "ebay_listing_end_at", None)
+        if not end:
+            continue
+        left = _aware(end) - now
+        if not timedelta(0) < left <= timedelta(days=WEAK_LISTING_DAYS):
+            continue
+        key = product.ebay_item_id or str(product.id)
+        entry = by_listing.setdefault(key, {"product": product, "left": left, "end": _aware(end), "sold": 0})
+        entry["sold"] += sold.get(product.id, 0)
+    for entry in by_listing.values():
+        if entry["sold"] > WEAK_LISTING_MAX_SOLD:
+            continue
+        product, left = entry["product"], entry["left"]
+        days = max(left.days + (1 if left.seconds else 0), 1)
+        until = entry["end"].astimezone(BERLIN)
+        text = (f"{_short(product.title)}: endet in {days} Tg. ({until:%d.%m.}), "
+                f"nur {entry['sold']} verkauft in {SALES_WINDOW_DAYS} Tg. – "
+                f"Preis/Bilder/Titel ändern oder vor der Verlängerung beenden")
+        target = (text, f"products.html?product={product.id}&weak=1")
+        (weak_soon if left <= timedelta(days=WEAK_LISTING_URGENT_DAYS) else weak_later).append((left, target))
+    for kind, severity, rows in (("weak_listing_soon", "critical", weak_soon),
+                                 ("weak_listing", "warning", weak_later)):
+        if rows:
+            items = [target for _, target in sorted(rows, key=lambda row: row[0])]
+            alerts.append(_alert(kind, severity,
+                                 "Angebote mit schwachen Verkäufen enden bald (Verlängerung kostet Gebühr)",
+                                 items, items[0][1]))
 
     refused = db.query(Product.title, Product.id, ChannelStock.message).join(
         ChannelStock, ChannelStock.product_id == Product.id).filter(

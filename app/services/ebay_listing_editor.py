@@ -1,4 +1,4 @@
-"""Edits one live eBay listing from NettoDesk: pictures, and price / quantity per
+"""Edits one live eBay listing from NettoDesk: title, description, pictures, and price / quantity per
 variation (colour, size ...). Everything goes into ONE revise call, so eBay takes
 all of it or none of it.
 
@@ -113,7 +113,8 @@ def _picture_urls_xml(urls: list[str]) -> str:
     return "".join(f"<PictureURL>{escape(u)}</PictureURL>" for u in urls)
 
 
-def plan(info: dict, changes: list[dict], pictures, picture_name, picture_sets) -> list[tuple]:
+def plan(info: dict, changes: list[dict], pictures, picture_name, picture_sets,
+         title=None, description=None) -> list[tuple]:
     """Checks the requested changes against what eBay has now. Returns
     [(current variation, new price or None, new quantity or None)]. Raises ValueError."""
     current = {_key(v.get("sku"), v["specifics"]): v for v in info["variations"]}
@@ -136,6 +137,10 @@ def plan(info: dict, changes: list[dict], pictures, picture_name, picture_sets) 
                                  "Bitte den Editor neu öffnen.")
         todo.append((variation, price, quantity))
 
+    if title is not None and not (1 <= len(title.strip()) <= 140):
+        raise ValueError("Der Titel braucht 1 bis 140 Zeichen.")
+    if description is not None and not description.strip():
+        raise ValueError("Die Beschreibung darf nicht leer sein.")
     if pictures is not None:
         if not pictures:
             raise ValueError("Das Angebot braucht mindestens ein Bild.")
@@ -156,8 +161,13 @@ def plan(info: dict, changes: list[dict], pictures, picture_name, picture_sets) 
     return todo
 
 
-def build_xml(item_id: str, todo: list[tuple], pictures, picture_name, picture_sets) -> str:
+def build_xml(item_id: str, todo: list[tuple], pictures, picture_name, picture_sets,
+              title=None, description=None) -> str:
     body = f"<ItemID>{escape(item_id)}</ItemID>"
+    if title is not None:
+        body += f"<Title>{escape(title.strip())}</Title>"
+    if description is not None:
+        body += f"<Description><![CDATA[{description.replace(']]>', ']]]]><![CDATA[>')}]]></Description>"
     if pictures is not None:
         body += f"<PictureDetails>{_picture_urls_xml(pictures)}</PictureDetails>"
     inner = ""
@@ -189,10 +199,11 @@ def build_xml(item_id: str, todo: list[tuple], pictures, picture_name, picture_s
 
 def apply(account: EbayAccount, db: Session, item_id: str, info: dict, changes: list[dict],
           pictures: list[str] | None, picture_name: str | None,
-          picture_sets: dict[str, list[str]] | None) -> dict:
+          picture_sets: dict[str, list[str]] | None,
+          title: str | None = None, description: str | None = None) -> dict:
     """info must be a fresh get_item_variations() answer. Returns what was sent."""
-    todo = plan(info, changes, pictures, picture_name, picture_sets)
-    if not todo and pictures is None and picture_sets is None:
+    todo = plan(info, changes, pictures, picture_name, picture_sets, title, description)
+    if not todo and pictures is None and picture_sets is None and title is None and description is None:
         raise ValueError("Es wurde nichts geändert.")
     token = ebay_oauth_service.get_valid_access_token(account, db)
 
@@ -212,7 +223,7 @@ def apply(account: EbayAccount, db: Session, item_id: str, info: dict, changes: 
     resp = httpx.post(
         ebay_listing_service.TRADING_URL[account.environment],
         headers=ebay_listing_service._headers(token, "ReviseFixedPriceItem"),
-        content=build_xml(item_id, todo, pictures, picture_name, picture_sets).encode("utf-8"), timeout=60.0,
+        content=build_xml(item_id, todo, pictures, picture_name, picture_sets, title, description).encode("utf-8"), timeout=60.0,
     )
     if resp.status_code != 200:
         raise ValueError(f"HTTP {resp.status_code}")
@@ -222,7 +233,7 @@ def apply(account: EbayAccount, db: Session, item_id: str, info: dict, changes: 
         errors = [text(e, "e:LongMessage") or text(e, "e:ShortMessage")
                   for e in root.findall("e:Errors", ebay_listing_service.NS)]
         raise ValueError(" ".join(e for e in errors if e) or "unknown")
-    return {"todo": todo, "pictures": pictures}
+    return {"todo": todo, "pictures": pictures, "title": title.strip() if title else None}
 
 
 def totals(info: dict, todo: list[tuple]) -> tuple[int, Decimal | None]:
