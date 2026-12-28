@@ -1,15 +1,21 @@
+"""Product-image uploads and serving every uploaded image.
+
+The bytes are kept in the database (app/services/uploaded_images.py) and
+served from NettoDesk itself; the external file storage whose quota ran out
+is no longer involved in any upload.
+"""
+
 import uuid
 
-import httpx
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
+from sqlalchemy.orm import Session
 
-from app.config import settings
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, get_db
 from app.models.user import User
+from app.services import uploaded_images
 
 router = APIRouter(prefix="/uploads", tags=["uploads"])
 
-BUCKET = "product-images"
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 
@@ -17,38 +23,43 @@ ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 async def upload_product_image(
     file: UploadFile,
     current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    """
-    Uploads an image directly to Supabase Storage via its REST API (no
-    Supabase SDK needed - just httpx, which is already a dependency).
-    Returns the public URL, ready to be saved as a product's image_url.
-    """
+    """Stores a product image in the database, owned by the seller's account,
+    and returns its NettoDesk address, ready to save as a product's image_url."""
     if file.content_type not in ALLOWED_TYPES:
         raise HTTPException(status_code=400, detail="Nur JPEG, PNG, WEBP oder GIF erlaubt.")
 
     contents = await file.read()
     if len(contents) > 5 * 1024 * 1024:  # 5 MB limit
         raise HTTPException(status_code=400, detail="Datei zu groß (max. 5 MB).")
+    try:
+        uploaded_images.check(contents, file.content_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    extension = file.filename.rsplit(".", 1)[-1] if "." in file.filename else "jpg"
-    # Path is namespaced per tenant so one seller can never overwrite another's file.
-    path = f"{current_user.tenant_id}/{uuid.uuid4()}.{extension}"
+    image_url = uploaded_images.store(
+        db, current_user.tenant_id, "product", contents, file.content_type)
+    db.commit()
+    return {"image_url": image_url}
 
-    upload_url = f"{settings.supabase_url}/storage/v1/object/{BUCKET}/{path}"
 
-    async with httpx.AsyncClient() as client:
-        response = await client.post(
-            upload_url,
-            content=contents,
-            headers={
-                "Authorization": f"Bearer {settings.supabase_service_key}",
-                "apikey": settings.supabase_service_key,
-                "Content-Type": file.content_type,
-            },
-        )
-
-    if response.status_code not in (200, 201):
-        raise HTTPException(status_code=502, detail="Bild-Upload fehlgeschlagen.")
-
-    public_url = f"{settings.supabase_url}/storage/v1/object/public/{BUCKET}/{path}"
-    return {"image_url": public_url}
+@router.get("/images/{picture_id}.jpg")
+@router.get("/images/{picture_id}.png")
+@router.get("/images/{picture_id}.webp")
+@router.get("/images/{picture_id}.gif")
+@router.get("/images/{picture_id}.svg")
+def serve_image(picture_id: uuid.UUID, db: Session = Depends(get_db)):
+    """An uploaded picture (profile picture, logo, product image) by its
+    unguessable id. These are shown publicly, so no sign-in; the sandbox
+    header keeps even an SVG logo from running anything on this origin."""
+    found = uploaded_images.serve(db, picture_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="Bild nicht gefunden.")
+    data, content_type = found
+    return Response(content=data, media_type=content_type, headers={
+        # The id is unique per upload, so the bytes at this address never change.
+        "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+    })
