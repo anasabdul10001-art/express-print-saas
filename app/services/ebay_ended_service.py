@@ -60,6 +60,8 @@ def update(db: Session, tenant_id, listings: list[dict]) -> dict:
             if product.ebay_ended_at is not None:
                 product.ebay_ended_at = None
                 result["back"] += 1
+            if listing.get("end_time") and product.ebay_listing_end_at != listing["end_time"]:
+                product.ebay_listing_end_at = listing["end_time"]
             continue
         if product.ebay_ended_at is not None:
             continue

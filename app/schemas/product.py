@@ -59,6 +59,7 @@ class ProductOut(BaseModel):
     acquired_on: date | None = None
     # Set while the eBay listing is no longer active; the product is then shown apart.
     ebay_ended_at: datetime | None = None
+    ebay_listing_end_at: datetime | None = None
     weight_kg: Decimal | None
     length_cm: int | None
     width_cm: int | None

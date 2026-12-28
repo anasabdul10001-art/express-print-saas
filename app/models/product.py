@@ -52,6 +52,9 @@ class Product(Base):
     # only shown apart from the offered ones (see services/ebay_ended_service.py).
     ebay_item_id = Column(String(32))
     ebay_ended_at = Column(DateTime(timezone=True))
+    # When the live eBay listing ends / renews (ListingDetails.EndTime, kept fresh
+    # by the listing sync). Basis of the weak-listing renewal alert.
+    ebay_listing_end_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now())
 
