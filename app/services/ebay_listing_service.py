@@ -240,6 +240,54 @@ def _variation_price_xml(item_id: str, price: Decimal, variations: list[dict]) -
     )
 
 
+def _sku_revise_xml(item_id: str, new_sku: str, specifics: dict | None) -> str:
+    """ReviseFixedPriceItem body that only renames a SKU: the item SKU, or one
+    variation's SKU (identified by its specifics, since its old SKU is what changes)."""
+    if specifics:
+        ident = "<VariationSpecifics>" + "".join(
+            f"<NameValueList><Name>{escape(n)}</Name><Value>{escape(v)}</Value></NameValueList>"
+            for n, v in specifics.items()) + "</VariationSpecifics>"
+        body = f"<Variations><Variation>{ident}<SKU>{escape(new_sku)}</SKU></Variation></Variations>"
+    else:
+        body = f"<SKU>{escape(new_sku)}</SKU>"
+    return ('<?xml version="1.0" encoding="utf-8"?>'
+            '<ReviseFixedPriceItemRequest xmlns="urn:ebay:apis:eBLBaseComponents">'
+            f"<Item><ItemID>{escape(item_id)}</ItemID>{body}</Item></ReviseFixedPriceItemRequest>")
+
+
+def revise_sku(account: EbayAccount, db: Session, item_id: str, old_sku: str, new_sku: str) -> str | None:
+    """Rename the SKU on a live listing: the variation carrying old_sku, else the
+    item SKU. Only the SKU is sent - no price, quantity or shipping. Returns None
+    on success (or already renamed), else a German error text for the seller."""
+    info = get_item_variations(account, db, item_id)
+    variations = info["variations"]
+    if variations:
+        target = next((v for v in variations if v.get("sku") == old_sku), None)
+        if target is None:
+            if any(v.get("sku") == new_sku for v in variations):
+                return None  # already renamed at eBay
+            return ("Die Variante mit der bisherigen SKU wurde im eBay-Angebot nicht gefunden; "
+                    "SKU wurde nicht geändert.")
+        if any(v is not target and v.get("sku") == new_sku for v in variations):
+            return f"SKU '{new_sku}' wird im selben eBay-Angebot schon von einer anderen Variante genutzt."
+        specifics = target.get("specifics") or {}
+        if not specifics:
+            return "Die Variante lässt sich im eBay-Angebot nicht eindeutig bestimmen; SKU wurde nicht geändert."
+    else:
+        if info.get("item_sku") == new_sku:
+            return None
+        specifics = None
+    token = ebay_oauth_service.get_valid_access_token(account, db)
+    resp = httpx.post(TRADING_URL[account.environment], headers=_headers(token, "ReviseFixedPriceItem"),
+                      content=_sku_revise_xml(item_id, new_sku, specifics), timeout=30.0)
+    if resp.status_code != 200:
+        return f"HTTP {resp.status_code}"
+    root = ET.fromstring(resp.text)
+    if _text(root, "e:Ack") not in ("Success", "Warning"):
+        return _text(root, "e:Errors/e:LongMessage") or _text(root, "e:Errors/e:ShortMessage") or "unknown"
+    return None
+
+
 def _revise_variation_listing(account: EbayAccount, db: Session, token: str, item: tuple) -> str | None:
     """Fallback for listings with variations (e.g. colours): price goes to every variation.
     Quantity cannot be set from one total, so it is refused with a clear message.

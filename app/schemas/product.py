@@ -58,6 +58,7 @@ class ProductOut(BaseModel):
     unlisted: bool = False
     acquired_on: date | None = None
     # Set while the eBay listing is no longer active; the product is then shown apart.
+    ebay_item_id: str | None = None
     ebay_ended_at: datetime | None = None
     ebay_listing_end_at: datetime | None = None
     weight_kg: Decimal | None
@@ -76,6 +77,8 @@ class ProductOut(BaseModel):
     replacement_cost: Decimal = Decimal("0")
     # After a quantity change: what happened at eBay (see services/ebay_quantity_push).
     ebay_quantity_results: list[dict] | None = None
+    # After a SKU rename on a live listing: what happened at eBay (see routers/products).
+    ebay_sku_result: dict | None = None
     class Config:
         from_attributes = True
 class RestockCreate(BaseModel):

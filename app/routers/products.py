@@ -17,7 +17,8 @@ from app.models.replacement import ReplacementShipment, ReplacementShipmentItem
 from app.models.stock_movement import StockMovement
 from app.models.supplier_item import SupplierItem
 from app.models.user import User
-from app.services import ebay_quantity_push, page_details, supplier_listing_service
+from app.models.ebay_account import EbayAccount
+from app.services import ebay_listing_service, ebay_quantity_push, page_details, supplier_listing_service
 from app.services.ebay_csv_import import CsvImportError, parse_active_listings_csv
 from app.schemas.product import ProductCreate, ProductOut, ProductUpdate, RestockCreate, StockMovementOut
 
@@ -396,6 +397,37 @@ def update_product(
         if duplicate:
             raise HTTPException(status_code=409, detail=f"SKU '{new_sku}' existiert bereits.")
 
+    # A renamed SKU must reach the live eBay listing in the same save, else the
+    # next order line carries the old SKU and no longer matches this product
+    # (wrong colour's stock). eBay first: if it refuses, nothing is saved here
+    # either, so the two sides never silently disagree.
+    sku_result = None
+    if new_sku and new_sku != product.sku and product.ebay_item_id and product.ebay_ended_at is None:
+        accounts = db.query(EbayAccount).filter(
+            EbayAccount.tenant_id == current_user.tenant_id,
+            EbayAccount.status == "CONNECTED").all()
+        if not accounts:
+            raise HTTPException(status_code=502, detail=(
+                "SKU wurde nicht gespeichert: kein verbundenes eBay-Konto, um die neue SKU "
+                "ans laufende Angebot zu senden."))
+        errors = []
+        for account in accounts:
+            try:
+                error = ebay_listing_service.revise_sku(
+                    account, db, product.ebay_item_id, product.sku, new_sku)
+            except Exception as exc:  # token/network/eBay refusal text
+                db.rollback()
+                error = str(exc)[:300]
+            if error is None:
+                errors = []
+                break
+            errors.append(error)
+        if errors:
+            raise HTTPException(status_code=502, detail=(
+                f"SKU wurde nicht gespeichert, eBay hat die Änderung abgelehnt: {errors[0]}"))
+        sku_result = {"status": "ok", "item_id": product.ebay_item_id,
+                      "old_sku": product.sku, "new_sku": new_sku}
+
     for field, value in update_data.items():
         setattr(product, field, value)
 
@@ -416,6 +448,7 @@ def update_product(
     db.refresh(product)
     out = _with_profit(product)
     out.ebay_quantity_results = sent
+    out.ebay_sku_result = sku_result
     return out
 
 

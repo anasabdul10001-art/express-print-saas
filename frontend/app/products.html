@@ -898,6 +898,9 @@
             document.getElementById("field-fee-percent").value = product ? (product.ebay_fee_percent ?? "") : "";
             document.getElementById("field-selling").value = product ? (product.selling_price ?? "") : "";
             originalSelling = product && product.selling_price != null ? Number(product.selling_price) : null;
+            originalSku = product ? product.sku : null;
+            originalEbayItemId = product ? (product.ebay_item_id || null) : null;
+            originalEbayEnded = !!(product && product.ebay_ended_at);
             document.getElementById("field-stock").value = product ? (product.stock_quantity ?? 0) : 0;
             originalStock = product ? (product.stock_quantity ?? 0) : null;
             document.getElementById("field-weight").value = product && product.weight_kg != null ? Number(product.weight_kg) : "";
@@ -978,6 +981,9 @@
 
         let originalSelling = null;
         let originalStock = null;
+        let originalSku = null;
+        let originalEbayItemId = null;
+        let originalEbayEnded = false;
 
         async function confirmZero() {
             return await askConfirm("Menge 0 wird auch an eBay gesendet. Das Angebot ist dann ausverkauft und kann von eBay beendet werden. Fortfahren?");
@@ -1124,6 +1130,9 @@
                 else payload.stock_seen = originalStock;
             }
 
+            if (id && originalSku && sku !== originalSku && originalEbayItemId && !originalEbayEnded
+                && !(await askConfirm(`Die SKU wird von „${originalSku}“ zu „${sku}“ geändert und sofort ans laufende eBay-Angebot gesendet. Fortfahren?`))) return;
+
             try {
                 const response = await fetch(
                     id ? `${API_URL}/products/${id}` : `${API_URL}/products`,
@@ -1155,7 +1164,9 @@
                 }
                 closeForm();
                 const note = ebayQuantityNote(data.ebay_quantity_results);
-                showBanner((id ? t("products.updated") : t("products.created")) + (note ? " " + note.text : ""), note ? note.isError : false);
+                const skuNote = data.ebay_sku_result && data.ebay_sku_result.status === "ok"
+                    ? ` SKU „${data.ebay_sku_result.new_sku}“ wurde auch bei eBay gesetzt.` : "";
+                showBanner((id ? t("products.updated") : t("products.created")) + skuNote + (note ? " " + note.text : ""), note ? note.isError : false);
                 loadProducts();
                 if (id && payload.selling_price != null && payload.selling_price !== originalSelling
                     && await askConfirm("Der Preis wurde in NettoDesk geändert. Jetzt auch bei eBay ändern (sofort für Käufer sichtbar)?")) {
