@@ -204,13 +204,41 @@
         });
     }
 
+    // The Verlauf as a neat list under the product: one day per row,
+    // newest first (API order), same columns as in item-watch.js. The
+    // oldest row has no sold delta yet — that is the Start row.
+    function historyList(hist) {
+        return `
+            <div class="overflow-x-auto">
+            <table class="w-full max-w-xl text-xs">
+                <thead class="text-slate-400 border-b border-slate-200">
+                    <tr>
+                        <th class="px-2 py-1.5 text-start font-semibold">${tx("watch.colDay", "Tag")}</th>
+                        <th class="px-2 py-1.5 text-end font-semibold">${tx("watch.colSold", "Verkauft")}</th>
+                        <th class="px-2 py-1.5 text-end font-semibold">${tx("watch.colTotal", "Gesamt")}</th>
+                        <th class="px-2 py-1.5 text-end font-semibold">${tx("market.colPrice", "Preis")}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${hist.map((h, index) => `
+                    <tr class="border-b border-slate-100">
+                        <td class="px-2 py-1.5 whitespace-nowrap">${day(h.day)}</td>
+                        <td class="px-2 py-1.5 text-end whitespace-nowrap font-semibold ${h.sold ? "text-emerald-600" : "text-slate-500"}">${index === hist.length - 1 && (h.sold === null || h.sold === undefined) ? esc(tx("watch.start", "Start")) : num(h.sold)}</td>
+                        <td class="px-2 py-1.5 text-end whitespace-nowrap text-slate-700">${num(h.sold_total)}</td>
+                        <td class="px-2 py-1.5 text-end whitespace-nowrap text-slate-700">${eur(h.price)}</td>
+                    </tr>`).join("")}
+                </tbody>
+            </table>
+            </div>`;
+    }
+
     function historyRow(id, item) {
         const hist = open[id].history[item.id];
         if (!hist) return "";
         const body = hist === "loading"
             ? `<span class="text-slate-400">${t("market.loadingHistory")}</span>`
             : hist.length
-                ? hist.map(h => `<span class="inline-block me-4 mb-1">${day(h.day)}: <b class="${h.sold ? "text-emerald-600" : "text-slate-500"}">${h.sold ?? "—"}</b> <span class="text-slate-400">(${tx("watch.colTotal", "Gesamt")} ${h.sold_total ?? "—"})</span></span>`).join("")
+                ? historyList(hist)
                 : `<span class="text-slate-400">—</span>`;
         return `<tr class="bg-slate-50"><td></td><td colspan="7" class="px-2 py-2 text-xs">${body}</td></tr>`;
     }
