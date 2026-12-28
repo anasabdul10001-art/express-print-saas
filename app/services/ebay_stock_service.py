@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.product import Product
 from app.models.stock_movement import StockMovement
+from app.services import listing_group_service
 
 REASON = "ebay_stock"
 
@@ -16,9 +17,13 @@ REASON = "ebay_stock"
 def match(db: Session, tenant_id, listings: list[dict]) -> tuple[list, dict]:
     """Matches listings to products (listing SKU, else item number). Returns all
     offered products and {product id: (product, its listings)}."""
-    products = db.query(Product).filter(
+    # Without duplicate parents: a variation listing's total must never be
+    # written onto a parent row next to the variation products, and the
+    # variations themselves are not matched to the total either (their
+    # quantities are per variation, in the listing editor).
+    products = listing_group_service.without_duplicate_parents(db.query(Product).filter(
         Product.tenant_id == tenant_id, Product.active.is_(True),
-        Product.unlisted.is_(False), Product.merged_into.is_(None)).all()
+        Product.unlisted.is_(False), Product.merged_into.is_(None)).all())
     by_sku = {p.sku: p for p in products}
 
     found: dict = {}

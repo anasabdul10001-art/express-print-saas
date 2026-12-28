@@ -307,10 +307,16 @@
 
     // For the quick ✎ fields: a listing with variations is edited per variation, not with one number.
     async function editorIfVariations(productId) {
-        const p = (window.__products || []).find(x => x.id === productId);
-        if (!p || !/^\d{9,}$/.test(p.sku)) return false;
+        const all = window.__products || [];
+        const p = all.find(x => x.id === productId);
+        if (!p) return false;
+        // A variation product shares its listing's item number with its
+        // siblings; its own SKU is the variation's, not the listing's.
+        const itemId = p.ebay_item_id || (/^\d{9,}$/.test(p.sku) ? p.sku : null);
+        if (!itemId) return false;
+        if (all.filter(x => x.ebay_item_id === itemId).length < 2 && p.sku !== itemId) return false;
         try {
-            const response = await fetch(`${API_URL}/ebay/listing-info/${p.sku}`, { headers: authHeaders() });
+            const response = await fetch(`${API_URL}/ebay/listing-info/${itemId}`, { headers: authHeaders() });
             if (!response.ok) return false;
             if (!(await response.json()).variations.length) return false;
         } catch (err) {
