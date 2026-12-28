@@ -186,7 +186,9 @@ def _account(db: Session, tenant_id, account_id) -> EbayAccount:
 
 def _variation_sku(base: str, value: str) -> str:
     """A readable, unique-enough SKU for a variation the seller left blank."""
-    plain = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    german = value.translate(str.maketrans({"ß": "ss", "ä": "ae", "ö": "oe", "ü": "ue",
+                                            "Ä": "Ae", "Ö": "Oe", "Ü": "Ue"}))
+    plain = unicodedata.normalize("NFKD", german).encode("ascii", "ignore").decode()
     slug = re.sub(r"[^A-Za-z0-9]+", "-", plain).strip("-").upper() or "VAR"
     return f"{base}-{slug}"[:50]
 

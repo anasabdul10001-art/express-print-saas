@@ -129,8 +129,10 @@ def test_sale_of_one_colour_takes_only_that_variations_stock(register, client, m
     tenant_id = client.get("/auth/me", headers=headers).json()["tenant_id"]
     with SessionLocal() as db:
         db.add_all([
-            Product(tenant_id=tenant_id, sku="AUX-WEISS", title="AUX Weiß", selling_price="2.99", stock_quantity=100),
-            Product(tenant_id=tenant_id, sku="AUX-SCHWARZ", title="AUX Schwarz", selling_price="2.99", stock_quantity=100),
+            Product(tenant_id=tenant_id, sku="AUX-WEISS", title="AUX Weiß", selling_price="2.99", stock_quantity=100,
+                    image_url="https://example.com/weiss.jpg"),
+            Product(tenant_id=tenant_id, sku="AUX-SCHWARZ", title="AUX Schwarz", selling_price="2.99", stock_quantity=100,
+                    image_url="https://example.com/schwarz.jpg"),
         ])
         account = EbayAccount(id=uuid.uuid4(), tenant_id=tenant_id, environment="PRODUCTION", status="CONNECTED")
         db.add(account)

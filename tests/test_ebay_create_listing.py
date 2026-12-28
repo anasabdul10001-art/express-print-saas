@@ -178,7 +178,7 @@ def test_incomplete_terms_never_reach_ebay(client, register, ebay, extra):
 
 
 def _variations(account_id, **extra):
-    return _body(account_id, sku="AUX", price="2.99", quantity=200,
+    body = _body(account_id, sku="AUX", price="2.99", quantity=200,
                  picture_urls=["https://example.com/weiss.jpg", "https://example.com/schwarz.jpg"],
                  specifics={"Marke": "Markenlos", "Farbe": "Weiß"},
                  variation_name="Farbe",
@@ -187,7 +187,9 @@ def _variations(account_id, **extra):
                       "picture_url": "https://example.com/weiss.jpg"},
                      {"value": "Schwarz", "sku": "AUX-SCHWARZ", "price": "3.49", "quantity": 100,
                       "picture_url": "https://example.com/schwarz.jpg"},
-                 ], **extra)
+                 ])
+    body.update(extra)
+    return body
 
 
 def test_variations_xml_carries_value_price_quantity_sku_and_picture(client, register, ebay):
