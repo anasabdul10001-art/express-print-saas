@@ -7,9 +7,12 @@ short number instead:
 
 * where a numeric shelf place (Regalplatz) is entered, the number IS the
   shelf place, so the number on the label is where the piece lies;
-* products without a numeric shelf place get the next numbers after the
-  highest one in use, in shelf/creation order -- with no shelf places at
-  all that is simply 1, 2, 3, ...;
+* products without a numeric shelf place fill the lowest free numbers
+  first, starting at 1 -- the numbers start at 1 and go up, nobody is
+  sent to 15/16 while 1 and 2 stand empty (live preview 2026-12-29:
+  the aux variations have no shelf place at all, Regalplatz "—").
+  Applying writes the number back as their shelf place, so from then
+  on number and shelf place are the same for them too;
 * every variation is a product of its own and gets its own number;
 * products that are not offered (ended, deactivated, in stock only, a
   duplicate variation parent) keep their SKU, and their numbers stay
@@ -238,16 +241,40 @@ def plan(db: Session, tenant_id) -> dict:
                          for b in held_by)
         else:
             deferred.append(product)
-    # Products without a (free) shelf place continue after the highest
-    # shelf number handed out -- gaps below it are shelf places of their
-    # own and stay free; reserved numbers are skipped.
-    highest = max((_numeric(sku) or 0) for sku in assigned.values()) if assigned else 0
-    for product in deferred:
-        highest += 1
-        while str(highest) in taken:
-            highest += 1
-        assigned[product.id] = str(highest)
-        taken.add(str(highest))
+    # Products without a (free) shelf place fill the lowest free numbers
+    # first, starting at 1: the numbers start at 1 and go up, so nobody
+    # gets 15/16 while 1 and 2 stand empty. Reserved numbers (a scheduled
+    # product's, and every SKU a non-offered product still holds) are
+    # skipped, never handed out. Variation products of a listing are
+    # numbered together, Weiß before Schwarz; the other products follow
+    # in creation/title order.
+    listing_counts: dict[str, int] = {}
+    for product in offered:
+        if product.ebay_item_id:
+            listing_counts[product.ebay_item_id] = \
+                listing_counts.get(product.ebay_item_id, 0) + 1
+
+    def deferred_key(p: Product):
+        title = p.title or ""
+        specifics = title.rsplit(" – ", 1)[-1].lower() if " – " in title else ""
+        is_variation = bool(specifics) or listing_counts.get(p.ebay_item_id, 0) > 1
+        if any(word in specifics for word in ("weiß", "weiss", "white")):
+            colour = 0
+        elif any(word in specifics for word in ("schwarz", "black")):
+            colour = 1
+        else:
+            colour = 2
+        return (not is_variation, p.ebay_item_id or "", colour, specifics,
+                p.created_at is None, p.created_at, title.lower(),
+                p.sku or "", str(p.id))
+
+    candidate = 1
+    for product in sorted(deferred, key=deferred_key):
+        while str(candidate) in taken:
+            candidate += 1
+        assigned[product.id] = str(candidate)
+        taken.add(str(candidate))
+        candidate += 1
 
     items = [{
         "id": str(p.id),
@@ -259,6 +286,8 @@ def plan(db: Session, tenant_id) -> dict:
         "ebay_item_id": p.ebay_item_id,
         "changed": assigned[p.id] != p.sku,
     } for p in offered]
+    # The preview reads in number order: 1, 2, 3, ... as handed out.
+    items.sort(key=lambda item: int(item["new_sku"]))
     return {
         "items": items,
         # Ended/deactivated/stock products whose number a shelf place
@@ -347,6 +376,13 @@ def apply(db: Session, tenant_id) -> dict:
             entry["error"] = error
             return False
         entry["product"].sku = target
+        if target == entry["new_sku"] and not (
+                entry["product"].shelf_location or "").strip():
+            # No shelf place entered: the number becomes the shelf place,
+            # in the same commit eBay just confirmed, so number and shelf
+            # are the same from then on. An entered shelf place (even a
+            # code like "A3-14") is never overwritten.
+            entry["product"].shelf_location = target
         if entry["id"] in rescued_ids and target == entry["new_sku"]:
             entry["product"].unlisted = False
             entry["product"].ebay_ended_at = None
