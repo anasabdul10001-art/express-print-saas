@@ -144,6 +144,99 @@ def test_apply_renumbers_variation_products_not_parent_duplicates(client, regist
     assert [r.sku for r in rows if r.title == "Ladekabel"] == ["13"]
 
 
+def test_preview_variation_shelf_text_and_ended_blockers(client, register):
+    """The live preview after PR #290 (2026-12-28 23:52): shelf products
+    3,4,5,8,9,10,11,12 and Ladekabel 13 were right, but the variations
+    got Schwarz 13->15 and Weiß 12->16 although the Produkte list shows
+    Regalplatz 1 (Weiß) and 2 (Schwarz). Their shelf text is not a plain
+    number, and ended products still hold SKUs 1/2 -- neither may push a
+    variation past its shelf place. The scheduled 14 stays reserved."""
+    headers, _ = register()
+    tenant_id = _tenant(client, headers)
+    item = "920300611237"
+    title = "USB-C auf 3,5 mm Adapter Nylon Kopfhörer Buchse"
+    with SessionLocal() as db:
+        _account(db, tenant_id)
+        _product(db, tenant_id, "12", f"{title} – Farbe: Weiß",
+                 shelf_location="1 - Weiß", ebay_item_id=item)
+        _product(db, tenant_id, "13", f"{title} – Farbe: Schwarz",
+                 shelf_location="Schwarz 2", ebay_item_id=item)
+        # Ended products still holding the shelf numbers as SKU.
+        _product(db, tenant_id, "1", "Alt Weiß", ebay_item_id="920000000101",
+                 ebay_ended_at=datetime.now(timezone.utc))
+        _product(db, tenant_id, "2", "Alt Schwarz", ebay_item_id="920000000102",
+                 ebay_ended_at=datetime.now(timezone.utc))
+        _product(db, tenant_id, "920218558787", "Aux 8-Pin", shelf_location="3", ebay_item_id="920218558787")
+        _product(db, tenant_id, "920131593506", "8-Pin Buchse", shelf_location="4", ebay_item_id="920131593506")
+        _product(db, tenant_id, "920131669100", "USB-C Stecker", shelf_location="5", ebay_item_id="920131669100")
+        _product(db, tenant_id, "920131841385", "USB-C Buchse", shelf_location="8", ebay_item_id="920131841385")
+        _product(db, tenant_id, "920154196490", "SD Kartenleser", shelf_location="9", ebay_item_id="920154196490")
+        _product(db, tenant_id, "920154224545", "3in1 Kartenleser", shelf_location="10", ebay_item_id="920154224545")
+        _product(db, tenant_id, "11", "Hub", shelf_location="11", ebay_item_id="920259331290")
+        _product(db, tenant_id, "920262564198", "2 in 1", shelf_location="12", ebay_item_id="920262564198")
+        _product(db, tenant_id, "920145964090", "Ladekabel", ebay_item_id="920145964090")
+        _product(db, tenant_id, "14", "OTG geplant", ebay_item_id="920302291835",
+                 ebay_ended_at=datetime.now(timezone.utc),
+                 ebay_listing_end_at=datetime(2027, 1, 5, tzinfo=timezone.utc))
+    data = client.post("/products/renumber-skus", headers=headers,
+                       json={"dry_run": True}).json()
+    # Weiß (shelf 1) before Schwarz (shelf 2), exact expected preview.
+    assert [(i["old_sku"], i["new_sku"]) for i in data["items"]] == [
+        ("12", "1"), ("13", "2"), ("920218558787", "3"),
+        ("920131593506", "4"), ("920131669100", "5"),
+        ("920131841385", "8"), ("920154196490", "9"),
+        ("920154224545", "10"), ("11", "11"), ("920262564198", "12"),
+        ("920145964090", "13"),
+    ]
+    assert {f["sku"] for f in data["reserved_freed"]} == {"1", "2"}
+
+
+def test_apply_frees_ended_blocker_and_keeps_scheduled(client, register, monkeypatch):
+    headers, _ = register()
+    tenant_id = _tenant(client, headers)
+    with SessionLocal() as db:
+        _account(db, tenant_id)
+        _product(db, tenant_id, "12", "Aux Weiß", shelf_location="1 (Weiß)",
+                 ebay_item_id="920300611237")
+        _product(db, tenant_id, "1", "Alt", ebay_item_id="920000000101",
+                 ebay_ended_at=datetime.now(timezone.utc))
+        _product(db, tenant_id, "14", "OTG geplant", ebay_item_id="920302291835",
+                 ebay_ended_at=datetime.now(timezone.utc),
+                 ebay_listing_end_at=datetime(2027, 1, 5, tzinfo=timezone.utc))
+    calls = []
+    monkeypatch.setattr(ebay_listing_service, "revise_sku",
+                        lambda a, db, item, old, new: calls.append((item, old, new)) or None)
+    data = client.post("/products/renumber-skus", headers=headers,
+                       json={"dry_run": False}).json()
+    assert data["failed"] == [] and data["skipped"] == []
+    assert calls == [("920300611237", "12", "1")]
+    with SessionLocal() as db:
+        rows = {r.title: r.sku for r in db.query(Product).filter_by(tenant_id=tenant_id)}
+    # No doubled SKU: the ended blocker was renamed locally, the
+    # scheduled product keeps 14 untouched.
+    assert rows == {"Aux Weiß": "1", "Alt": "1-alt", "OTG geplant": "14"}
+
+
+def test_shelf_inherited_from_duplicate_row(client, register):
+    """Shelf typed on the stock/duplicate row of a variation, empty on
+    the offered row: the preview still numbers by that shelf place."""
+    headers, _ = register()
+    tenant_id = _tenant(client, headers)
+    item = "920300611237"
+    title = "Aux – Farbe: Weiß"
+    with SessionLocal() as db:
+        _account(db, tenant_id)
+        _product(db, tenant_id, "12", title, ebay_item_id=item)
+        _product(db, tenant_id, "12", title, shelf_location="Regalplatz 1",
+                 ebay_item_id=item, unlisted=True)
+        _product(db, tenant_id, "13", "Aux – Farbe: Schwarz",
+                 shelf_location="2", ebay_item_id=item)
+    data = client.post("/products/renumber-skus", headers=headers,
+                       json={"dry_run": True}).json()
+    mapping = {i["title"]: i["new_sku"] for i in data["items"]}
+    assert mapping == {title: "1", "Aux – Farbe: Schwarz": "2"}
+
+
 def test_shelf_word_counts_but_shelf_code_does_not(client, register):
     headers, _ = register()
     tenant_id = _tenant(client, headers)
@@ -233,17 +326,22 @@ def test_no_shelf_places_numbers_from_one(client, register, monkeypatch):
     assert [i["new_sku"] for i in data["items"]] == ["1", "2", "3"]
 
 
-def test_reserved_number_of_ended_product_not_handed_out(client, register):
+def test_reserved_number_of_scheduled_product_not_handed_out(client, register):
+    """A scheduled listing's number is already set at eBay and goes live
+    with it, so a shelf place may not take it over. (An ended product's
+    number is freed instead -- see the blocker tests above.)"""
     headers, _ = register()
     tenant_id = _tenant(client, headers)
     with SessionLocal() as db:
-        _product(db, tenant_id, "1", "Beendet", ebay_item_id="920000000009",
-                 ebay_ended_at=datetime.now(timezone.utc))
+        _product(db, tenant_id, "1", "Geplant", ebay_item_id="920000000009",
+                 ebay_ended_at=datetime.now(timezone.utc),
+                 ebay_listing_end_at=datetime(2027, 1, 5, tzinfo=timezone.utc))
         _product(db, tenant_id, "920000000001", "Neu", shelf_location="1",
                  ebay_item_id="920000000001")
     data = client.post("/products/renumber-skus", headers=headers,
                        json={"dry_run": True}).json()
     assert [(i["title"], i["new_sku"]) for i in data["items"]] == [("Neu", "2")]
+    assert data["reserved_freed"] == []
 
 
 def test_create_without_sku_gets_next_short_number(client, register):

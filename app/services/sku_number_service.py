@@ -24,6 +24,7 @@ NettoDesk and eBay never silently disagree about a number.
 
 import re
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
@@ -32,23 +33,40 @@ from app.models.product import Product
 from app.services import ebay_listing_service, listing_group_service
 
 _NUMERIC = re.compile(r"^\d+$")
-# A shelf place the seller wrote as a word plus its number ("Regal 1",
-# "Regalplatz: 2", "Regal 2 / Fach C") is still that shelf's number.
-# A code like "A3-14" is not: its digits are not a shelf number.
+# A shelf place is the number the seller put on the shelf, however he wrote
+# it down next to the product: "1", "Regal 1", "Regalplatz: 2",
+# "Regal 2 / Fach C", "1 - Weiß", "1 (Weiß)", "Weiß 1", "#1", "Platz 1".
+# The Produkte list shows that text verbatim in the REGALPLATZ column, so
+# every form a seller can read there as "shelf 1" must number as 1 here --
+# the live preview of 2026-12-28 handed the variations 15/16 although the
+# list showed Regalplatz 1/2, because their shelf text was not a plain
+# number or a shelf word at the start. A code like "A3-14" or "3A" is
+# still not a shelf number: its digits belong to a code, and numbering it
+# 3 would collide with the real shelf 3.
 _SHELF_WORD = re.compile(
-    r"^(?:regal(?:platz)?|fach)\s*[:#-]?\s*(\d{1,4})(?:\s*(?:/|-).*)?$",
+    r"(?:regal(?:platz)?|fach|platz|shelf)\s*[:#-]?\s*(\d{1,4})(?!\d)",
     re.IGNORECASE)
+# The number at the start, followed by a separator and anything ("1 - Weiß",
+# "1 / Weiß", "1 (Weiß)", "1. Weiß"), or a lone trailing number after a
+# word ("Weiß 1"). A letter directly on the digits ("3A", "A3") is a code.
+_SHELF_LEADING = re.compile(
+    r"^#?\s*(\d{1,4})(?:\s*(?:[-–—/():]|[.,](?!\d)|\s).*)?$")
+_SHELF_TRAILING = re.compile(r"^[^\d]*\s(\d{1,4})$")
 
 
 def shelf_number(product: Product) -> int | None:
-    """The shelf place as a number, when it is a plain number ("3", not
-    "A3-14") or the word for the shelf plus its number ("Regal 3")."""
+    """The shelf place as a number, in every form the seller may have
+    written it (see above); None for a code like "A3-14"."""
     raw = (product.shelf_location or "").strip()
-    match = _NUMERIC.match(raw) or _SHELF_WORD.match(raw)
-    if match:
-        number = int(match.group(1) if match.re is _SHELF_WORD else raw)
-        if 1 <= number <= 9999:
-            return number
+    if not raw or re.match(r"^[A-Za-z]\d", raw) or re.match(r"^\d+[A-Za-z]", raw):
+        return None
+    for pattern in (_NUMERIC, _SHELF_WORD, _SHELF_LEADING, _SHELF_TRAILING):
+        match = pattern.search(raw) if pattern is _SHELF_WORD else pattern.match(raw)
+        if match:
+            number = int(match.group(1) if match.groups() else raw)
+            if 1 <= number <= 9999:
+                return number
+            return None
     return None
 
 
@@ -113,6 +131,19 @@ def _offered(products: list[Product]) -> list[Product]:
     rescued = [sibling for item_id in live_listings
                for sibling in siblings.get(item_id, [])
                if len(siblings[item_id]) > 1 or " – " in (sibling.title or "")]
+    # The same variation can exist twice (offered row + stock/duplicate
+    # row with the same SKU): it is one variation and gets one number.
+    # Keep the offered row, else the row carrying the shelf place; the
+    # other row still donates its shelf place in _shelf_by_product().
+    by_variation: dict[tuple, Product] = {}
+    for sibling in rescued:
+        key = (sibling.ebay_item_id, sibling.sku)
+        current = by_variation.get(key)
+        rank = (_is_offered(sibling), shelf_number(sibling) is not None)
+        if current is None or rank > (_is_offered(current),
+                                      shelf_number(current) is not None):
+            by_variation[key] = sibling
+    rescued = list(by_variation.values())
     if not rescued:
         return offered
     rescued_ids = {p.id for p in rescued}
@@ -124,6 +155,43 @@ def _offered(products: list[Product]) -> list[Product]:
     return kept + rescued
 
 
+def _shelf_by_product(products: list[Product],
+                      offered: list[Product]) -> dict:
+    """Shelf number per offered product, reading the shelf place from the
+    same row the Produkte list shows -- and, where that row's shelf text
+    is empty, from a duplicate row of the same variation (same listing
+    and SKU, or same listing and title) that carries it. A variation's
+    shelf place must never be lost because it was typed on the stock or
+    duplicate row instead of the offered one."""
+    donors: dict[tuple, int] = {}
+    for product in products:
+        shelf = shelf_number(product)
+        if shelf is None or not product.ebay_item_id:
+            continue
+        donors.setdefault((product.ebay_item_id, product.sku), shelf)
+        donors.setdefault((product.ebay_item_id, product.title), shelf)
+    shelves = {}
+    for product in offered:
+        shelf = shelf_number(product)
+        if shelf is None and product.ebay_item_id:
+            shelf = (donors.get((product.ebay_item_id, product.sku))
+                     or donors.get((product.ebay_item_id, product.title)))
+        shelves[product.id] = shelf
+    return shelves
+
+
+def _hard_reserved(product: Product) -> bool:
+    """A number that must never be handed to another product: its listing
+    is still to come (scheduled, end time in the future), so the number
+    is already set at eBay and will go live with it."""
+    end = product.ebay_listing_end_at
+    if end is None:
+        return False
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    return end > datetime.now(timezone.utc)
+
+
 def plan(db: Session, tenant_id) -> dict:
     """The renumbering preview: old SKU -> new short number per offered
     product, in the order the numbers are handed out. Writes nothing."""
@@ -131,11 +199,22 @@ def plan(db: Session, tenant_id) -> dict:
         Product.tenant_id == tenant_id, Product.merged_into.is_(None)).all()
     offered = _offered(products)
     offered_ids = {p.id for p in offered}
-    # Numbers of products that keep their SKU stay reserved.
-    reserved = {p.sku for p in products if p.id not in offered_ids}
+    shelves = _shelf_by_product(products, offered)
+    # Numbers of products that keep their SKU stay reserved -- except that
+    # an entered shelf place wins over a number only an ended, deactivated
+    # or stock product still holds: that listing is over, its number is
+    # not live at eBay, and the shelf the piece lies on is the number the
+    # seller packs by. Such a blocker is freed on apply (renamed locally,
+    # see apply()); a scheduled product's number stays hard-reserved.
+    blockers: dict[str, list[Product]] = {}
+    for product in products:
+        if product.id not in offered_ids:
+            blockers.setdefault(product.sku, []).append(product)
+    reserved = set(blockers)
+    freed: list[dict] = []
 
     def order_key(p: Product):
-        shelf = shelf_number(p)
+        shelf = shelves[p.id]
         return (shelf is None, shelf or 0, p.created_at is None,
                 p.created_at, (p.title or "").lower(), p.sku or "",
                 str(p.id))
@@ -145,10 +224,18 @@ def plan(db: Session, tenant_id) -> dict:
     taken = set(reserved)
     deferred = []
     for product in offered:
-        shelf = shelf_number(product)
+        shelf = shelves[product.id]
+        held_by = blockers.get(str(shelf), []) if shelf is not None else []
         if shelf is not None and str(shelf) not in taken:
             assigned[product.id] = str(shelf)
             taken.add(str(shelf))
+        elif shelf is not None and held_by and all(
+                not _hard_reserved(b) for b in held_by) \
+                and str(shelf) not in assigned.values():
+            assigned[product.id] = str(shelf)
+            taken.add(str(shelf))
+            freed.extend({"id": str(b.id), "title": b.title, "sku": b.sku}
+                         for b in held_by)
         else:
             deferred.append(product)
     # Products without a (free) shelf place continue after the highest
@@ -168,11 +255,15 @@ def plan(db: Session, tenant_id) -> dict:
         "old_sku": p.sku,
         "new_sku": assigned[p.id],
         "shelf_location": p.shelf_location,
+        "shelf_number": shelves[p.id],
         "ebay_item_id": p.ebay_item_id,
         "changed": assigned[p.id] != p.sku,
     } for p in offered]
     return {
         "items": items,
+        # Ended/deactivated/stock products whose number a shelf place
+        # takes over; apply() renames them locally so no SKU is doubled.
+        "reserved_freed": freed,
         "changed": sum(1 for i in items if i["changed"]),
         "unchanged": sum(1 for i in items if not i["changed"]),
         # Ended/scheduled/inactive/stock products are not renumbered; their
@@ -222,6 +313,29 @@ def apply(db: Session, tenant_id) -> dict:
     # number their stale stock/ended state is cleared with it.
     rescued_ids = {item["id"] for item in preview["items"]
                    if not _is_offered(by_id[item["id"]])}
+
+    # Free numbers a shelf place takes over from an ended/deactivated/
+    # stock product: rename that product locally ("1" -> "1-alt") so the
+    # number is never doubled. Its listing is over, so nothing is sent
+    # to eBay for it; if eBay then refuses the offered product's move,
+    # that product keeps its old number and the freed number stays free.
+    freed = []
+    used_skus = {p.sku for p in all_products}
+    for entry in preview.get("reserved_freed", []):
+        blocker = by_id.get(entry["id"])
+        if blocker is None or blocker.sku != entry["sku"]:
+            continue
+        renamed = f"{blocker.sku}-alt"
+        suffix = 2
+        while renamed in used_skus:
+            renamed = f"{blocker.sku}-alt-{suffix}"
+            suffix += 1
+        used_skus.discard(blocker.sku)
+        used_skus.add(renamed)
+        blocker.sku = renamed
+        freed.append({**entry, "new_sku": renamed})
+    if freed:
+        db.commit()
 
     # Work entries in plan order; "current" is the SKU both sides hold now.
     work = [{**item, "product": by_id[item["id"]], "current": item["old_sku"],
@@ -296,5 +410,6 @@ def apply(db: Session, tenant_id) -> dict:
         "failed": [public(e) for e in work if e["state"] == "failed"],
         "skipped": [public(e) for e in work if e["state"] == "skipped"],
         "items": [public(e) for e in work],
+        "reserved_freed": freed,
         "reserved_products": preview["reserved_products"],
     }
