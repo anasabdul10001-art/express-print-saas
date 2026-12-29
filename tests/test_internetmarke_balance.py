@@ -58,7 +58,8 @@ def test_insufficient_balance_waits_and_buys_by_itself_after_the_top_up(client, 
     assert post.checkouts == [] and _waiting(order_id) is True
     plan = client.get("/internetmarke/orders-plan", headers=headers).json()[order_id]
     assert plan["waiting_for_balance"] is True
-    assert "portokasse_waiting" in _alert_types(client, headers)
+    assert "print_problem" in _alert_types(client, headers)  # bell names it, no duplicate waiting alert
+    assert "portokasse_waiting" not in _alert_types(client, headers)
     assert client.get("/internetmarke/status", headers=headers).json()["waiting_for_balance"] == 1
 
     still_dry = _run()
@@ -160,7 +161,8 @@ def test_recent_order_without_a_waiting_mark_is_picked_up(client, register, monk
     post.wallet = 50  # still dry: the recent one is marked waiting, nothing bought
     result = _run()
     assert result["bought"] == 0 and _waiting(recent) is True and _waiting(old) is False
-    assert "portokasse_waiting" in _alert_types(client, headers)
+    assert "print_problem" in _alert_types(client, headers)  # bell names it, no duplicate waiting alert
+    assert "portokasse_waiting" not in _alert_types(client, headers)
 
     post.wallet = 10_000  # topped up: only the recent one is bought
     result = _run()

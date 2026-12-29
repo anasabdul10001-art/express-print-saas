@@ -167,6 +167,7 @@ COLUMNS = {
         "label_prices JSONB",
         "alert_email_enabled BOOLEAN NOT NULL DEFAULT true",
         "alert_email_sent_on DATE",
+        "print_problem_notified_at TIMESTAMPTZ",
         "stock_sync_enabled BOOLEAN NOT NULL DEFAULT false",
         "stock_sync_at TIMESTAMPTZ",
         "stock_sync_error VARCHAR(500)",

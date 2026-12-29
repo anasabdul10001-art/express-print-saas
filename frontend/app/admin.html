@@ -187,6 +187,13 @@
             <span class="text-brand-deep font-semibold text-sm whitespace-nowrap" data-i18n="adminCustomers.open">Öffnen</span>
         </a>
 
+        <!-- Automatic printing stuck at merchants -->
+        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+            <h3 class="text-lg font-bold" data-i18n="admin.printProblemsTitle">Automatischer Druck hängt bei Händlern</h3>
+            <p class="text-slate-500 text-sm" data-i18n="admin.printProblemsDesc">Händler, bei denen der automatische Druck gerade nicht läuft: wartende Bestellungen, Grund und letzter Kontakt des Druckprogramms. Leer heißt: alles läuft.</p>
+            <div id="print-problems-list" class="space-y-3 text-sm"></div>
+        </div>
+
         <!-- Logo -->
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
             <h3 class="text-lg font-bold" data-i18n="admin.logoTitle">Logo</h3>
@@ -556,6 +563,7 @@
                 loadPlans();
                 loadPaymentMethods();
                 loadTenantsForPaymentPicker();
+                loadPrintProblems();
                 loadInvoices();
             } catch (err) {
                 showBanner(t("admin.loadError"), true);
@@ -994,6 +1002,32 @@
                 renderPaymentMethods(data);
             } catch (err) {
                 showBanner(t("admin.loadError"), true);
+            }
+        }
+
+        async function loadPrintProblems() {
+            const list = document.getElementById("print-problems-list");
+            try {
+                const response = await fetch(`${API_URL}/admin/print-problems`, { headers: authHeaders() });
+                if (response.status === 401) { logout(); return; }
+                const problems = await response.json();
+                if (!problems.length) {
+                    list.innerHTML = `<p class="text-slate-500">${esc(t("admin.printProblemsNone"))}</p>`;
+                    return;
+                }
+                const when = iso => iso ? new Date(iso).toLocaleString() : t("admin.printProblemsNever");
+                list.innerHTML = problems.map(p => `
+                    <div class="border border-red-200 bg-red-50 rounded-lg p-3 space-y-1">
+                        <div class="font-semibold">${esc(p.company_name || "")} (${esc(p.owner_email || "—")})
+                            · ${p.waiting_count + p.failed_jobs} ${esc(t("admin.printProblemsWaiting"))}
+                            · ${p.category === "platform" ? "⚠ Plattform" : "Händler"}</div>
+                        <div>${esc(t("admin.printProblemsOldest"))}: ${esc(p.oldest_order_ref || "—")} (${esc(when(p.oldest_since))})</div>
+                        <div>${esc(p.reason)} ${esc(p.hint)}</div>
+                        <div class="text-slate-500">${esc(p.technical_reason || "")}</div>
+                        <div class="text-slate-500">${esc(t("admin.printProblemsLastSeen"))}: ${esc(when(p.agent_last_seen_at))}</div>
+                    </div>`).join("");
+            } catch (err) {
+                list.innerHTML = `<p class="text-slate-500">${esc(t("admin.loadError"))}</p>`;
             }
         }
 
