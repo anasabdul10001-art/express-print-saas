@@ -88,6 +88,12 @@ def _mark_waiting_for_balance(db: Session, order: Order) -> None:
     db.commit()
 
 
+def _set_auto_error(order: Order, message: str | None) -> None:
+    """Why the unattended purchase did not happen, on the order itself so the
+    seller sees it on the orders page. The caller commits."""
+    order.postage_auto_error = message[:500] if message else None
+
+
 # What the samples show in the note, so the seller sees where it will be printed.
 SAMPLE_NOTE = ["2 Stück", "Regal: A3-14"]
 SAMPLE_ADDRESS = ["Max Mustermann", "Musterstraße 12", "10115 Berlin"]
@@ -527,6 +533,7 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
     spare = _take_spare(db, account, order, product)
     if spare is not None:
         order.postage_waiting_since = None
+        _set_auto_error(order, None)
         db.commit()
         return {**_fetch_label_kept(base_url, db, spare, unattended), "wallet_cents": None}
     layout = _layout_for(account, order, product)
@@ -578,6 +585,7 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
     purchase.voucher_id = result.voucher_id
     purchase.track_id = result.track_id
     order.postage_waiting_since = None
+    _set_auto_error(order, None)
     _remember_wallet(account, result.wallet_cents if result.wallet_cents is not None
                      else (session.wallet_cents - product.price_cents
                            if session.wallet_cents is not None else None))
@@ -854,6 +862,7 @@ def orders_plan(current_user: User = Depends(get_current_user), db: Session = De
                                   "is_default": plan.get("is_default", False), "mixed": plan.get("mixed", False)}
                                  if plan["ok"] else {"ok": False, "reason": plan["reason"]})
         result[str(order.id)]["waiting_for_balance"] = order.postage_waiting_since is not None
+        result[str(order.id)]["auto_error"] = order.postage_auto_error
     if changed:
         db.commit()
     return result
@@ -999,20 +1008,19 @@ def print_stamp(request: Request, order_id: uuid.UUID, payload: InternetmarkeCho
 
 def _auto_plan(db: Session, order: Order) -> dict | None:
     """The stamp plan if this order may be bought unattended, else None. The same
-    rules at arrival, while waiting for a top-up, and on every retry: open order,
-    not fully refunded, and a stamp the seller set up for this very product -
-    never the default stamp alone, never a guess across several products."""
+    rules at arrival, while waiting, and on every retry: open order, not fully
+    refunded, and a stamp plan the seller's own setup decides - the product's
+    tiers, its weight, the dearest fitting stamp for several products, or the
+    usual stamp the seller chose in the settings. Automatic mode means the
+    seller does not want to click per order, so a decided plan is bought; only
+    a plan that needs the seller's choice is left, with the reason on the order
+    (the caller commits)."""
     if order.status not in ("new", "ready_to_print") or order_money.fully_refunded(order):
         return None
     plan = plan_for_order(db, order)
     if not plan["ok"]:
         log.info("auto stamp skipped for order %s: %s", order.id, plan["reason"])
-        return None
-    if plan.get("is_default"):
-        log.info("auto stamp skipped for order %s: only the default stamp applies", order.id)
-        return None
-    if plan.get("mixed"):
-        log.info("auto stamp skipped for order %s: several different products", order.id)
+        _set_auto_error(order, plan["reason"])
         return None
     return plan
 
@@ -1035,24 +1043,41 @@ def auto_print_orders(db: Session, tenant_id, order_ids) -> None:
                     continue
                 plan = _auto_plan(db, order)
                 if plan is None:
+                    db.commit()  # the reason stays visible on the order
                     continue
                 if balance_short:
                     # The balance is known to be too small; do not ask Deutsche
                     # Post again for every order of this batch.
+                    _set_auto_error(order, "Portokasse-Guthaben reicht nicht – "
+                                           "wird nach dem Aufladen automatisch gekauft.")
                     _mark_waiting_for_balance(db, order)
                     continue
                 _execute_buy(settings.public_base_url, db, account, order, plan["product"],
                              account.terms_accepted_at, unattended=True)
             except InsufficientBalance:
+                _set_auto_error(order, "Portokasse-Guthaben reicht nicht – "
+                                       "wird nach dem Aufladen automatisch gekauft.")
                 _mark_waiting_for_balance(db, order)
                 balance_short = True
                 log.info("auto stamp for order %s waits for a Portokasse top-up", order_id)
             except HTTPException as exc:
                 db.rollback()
                 log.warning("auto stamp for order %s not done: %s", order_id, exc.detail)
+                if exc.status_code != 409:
+                    # Not bought, and nothing says it must stay manual: the
+                    # periodic catch-up tries again, the reason is visible.
+                    order = db.get(Order, order_id)
+                    if order is not None:
+                        _set_auto_error(order, str(exc.detail))
+                        _mark_waiting_for_balance(db, order)
             except Exception:  # noqa: BLE001 - one order must not stop the others
                 db.rollback()
                 log.exception("auto stamp for order %s failed", order_id)
+                order = db.get(Order, order_id)
+                if order is not None:
+                    _set_auto_error(order, "Automatischer Kauf fehlgeschlagen – "
+                                           "NettoDesk versucht es von selbst erneut.")
+                    _mark_waiting_for_balance(db, order)
     except Exception:  # noqa: BLE001 - order import must never fail because of stamps
         db.rollback()
         log.exception("auto stamps failed")
@@ -1067,19 +1092,23 @@ def _waiting_orders(db: Session, tenant_id) -> list[Order]:
 
 
 def _discover_legacy_waiting(db: Session, account: InternetmarkeAccount, now: datetime) -> int:
-    """Orders that failed for lack of balance before the waiting mark existed:
-    recent imported orders, still new, with a stamp plan stored at arrival, and
-    no purchase or print job at all (a balance failure before checkout leaves
-    neither). Anything already handled by hand looks different and is left alone.
-    They are marked waiting, so the seller sees them and the retry buys them."""
+    """The catch-up sweep: recent imported orders in automatic mode that are
+    still unprinted with no purchase and no print job at all - whatever kept
+    them from being bought at arrival (balance, a refused login, the print
+    program being off, a server restart, a plan that only became decidable
+    later). They are marked waiting, so the retry below buys and prints them
+    by itself. Older orders were presumably handled by hand and are left
+    alone; an order whose stamp needs the seller's choice keeps the reason
+    on itself instead of waiting silently."""
     if account.print_mode != "auto":
         return 0
     has_purchase = select(InternetmarkePurchase.id).where(
         InternetmarkePurchase.order_id == Order.id).exists()
     has_job = select(PrintJob.id).where(PrintJob.order_id == Order.id).exists()
     candidates = (db.query(Order).filter(
-        Order.tenant_id == account.tenant_id, Order.status == "new",
-        Order.ebay_account_id.isnot(None), Order.postage_code.isnot(None),
+        Order.tenant_id == account.tenant_id,
+        Order.status.in_(("new", "ready_to_print")),
+        Order.ebay_account_id.isnot(None),
         Order.postage_waiting_since.is_(None),
         Order.created_at >= now - timedelta(hours=LEGACY_PICKUP_HOURS),
         ~has_purchase, ~has_job)
@@ -1089,9 +1118,10 @@ def _discover_legacy_waiting(db: Session, account: InternetmarkeAccount, now: da
         if _auto_plan(db, order) is not None:
             order.postage_waiting_since = now
             marked += 1
+    if candidates:
+        db.commit()  # waiting marks, and the visible reason where choice is needed
     if marked:
-        db.commit()
-        log.info("marked %s recent order(s) as waiting for a Portokasse top-up", marked)
+        log.info("marked %s recent order(s) for the automatic catch-up", marked)
     return marked
 
 
@@ -1164,7 +1194,10 @@ def _retry_waiting(db: Session, account: InternetmarkeAccount, now: datetime) ->
             plan = None if (expired or blocking) else _auto_plan(db, order)
             if plan is None:
                 # Bought meanwhile, cancelled, shipped, refunded, no longer
-                # unambiguous, or waiting too long: no unattended money here.
+                # decidable, or waiting too long: no unattended money here.
+                if expired and not blocking:
+                    _set_auto_error(order, "Zu lange gewartet – bitte die Marke "
+                                           "bei der Bestellung von Hand kaufen.")
                 order.postage_waiting_since = None
                 db.commit()
                 continue
@@ -1186,10 +1219,15 @@ def _retry_waiting(db: Session, account: InternetmarkeAccount, now: datetime) ->
             except InsufficientBalance as exc:
                 remaining = exc.wallet_cents
                 result["wallet_cents"] = exc.wallet_cents
+                _set_auto_error(order, "Portokasse-Guthaben reicht nicht – "
+                                       "wird nach dem Aufladen automatisch gekauft.")
+                db.commit()
                 break
             except HTTPException as exc:
                 db.rollback()
                 log.warning("waiting stamp for order %s not bought: %s", order.id, exc.detail)
+                if exc.status_code != 409:
+                    _set_auto_error(order, str(exc.detail))
                 if exc.status_code == plan_limit.LIMIT_STATUS:
                     account.balance_retry_after = now + BALANCE_LIMIT_BACKOFF
                 elif exc.status_code == 409:

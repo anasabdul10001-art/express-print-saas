@@ -38,6 +38,7 @@ COLUMNS = {
         "postage_price_cents INTEGER",
         "postage_reason VARCHAR(255)",
         "postage_waiting_since TIMESTAMPTZ",
+        "postage_auto_error VARCHAR(500)",
         "ebay_report_error VARCHAR(500)",
         "amazon_account_id UUID REFERENCES amazon_accounts(id) ON DELETE SET NULL",
         "shopify_account_id UUID REFERENCES shopify_accounts(id) ON DELETE SET NULL",

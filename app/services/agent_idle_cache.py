@@ -15,6 +15,7 @@ nothing is remembered in the first minutes after the start.
 
 import threading
 import time
+from datetime import datetime, timezone
 
 from sqlalchemy import event, inspect
 from sqlalchemy.orm import Session
@@ -38,10 +39,19 @@ _FLAG = "print_work_changed"
 ONLINE_WITHIN_SECONDS = 90
 _started = time.monotonic()
 _polled: dict[str, float] = {}
+_polled_at: dict[str, datetime] = {}
 
 
 def touch(agent_id) -> None:
     _polled[str(agent_id)] = time.monotonic()
+    _polled_at[str(agent_id)] = datetime.now(timezone.utc)
+
+
+def last_polled_at(agent_id) -> datetime | None:
+    """When this process last heard the agent ask for work. The stored
+    last-seen is hours behind while idle polls are answered from memory,
+    so pages show this instead of claiming the program stopped."""
+    return _polled_at.get(str(agent_id))
 
 
 def is_online(agent_id) -> bool:

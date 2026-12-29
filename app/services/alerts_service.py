@@ -167,11 +167,11 @@ def _portokasse_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
                                       Order.status.in_(("new", "ready_to_print")))
                .order_by(Order.postage_waiting_since.asc()).all())
     if waiting:
-        how = ("wird nach dem Aufladen automatisch gekauft und gedruckt"
+        how = ("wird automatisch gekauft und gedruckt, sobald es geht – Grund steht bei der Bestellung"
                if account.print_mode == "auto"
-               else "wartet auf Guthaben – bei den Bestellungen „Aufgeladen – jetzt versuchen“ klicken")
+               else "wartet – bei den Bestellungen „Jetzt versuchen“ klicken")
         return [_listed("portokasse_waiting", "critical",
-                        "Briefmarken warten auf Portokasse-Guthaben",
+                        "Briefmarken warten auf den automatischen Kauf",
                         [(f"{order.external_order_ref or 'Bestellung'}: Marke {how}", str(order.id))
                          for order in waiting],
                         "orders.html", "order")]

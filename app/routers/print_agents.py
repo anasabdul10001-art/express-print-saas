@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy.orm import Session
@@ -30,13 +30,30 @@ def list_print_agents(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Feeds the dashboard's Print Agents page: name, status, last seen."""
-    return (
+    """Feeds the dashboard's Print Agents page: name, status, last seen.
+    The badge must not lie in either direction: idle polls are answered from
+    memory without touching the database, so the stored last-seen can be
+    hours old while the program is running fine - the in-memory poll time
+    is shown instead. And a program that has not asked for work for a while
+    is offline, however its stored status still reads."""
+    agents = (
         db.query(PrintAgent)
         .filter(PrintAgent.tenant_id == current_user.tenant_id)
         .order_by(PrintAgent.created_at.desc())
         .all()
     )
+    now = datetime.now(timezone.utc)
+    for agent in agents:
+        if agent.status == "disabled":
+            continue
+        polled_at = agent_idle_cache.last_polled_at(agent.id)
+        seen = max([t for t in (agent.last_seen_at, polled_at) if t is not None], default=None)
+        if seen is not None and seen.tzinfo is None:
+            seen = seen.replace(tzinfo=timezone.utc)
+        agent.last_seen_at = seen
+        agent.status = ("online" if seen is not None and now - seen < timedelta(minutes=10)
+                        else "offline")
+    return agents
 
 
 @router.get("/latest-version")
@@ -143,8 +160,13 @@ def get_next_job(
     if agent_version:
         _saved_versions[agent_id] = agent_version
 
-    from app.routers.internetmarke import queue_waiting_stamps  # here: avoids a circular import at start
-    queue_waiting_stamps(db, agent)
+    from app.routers import internetmarke  # here: avoids a circular import at start
+    if not was_running:
+        # The program is back: orders that arrived while it was off (or whose
+        # automatic purchase failed meanwhile) are bought and queued now,
+        # not left for the next periodic sweep or a manual click.
+        internetmarke.run_balance_retries(db, tenant_id=agent.tenant_id)
+    internetmarke.queue_waiting_stamps(db, agent)
     undecided = print_recovery_service.return_lost_jobs(db, agent)
 
     job = (
