@@ -17,6 +17,86 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="../assets/identity.css?v=identity1" />
+    <!-- nd-admin-design-v1: page-scoped admin design, identity tokens only -->
+    <style>
+    .nd-admin{max-width:920px;padding:28px 24px 56px}
+    .nd-admin>*+*{margin-top:20px}
+    /* hero */
+    .nd-admin-hero{position:relative;overflow:hidden;background:linear-gradient(135deg,#1C1413 0%,#33231D 72%,#A8431F 140%);border-radius:24px;padding:30px 32px;color:#FFF6EE;box-shadow:0 24px 48px -24px rgba(28,20,19,.5)}
+    .nd-admin-hero::after{content:"";position:absolute;right:-70px;top:-90px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle,rgba(244,128,80,.5),rgba(244,128,80,0) 68%);pointer-events:none}
+    .nd-admin-hero h2{position:relative;z-index:1;color:#FFF6EE!important;font-size:28px;font-weight:800;letter-spacing:-.02em;margin:0}
+    .nd-admin-hero p{position:relative;z-index:1;color:#FBDCCD!important;font-size:14px;margin:8px 0 0;max-width:560px;line-height:1.55}
+    .nd-admin-hero-badge{position:relative;z-index:1;display:inline-flex;align-items:center;gap:7px;background:rgba(244,128,80,.18);border:1px solid rgba(244,128,80,.45);color:#FBDCCD;font-size:11px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;border-radius:999px;padding:5px 12px;margin-bottom:14px}
+    .nd-admin-hero-badge svg{width:13px;height:13px;stroke:#F48050}
+    /* cards */
+    .nd-admin-card{background:#fff;border:1px solid var(--nd-line);border-radius:22px;padding:26px 28px;box-shadow:var(--nd-shadow)}
+    .nd-admin-card h3{display:flex;align-items:center;gap:13px;font-size:17px;font-weight:800;letter-spacing:-.01em;margin:0}
+    .nd-admin-card h3::before{content:"";flex:0 0 auto;width:40px;height:40px;border-radius:13px;background:var(--nd-peach-soft);border:1px solid var(--nd-line-soft);background-repeat:no-repeat;background-position:center;background-size:19px 19px}
+    .nd-admin-card[data-icon="printer"] h3::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8431F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9V2h12v7'/%3E%3Cpath d='M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2'/%3E%3Crect x='6' y='14' width='12' height='8'/%3E%3C/svg%3E")}
+    .nd-admin-card[data-icon="image"] h3::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8431F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Ccircle cx='8.5' cy='8.5' r='1.5'/%3E%3Cpath d='m21 15-5-5L5 21'/%3E%3C/svg%3E")}
+    .nd-admin-card[data-icon="receipt"] h3::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8431F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z'/%3E%3Cpath d='M8 7h8M8 11h8M8 15h5'/%3E%3C/svg%3E")}
+    .nd-admin-card[data-icon="tag"] h3::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8431F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 2H2v10l9.3 9.3a1 1 0 0 0 1.4 0l8.6-8.6a1 1 0 0 0 0-1.4Z'/%3E%3Ccircle cx='7' cy='7' r='1.4'/%3E%3C/svg%3E")}
+    .nd-admin-card[data-icon="card"] h3::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8431F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2' y='5' width='20' height='14' rx='2'/%3E%3Cpath d='M2 10h20'/%3E%3C/svg%3E")}
+    .nd-admin-card[data-icon="check"] h3::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8431F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m8.5 12.5 2.5 2.5 5-5.5'/%3E%3C/svg%3E")}
+    .nd-admin-card[data-icon="file"] h3::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8431F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z'/%3E%3Cpath d='M14 2v6h6M9 13h6M9 17h6'/%3E%3C/svg%3E")}
+    .nd-admin-card[data-icon="users"] h3::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8431F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75'/%3E%3C/svg%3E")}
+    .nd-admin-card[data-icon="pages"] h3::before{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A8431F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5Z'/%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5'/%3E%3C/svg%3E")}
+    .nd-admin-card>p{color:var(--nd-muted);font-size:13.5px;line-height:1.55;margin-top:10px}
+    /* customers link card */
+    .nd-admin-customers{display:flex;align-items:center;gap:16px;background:#fff;border:1px solid var(--nd-line);border-radius:22px;padding:22px 26px;box-shadow:var(--nd-shadow);transition:border-color .15s,transform .15s,box-shadow .15s}
+    .nd-admin-customers:hover{border-color:var(--nd-peach2);transform:translateY(-1px);box-shadow:var(--nd-shadow-lg)}
+    .nd-admin-customers .nd-admin-customers-icon{flex:0 0 auto;width:48px;height:48px;border-radius:15px;background:var(--nd-ink);display:flex;align-items:center;justify-content:center}
+    .nd-admin-customers .nd-admin-customers-icon svg{width:22px;height:22px;stroke:var(--nd-orange)}
+    .nd-admin-customers .nd-admin-customers-arrow{flex:0 0 auto;width:38px;height:38px;border-radius:50%;background:var(--nd-orange);color:#fff;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;box-shadow:0 8px 18px -8px rgba(244,128,80,.8)}
+    /* buttons: one system, no raw squares */
+    .nd-admin button,.nd-admin label.cursor-pointer{border-radius:13px;font-weight:700}
+    .nd-admin button.bg-brand,.nd-admin a.bg-brand{padding:11px 20px;font-size:14px;box-shadow:0 10px 20px -10px rgba(244,128,80,.85);transition:background-color .15s,transform .15s,box-shadow .15s}
+    .nd-admin button.bg-brand:hover{transform:translateY(-1px)}
+    .nd-admin button.bg-slate-100,.nd-admin label.cursor-pointer{background:var(--nd-peach-soft)!important;color:var(--nd-body)!important;padding:11px 18px;border:1px solid var(--nd-line-soft)}
+    .nd-admin button.bg-slate-100:hover,.nd-admin label.cursor-pointer:hover{background:var(--nd-peach)!important;color:var(--nd-ink)!important}
+    .nd-admin button.text-red-600:not(.bg-brand){background:var(--nd-red-bg);color:var(--nd-red)!important;padding:8px 14px}
+    .nd-admin button.text-red-600:not(.bg-brand):hover{background:#FBDCDC}
+    /* small row actions become chips */
+    .nd-admin #plans-list button,.nd-admin #payment-methods-list button,.nd-admin #invoices-list button,.nd-admin #affiliates-list button{padding:6px 13px;border-radius:999px;background:var(--nd-peach-soft);font-size:12px}
+    .nd-admin #plans-list button:hover,.nd-admin #payment-methods-list button:hover,.nd-admin #invoices-list button:hover,.nd-admin #affiliates-list button:hover{background:var(--nd-peach)}
+    .nd-admin #plans-list button.text-red-600,.nd-admin #payment-methods-list button.text-red-600,.nd-admin #invoices-list button.text-red-600{background:var(--nd-red-bg)}
+    .nd-admin #affiliates-list button.font-mono{border-radius:10px}
+    /* forms */
+    .nd-admin label.block{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--nd-muted);margin-bottom:6px}
+    .nd-admin input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="hidden"]),
+    .nd-admin select,.nd-admin textarea{background:#FFFDF9;padding:11px 14px;font-size:14px}
+    .nd-admin #plan-form,.nd-admin #payment-method-form{background:var(--nd-bg2);border:1px solid var(--nd-line);border-radius:18px;padding:22px}
+    .nd-admin #plan-form h4,.nd-admin #payment-method-form h4{font-size:15px;font-weight:800}
+    .nd-admin input[type="checkbox"]{width:17px;height:17px}
+    /* lists: neat rows */
+    .nd-admin #plans-list>div,.nd-admin #payment-methods-list>div,.nd-admin #invoices-list>div,.nd-admin #affiliates-list>div{background:var(--nd-bg2);border:1px solid var(--nd-line-soft);border-radius:16px;padding:18px 20px;transition:border-color .15s,box-shadow .15s}
+    .nd-admin #plans-list>div:hover,.nd-admin #payment-methods-list>div:hover,.nd-admin #invoices-list>div:hover,.nd-admin #affiliates-list>div:hover{border-color:var(--nd-peach2);box-shadow:var(--nd-shadow)}
+    .nd-admin #print-problems-list>div{border-radius:16px;padding:16px 18px;line-height:1.55}
+    .nd-admin #print-problems-list>p{background:var(--nd-green-bg);border:1px solid #BFE3D4;color:#047857;border-radius:14px;padding:14px 18px;font-weight:600}
+    .nd-admin [id$="-empty"]{border:1.5px dashed var(--nd-peach2);background:var(--nd-bg2);border-radius:16px;padding:22px;text-align:center;color:var(--nd-muted);font-size:13.5px}
+    .nd-admin .rounded-full{font-weight:700}
+    /* page tabs as pills */
+    .nd-admin [data-page-tab]{border-radius:999px!important;padding:8px 15px!important;border:1px solid var(--nd-line)!important;background:#fff;color:var(--nd-body);transition:background-color .15s,color .15s,border-color .15s}
+    .nd-admin [data-page-tab]:hover{background:var(--nd-peach-soft);color:var(--nd-ink)}
+    .nd-admin [data-page-tab].bg-brand{background:var(--nd-ink)!important;color:#FFF6EE!important;border-color:var(--nd-ink)!important;box-shadow:none}
+    .nd-admin #page-preview-link{color:var(--nd-orange-dark);font-weight:800}
+    .nd-admin #banner{border-radius:14px;padding:13px 18px;font-weight:600}
+    .nd-admin [id$="-error"],.nd-admin #confirm-payment-success{border-radius:14px;padding:12px 16px}
+    .nd-admin #logo-preview-wrap,.nd-admin #logo-size-section .w-16{background:var(--nd-bg2);border-radius:16px}
+    @media (max-width:640px){
+      .nd-admin{padding:18px 16px 44px}
+      .nd-admin-hero{padding:24px 22px;border-radius:20px}
+      .nd-admin-hero h2{font-size:23px}
+      .nd-admin-card{padding:20px}
+      .nd-admin-customers{padding:18px 20px}
+      .nd-admin-card .flex.items-center.justify-between{flex-wrap:wrap;gap:12px}
+      .nd-admin #plans-list>div,.nd-admin #payment-methods-list>div,.nd-admin #invoices-list>div{flex-wrap:wrap}
+      .nd-admin #logo-size-section .flex.gap-3{flex-wrap:wrap}
+      .nd-admin button.bg-brand{width:auto}
+    }
+    @media (prefers-reduced-motion:reduce){.nd-admin *{transition:none!important}}
+    </style>
+
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#1C1413">
 <meta name="mobile-web-app-capable" content="yes">
@@ -170,32 +250,35 @@
             <button type="button" data-lang-btn="en" class="px-1.5 py-1 rounded hover:bg-slate-100 transition">EN</button>
         </div>
 
-    <main class="max-w-4xl mx-auto p-6 space-y-6">
+    <main class="nd-admin mx-auto">
         <div id="banner" class="hidden p-3 rounded text-sm text-center"></div>
 
-        <div>
-            <h2 class="text-2xl font-bold" data-i18n="admin.title">Plattform-Administration</h2>
-            <p class="text-slate-500 text-sm mt-1" data-i18n="admin.subtitle">Nur für dich als Plattform-Betreiber sichtbar - nicht für deine Händler.</p>
+        <div class="nd-admin-hero">
+            <span class="nd-admin-hero-badge"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>Admin</span>
+            <h2 data-i18n="admin.title">Plattform-Administration</h2>
+            <p data-i18n="admin.subtitle">Nur für dich als Plattform-Betreiber sichtbar - nicht für deine Händler.</p>
         </div>
 
         <!-- Customers: a page of their own -->
-        <a href="admin-customers.html" class="flex items-center justify-between gap-4 bg-white border border-slate-200 p-6 rounded-xl shadow-sm hover:border-brand transition">
-            <span>
+        <a href="admin-customers.html" class="nd-admin-customers">
+            <span class="nd-admin-customers-icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+            <span class="flex-1 min-w-0">
                 <span class="block text-lg font-bold" data-i18n="adminCustomers.title">Kunden</span>
                 <span class="block text-slate-500 text-sm mt-1" data-i18n="adminCustomers.subtitle">Alle registrierten Nutzer: Plan, Preis, Berechtigungen, Daten und Passwort.</span>
             </span>
             <span class="text-brand-deep font-semibold text-sm whitespace-nowrap" data-i18n="adminCustomers.open">Öffnen</span>
+            <span class="nd-admin-customers-arrow" aria-hidden="true">→</span>
         </a>
 
         <!-- Automatic printing stuck at merchants -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+        <div class="nd-admin-card space-y-4" data-icon="printer">
             <h3 class="text-lg font-bold" data-i18n="admin.printProblemsTitle">Automatischer Druck hängt bei Händlern</h3>
             <p class="text-slate-500 text-sm" data-i18n="admin.printProblemsDesc">Händler, bei denen der automatische Druck gerade nicht läuft: wartende Bestellungen, Grund und letzter Kontakt des Druckprogramms. Leer heißt: alles läuft.</p>
             <div id="print-problems-list" class="space-y-3 text-sm"></div>
         </div>
 
         <!-- Logo -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+        <div class="nd-admin-card space-y-4" data-icon="image">
             <h3 class="text-lg font-bold" data-i18n="admin.logoTitle">Logo</h3>
             <p class="text-slate-500 text-sm" data-i18n="admin.logoDesc">Wird auf der Login-/Registrierungsseite und im Dashboard verwendet.</p>
             <div class="flex items-center gap-4">
@@ -226,7 +309,7 @@
         </div>
 
         <!-- Billing / invoice details -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+        <div class="nd-admin-card space-y-4" data-icon="receipt">
             <h3 class="text-lg font-bold" data-i18n="admin.billingTitle">Rechnungsdaten</h3>
             <p class="text-slate-500 text-sm" data-i18n="admin.billingDesc">Wird auf jeder Rechnung angezeigt, die an Kunden gesendet wird. Muss ausgefüllt sein, bevor du eine Zahlung bestätigen kannst.</p>
             <div>
@@ -252,7 +335,7 @@
         </div>
 
         <!-- Plans -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+        <div class="nd-admin-card space-y-4" data-icon="tag">
             <div class="flex items-center justify-between">
                 <h3 class="text-lg font-bold" data-i18n="admin.plansTitle">Preispläne</h3>
                 <button onclick="openPlanForm()" class="bg-brand hover:bg-brand-hover text-ink font-semibold text-sm py-2 px-4 rounded-lg transition"><span data-i18n="admin.newPlan">+ Neuer Plan</span></button>
@@ -344,7 +427,7 @@
         </div>
 
         <!-- Payment methods -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+        <div class="nd-admin-card space-y-4" data-icon="card">
             <div class="flex items-center justify-between">
                 <h3 class="text-lg font-bold" data-i18n="admin.paymentMethodsTitle">Zahlungsarten</h3>
                 <button onclick="openPaymentMethodForm()" class="bg-brand hover:bg-brand-hover text-ink font-semibold text-sm py-2 px-4 rounded-lg transition"><span data-i18n="admin.newPaymentMethod">+ Neue Zahlungsart</span></button>
@@ -383,7 +466,7 @@
         </div>
 
         <!-- Confirm payment / send invoice -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+        <div class="nd-admin-card space-y-4" data-icon="check">
             <h3 class="text-lg font-bold" data-i18n="admin.confirmPaymentTitle">Zahlung bestätigen & Rechnung senden</h3>
             <p class="text-slate-500 text-sm" data-i18n="admin.confirmPaymentDesc">Wähle den Kunden aus, der bezahlt hat. Die Rechnung wird automatisch erstellt und per E-Mail gesendet.</p>
 
@@ -412,14 +495,14 @@
         </div>
 
         <!-- Invoices -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+        <div class="nd-admin-card space-y-4" data-icon="file">
             <h3 class="text-lg font-bold" data-i18n="admin.invoicesTitle">Rechnungen</h3>
             <div id="invoices-empty" class="hidden text-slate-500 text-sm" data-i18n="admin.invoicesEmpty">Noch keine Rechnungen erstellt.</div>
             <div id="invoices-list" data-numbered="list" class="space-y-2"></div>
         </div>
 
         <!-- Affiliates -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+        <div class="nd-admin-card space-y-4" data-icon="users">
             <h3 class="text-lg font-bold" data-i18n="admin.affiliatesTitle">Partnerprogramm (Affiliates)</h3>
             <p class="text-slate-500 text-sm" data-i18n="admin.affiliatesDesc">Jeder Affiliate bekommt einen Referral-Link. Provision wird nur bei einer bestätigten Zahlung gutgeschrieben (siehe oben).</p>
 
@@ -453,7 +536,7 @@
         </div>
 
         <!-- Site pages (About / Policies / Contact) -->
-        <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
+        <div class="nd-admin-card space-y-4" data-icon="pages">
             <h3 class="text-lg font-bold" data-i18n="admin.pagesTitle">Seiteninhalte</h3>
             <p class="text-slate-500 text-sm" data-i18n="admin.pagesDesc">Diese Texte erscheinen öffentlich auf der Website (verlinkt in der Fußzeile der Startseite).</p>
 
