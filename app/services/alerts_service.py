@@ -25,7 +25,7 @@ from app.models.product import Product
 from app.models.seller_watch import (SellerDay, SellerListing, SellerListingDay, TrackedItem, TrackedItemDay,
                                      WatchedItem, WatchedSeller)
 from app.models.shopify_account import ShopifyAccount
-from app.services import ebay_return_service, listing_group_service, order_money
+from app.services import ebay_return_service, listing_group_service, order_money, print_problems_service
 
 SALES_WINDOW_DAYS = 30     # basis for "how fast does this sell"
 LOW_STOCK_DAYS = 14        # warn when the stock lasts no longer than this
@@ -185,6 +185,23 @@ def _portokasse_alerts(db: Session, tenant_id, now: datetime) -> list[dict]:
     return []
 
 
+def _print_problem_alert(db: Session, tenant_id, now: datetime) -> list[dict]:
+    """Automatic printing is stuck: the reason and the one step that fixes
+    it, each waiting order linked. Opens and closes by itself with the
+    problem (print_problems_service.py); the seller is also pushed once."""
+    problem = print_problems_service.problem_for_tenant(db, tenant_id, now)
+    if problem is None:
+        return []
+    items = [(f"{ref}: {problem['reason']} {problem['hint']}", order_id)
+             for ref, order_id in zip(problem["order_refs"], problem["order_ids"])]
+    if not items:  # only failed print jobs, no waiting order row to link
+        items = [(f"{problem['reason']} {problem['hint']}", "orders.html")]
+        return [_alert("print_problem", "critical", "Automatischer Druck hängt",
+                       items, "orders.html")]
+    return [_listed("print_problem", "critical", "Automatischer Druck hängt",
+                    items, "orders.html", "order")]
+
+
 def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items: int = MAX_ITEMS) -> list[dict]:
     now = now or datetime.now(timezone.utc)
     sold_at = func.coalesce(Order.ordered_at, Order.created_at)
@@ -213,7 +230,12 @@ def build_alerts(db: Session, tenant_id, now: datetime | None = None, max_items:
 
     alerts += _return_alerts(db, tenant_id, now)
     alerts += _inquiry_alerts(db, tenant_id, now)
-    alerts += _portokasse_alerts(db, tenant_id, now)
+    print_problem = _print_problem_alert(db, tenant_id, now)
+    alerts += print_problem
+    # The print-problem alert already names the waiting stamps with their
+    # reason; the older waiting alert would only repeat it.
+    alerts += [a for a in _portokasse_alerts(db, tenant_id, now)
+               if not (print_problem and a["type"] == "portokasse_waiting")]
 
     # Connections that stopped working or are about to.
     broken, expiring = [], []

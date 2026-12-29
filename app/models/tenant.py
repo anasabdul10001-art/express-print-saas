@@ -104,6 +104,9 @@ class Tenant(Base):
     # The morning e-mail with the open alerts (alert_email_service.py); sent_on = the last day it went out.
     alert_email_enabled = Column(Boolean, nullable=False, default=True, server_default="true")
     alert_email_sent_on = Column(Date, nullable=True)
+    # When the seller was last pushed about the current automatic-printing
+    # problem (print_problems_service.py); null = no open problem told yet.
+    print_problem_notified_at = Column(DateTime(timezone=True), nullable=True)
 
     # One stock for all sales channels, NettoDesk's number counts (services/channel_stock_service.py)
     stock_sync_enabled = Column(Boolean, nullable=False, default=False, server_default="false")

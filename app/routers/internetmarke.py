@@ -27,7 +27,7 @@ from app.models.user import User
 from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeChoice, InternetmarkeConnect,
                                        InternetmarkeOwnAddress, InternetmarkePageFormat, InternetmarkePrintMode,
                                        InternetmarkePrintSettings, InternetmarkeSendStampNumber, PostageTiers, PostageWeight, DefaultPostage)
-from app.services import internetmarke_products, internetmarke_service, label_paper_service, order_money, plan_limit, postage_auto, stamp_ship_service
+from app.services import internetmarke_products, internetmarke_service, label_paper_service, order_money, plan_limit, postage_auto, print_problems_service, stamp_ship_service
 from app.services.dhl_service import _to_alpha3
 from app.services.internetmarke_service import (ADDRESS_ZONE, FRANKING_ZONE, InsufficientBalance,
                                                 InternetmarkeError, InternetmarkeOutcomeUnknown)
@@ -862,7 +862,13 @@ def orders_plan(current_user: User = Depends(get_current_user), db: Session = De
                                   "is_default": plan.get("is_default", False), "mixed": plan.get("mixed", False)}
                                  if plan["ok"] else {"ok": False, "reason": plan["reason"]})
         result[str(order.id)]["waiting_for_balance"] = order.postage_waiting_since is not None
-        result[str(order.id)]["auto_error"] = order.postage_auto_error
+        # The seller sees the classified reason with its one clear step -
+        # his to fix, or honestly ours - never the raw technical error.
+        if order.postage_auto_error:
+            _, reason, hint = print_problems_service.classify(order.postage_auto_error)
+            result[str(order.id)]["auto_error"] = f"{reason} {hint}"
+        else:
+            result[str(order.id)]["auto_error"] = None
     if changed:
         db.commit()
     return result

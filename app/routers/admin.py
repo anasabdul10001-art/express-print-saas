@@ -43,7 +43,7 @@ from app.routers.plans import DEFAULT_SITE_PAGES, _get_or_create_page
 from app.services.billing_service import (
     cancel_invoice, deliver_invoice, issue_invoice, stored_pdf, subscription_description,
 )
-from app.services import uploaded_images
+from app.services import print_problems_service, uploaded_images
 from app.services.customer_deal import price_for
 from app.services.email_service import send_affiliate_password_email
 
@@ -289,6 +289,17 @@ def list_all_tenants(
             created_at=tenant.created_at,
         ))
     return result
+
+
+@router.get("/print-problems")
+def list_print_problems(
+    current_user: User = Depends(get_current_superadmin),
+    db: Session = Depends(get_db),
+):
+    """Merchants whose automatic printing is stuck right now, so the platform
+    owner sees it without waiting for a complaint: merchant, waiting orders,
+    oldest one, reason, last print-program contact. No buyer data."""
+    return print_problems_service.all_problems(db)
 
 
 @router.post("/tenants/{tenant_id}/confirm-payment", response_model=InvoiceOut, status_code=201)
