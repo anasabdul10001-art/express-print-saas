@@ -102,19 +102,28 @@ class PrintAgentWorker:
     def _run(self) -> None:
         log.info("Abfrage gestartet (Drucker: %s)", self.printer_name)
         polls, last_alive = 0, time.monotonic()
+        failures = 0
         while not self._stop_event.is_set():
             try:
                 self._poll_once()
-            except requests.RequestException:
+                failures = 0
+            except requests.RequestException as exc:
+                # Never silent: the log says when the connection broke and
+                # when it came back, and the wait grows instead of hammering
+                # a server that is down or restarting.
+                failures += 1
+                log.warning("Server nicht erreichbar (%s) - Versuch %s", exc, failures)
                 self.on_status("Server nicht erreichbar - warte...")
             except Exception as exc:  # noqa: BLE001 - a single bad job must never kill the loop
+                failures += 1
                 log.exception("Fehler bei der Abfrage")
                 self.on_status(f"Fehler: {exc}")
             polls += 1
             if time.monotonic() - last_alive >= ALIVE_LOG_SECONDS:
                 log.info("Läuft - %s Abfragen in der letzten Stunde", polls)
                 polls, last_alive = 0, time.monotonic()
-            self._stop_event.wait(POLL_INTERVAL_SECONDS)
+            wait = POLL_INTERVAL_SECONDS if not failures else min(60, POLL_INTERVAL_SECONDS * 2 ** min(failures, 3))
+            self._stop_event.wait(wait)
         log.info("Abfrage beendet")
 
     def _poll_once(self) -> None:

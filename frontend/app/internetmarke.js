@@ -123,11 +123,13 @@ const Internetmarke = (() => {
             // The automatic purchase failed for lack of balance: after the top-up
             // NettoDesk buys and prints by itself - or right now with this button.
             return `<div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                <span class="font-semibold text-amber-700">Wartet auf Portokasse-Guthaben – wird nach dem Aufladen automatisch gekauft &amp; gedruckt.</span>
-                <button type="button" class="bg-slate-900 hover:bg-slate-700 text-white font-semibold py-1 px-3 rounded transition disabled:opacity-50" data-im="balance-retry" data-id="${esc(order.id)}">Aufgeladen – jetzt versuchen</button>
+                <span class="font-semibold text-amber-700">Automatischer Kauf wartet${plans[order.id]?.auto_error ? `: ${esc(plans[order.id].auto_error)}` : " – NettoDesk versucht es von selbst weiter."}</span>
+                <button type="button" class="bg-slate-900 hover:bg-slate-700 text-white font-semibold py-1 px-3 rounded transition disabled:opacity-50" data-im="balance-retry" data-id="${esc(order.id)}">Jetzt versuchen</button>
             </div>` + choiceBox(order, country);
         }
-        return choiceBox(order, country);
+        const autoError = plans[order.id]?.auto_error
+            ? `<div class="mt-2 text-xs font-semibold text-amber-700">Automatisch nicht gekauft: ${esc(plans[order.id].auto_error)}</div>` : "";
+        return autoError + choiceBox(order, country);
     }
 
     // ---- the stamp next to each open order: seen, and changeable, before anything is bought ----
@@ -816,7 +818,7 @@ const Internetmarke = (() => {
             <p class="${low ? "font-semibold text-amber-700" : "text-slate-500"}">${known
                 ? `Zuletzt bekannt: ${price(status.wallet_cents)}${when ? ` (Stand ${esc(when)})` : ""}${low ? " – bitte bald aufladen." : ""}`
                 : "Noch nicht bekannt – wird beim nächsten Kauf oder mit dem Knopf unten geprüft."}</p>
-            ${status.waiting_for_balance ? `<p class="font-semibold text-amber-700">${status.waiting_for_balance} Bestellung(en) warten auf Guthaben. Nach dem Aufladen werden die Marken automatisch gekauft und gedruckt.</p>` : ""}
+            ${status.waiting_for_balance ? `<p class="font-semibold text-amber-700">${status.waiting_for_balance} Bestellung(en) warten auf den automatischen Kauf. NettoDesk versucht es von selbst weiter und kauft und druckt die Marken, sobald es geht.</p>` : ""}
             <button type="button" data-balance-retry class="${secondary}">Aufgeladen – jetzt versuchen</button>`;
         panel.querySelector("[data-balance-retry]").addEventListener("click", async (event) => {
             const button = event.currentTarget;

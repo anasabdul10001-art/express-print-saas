@@ -93,6 +93,9 @@ class Order(Base):
     # balance (nothing was charged): the stamp is bought and printed by itself once
     # the seller has topped up. Cleared when bought, handled by hand, or given up.
     postage_waiting_since = Column(DateTime(timezone=True), nullable=True)
+    # Why the last unattended stamp purchase for this order did not happen, shown on
+    # the orders page instead of only in the server log. Cleared once bought.
+    postage_auto_error = Column(String(500), nullable=True)
     # Why eBay was not told that this printed order has shipped (cleared once it is). The orders page
     # shows it, so a broken eBay connection does not leave printed orders open at eBay unnoticed.
     ebay_report_error = Column(String(500), nullable=True)

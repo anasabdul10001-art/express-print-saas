@@ -805,7 +805,9 @@ def test_the_default_stamp_applies_only_where_the_product_has_nothing_of_its_own
     assert (plan["name"], plan["is_default"]) == ("Großbrief", False)
 
 
-def test_the_default_stamp_is_never_bought_unattended(client, register, monkeypatch):
+def test_the_default_stamp_is_bought_unattended_in_automatic_mode(client, register, monkeypatch):
+    # Automatic mode plus a usual stamp the seller chose is a decided plan:
+    # bought by itself instead of waiting silently for a click (2026-12-29).
     from app.database import SessionLocal
     from app.routers import internetmarke as stamps
     post, headers = _setup(client, register, monkeypatch)
@@ -817,7 +819,7 @@ def test_the_default_stamp_is_never_bought_unattended(client, register, monkeypa
     tenant_id = _rows("SELECT tenant_id FROM orders WHERE id = '%s'" % order)[0][0]
     with SessionLocal() as db:
         stamps.auto_print_orders(db, tenant_id, [uuid.UUID(order)])
-    assert post.checkouts == []
+    assert len(post.checkouts) == 1
 
 
 def test_an_unknown_default_stamp_is_refused(client, register, monkeypatch):
