@@ -332,6 +332,10 @@
         const link = byId("nd-nav-hints");
         if (link) link.addEventListener("click", event => {
             event.preventDefault();
+            // bell.click() opens the panel synchronously; without this the same
+            // click keeps bubbling to alert-bell's document handler, which sees
+            // a click outside panel and bell and closes it again at once.
+            event.stopPropagation();
             const bell = document.querySelector("#nd-bell-slot [data-alert-bell]")
                 || document.querySelector("[data-alert-bell]");
             if (bell) bell.click();
