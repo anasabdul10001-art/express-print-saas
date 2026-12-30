@@ -316,7 +316,45 @@ def test_alibaba_detail_attributes_and_description_are_read():
 
 
 def test_card_reader_without_documented_capacities_names_the_gap_once():
-    out = svc.enrich_listing(_yc310_draft(), YC310_SOURCE)
+    source = {**YC310_SOURCE, "text": YC310_SOURCE["text"].split(", supported")[0] + "."}
+    out = svc.enrich_listing(_yc310_draft(), source)
     notes = [m for m in out["missing"] if "Speicherkartenkapazitäten" in m]
     assert len(notes) == 1 and "selbst ergänzen" in notes[0]
     assert "Unterstützte Speicherkartenkapazitäten" not in out["specifics"]
+
+
+# PR #303 live re-test regression: title came back 66 characters, category
+# 96991 Speicherkarten (the cards themselves) beat 51082 Speicherkartenleser,
+# and the missing-items warning showed twice. All three must be deterministic.
+def test_66_char_title_is_lengthened_to_70_80():
+    title = "OTG USB Kartenleser Micro USB SD microSD Adapter für Android Handy"
+    assert len(title) == 66
+    written = {"title": title, "description": "x" * 250,
+               "specifics": {"Produktart": "Kartenleser", "Farbe": "Schwarz"}, "missing": []}
+    out = svc.enrich_listing(written, YC310_SOURCE)
+    assert 70 <= len(out["title"]) <= 80
+    assert "iPhone" not in out["title"]
+
+
+def test_overlong_title_is_trimmed_to_80():
+    written = {"title": "OTG Kartenleser " + "Speicherkarte " * 8,
+               "description": "x" * 250, "specifics": {}, "missing": []}
+    out = svc.enrich_listing(written, YC310_SOURCE)
+    assert len(out["title"]) <= 80
+
+
+def test_reader_category_beats_medium_category():
+    cats = [{"id": "96991", "name": "Computer > Speicherkarten"},
+            {"id": "51082", "name": "Computer > Speicherkartenleser & Adapter"}]
+    ranked = svc.rank_categories(
+        cats, "OTG Kartenleser Micro USB SD microSD Speicherkarte Android Handy")
+    assert ranked[0]["id"] == "51082"
+    # Deterministic regardless of eBay's suggestion order.
+    assert svc.rank_categories(cats[::-1],
+        "OTG Kartenleser Micro USB SD microSD Speicherkarte")[0]["id"] == "51082"
+
+
+def test_missing_warning_shown_once_in_frontend():
+    from pathlib import Path
+    html = Path("frontend/app/new-listing.html").read_text(encoding="utf-8")
+    assert "Noch zu ergänzen, bevor eingestellt wird" not in html
