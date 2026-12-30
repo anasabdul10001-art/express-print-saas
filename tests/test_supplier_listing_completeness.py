@@ -97,3 +97,66 @@ def test_enrich_drops_arabic_page_specifics():
     out = svc.enrich_listing(written, ARABIC_SOURCE)
     assert out["specifics"]["Farbe"] == "Schwarz"
     assert not svc.ARABIC.search(" ".join(out["specifics"].keys()) + " ".join(out["specifics"].values()))
+
+
+CARD_READER_SOURCE = {
+    "title": "قارئ كروت OTG مايكرو يو اس بي SD microSD لهاتف اندرويد Speicherkarte Handy",
+    "text": "OTG card reader micro usb SD microSD Speicherkarte Handy Android schwarz",
+    "specifics": [{"name": "اللون", "value": "أسود"}],
+    "source_url": "https://arabic.alibaba.com/product-detail/x.html",
+}
+
+
+def _draft(title, description="Deutsche Beschreibung mit Nutzen und Eigenschaften. " * 6, specifics=None):
+    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+        "title": title, "description": description,
+        "specifics": specifics or {"Marke": "Markenlos", "Produktart": "Kartenleser"},
+        "category_query": "Speicherkartenleser", "missing": []})}}]},
+        request=httpx.Request("POST", "https://example.test/v1"))
+
+
+def test_short_title_and_placeholders_are_sent_back_for_repair(monkeypatch):
+    calls = []
+    bad = _draft("OTG USB 2.0 Kartenleser SD und Micro SD Adapter für Android",
+                 description="Beschreibung. " * 10 + "Kompatibel mit: [BITTE PRÜFEN: Liste]",
+                 specifics={"Farbe": "[BITTE PRÜFEN]"})
+    good = _draft("OTG Kartenleser Micro USB SD microSD Adapter Speicherkarte Handy Android PC")
+    monkeypatch.setattr(svc.invoice_ai_service, "providers", lambda: [_provider("Groq")])
+
+    def fake_post(url, headers=None, timeout=None, json=None):
+        calls.append(json)
+        return bad if len(calls) == 1 else good
+
+    monkeypatch.setattr(svc.httpx, "post", fake_post)
+    out = svc.write_listing(CARD_READER_SOURCE, "de", [])
+    assert len(calls) == 2
+    feedback = calls[1]["messages"][1]["content"][0]["text"]
+    assert "59 Zeichen" in feedback and "Platzhalter" in feedback
+    assert 70 <= len(out["title"]) <= 80
+    assert not svc.PLACEHOLDER.search(out["title"] + out["description"])
+
+
+def test_enrich_strips_placeholders_and_derives_aspects():
+    written = {"title": "OTG USB 2.0 Kartenleser SD und Micro SD Adapter für Android",
+               "description": "Nutzen. " * 30 + "\nKompatibel mit: [BITTE PRÜFEN: Liste]\n"
+                              "Lieferumfang:\n- 1x Kartenleser",
+               "specifics": {"Farbe": "[BITTE PRÜFEN]", "Produktart": "Kartenleser"},
+               "missing": ["Kabellänge", "Farbe"]}
+    out = svc.enrich_listing(written, CARD_READER_SOURCE)
+    blob = out["title"] + out["description"] + " ".join(out["specifics"].values())
+    assert not svc.PLACEHOLDER.search(blob)
+    assert out["specifics"]["Farbe"] == "Schwarz"
+    assert "Micro USB" in out["specifics"]["Konnektivität"]
+    assert out["specifics"]["Anzahl der Anschlüsse"]
+    assert out["specifics"]["Inbegriffene Artikel"] == "1x Kartenleser"
+    assert "Android" in out["specifics"]["Markenkompatibilität"]
+    assert "Kabellänge" not in out["specifics"]  # no cable: never invented
+    assert not any("Kabellänge" in m or m == "Farbe" for m in out["missing"])
+    assert 70 <= len(out["title"]) <= 80
+
+
+def test_card_reader_category_beats_generic_cable_category():
+    cats = [{"id": "123422", "name": "Handy & Kommunikation > Kabel & Adapter"},
+            {"id": "51082", "name": "Computer > Speicherkartenleser & Adapter"}]
+    ranked = svc.rank_categories(cats, "OTG Kartenleser Micro USB SD microSD Speicherkarte")
+    assert ranked[0]["id"] == "51082"

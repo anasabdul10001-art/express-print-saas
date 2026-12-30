@@ -322,7 +322,8 @@ def _written(source: dict, language: str, market: str, for_ai: list[bytes], warn
     title_words = " ".join(written["title"].split()[:4])
     categories, problem = supplier_listing_service.suggest_categories(
         [written.pop("category_query"), written["specifics"].get("Produktart", ""), title_words,
-         " ".join(source["title"].split()[:4])], market)
+         " ".join(source["title"].split()[:4])], market,
+        context=f"{written['title']} {written['specifics'].get('Produktart', '')} {source['title']}")
     if not categories:
         warnings.append(f"Keine Kategorie vorgeschlagen ({problem}): bitte die Kategorie-Nummer selbst eintragen.")
     if categories:
@@ -331,8 +332,10 @@ def _written(source: dict, language: str, market: str, for_ai: list[bytes], warn
         try:
             aspects = supplier_listing_service.category_aspects(categories[0]["id"], market)
             have = {k.lower() for k in written["specifics"]}
+            inapplicable = supplier_listing_service.inapplicable_aspects(written, source)
             for aspect in aspects:
-                if (aspect["required"] or aspect["recommended"]) and aspect["name"].lower() not in have:
+                if (aspect["required"] or aspect["recommended"]) and aspect["name"].lower() not in have \
+                        and aspect["name"].lower() not in inapplicable:
                     written["missing"].append(
                         f"Artikelmerkmal „{aspect['name']}“"
                         + (" (von eBay gefordert)" if aspect["required"] else " (von eBay empfohlen)"))
