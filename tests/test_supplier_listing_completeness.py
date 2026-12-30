@@ -240,3 +240,64 @@ def test_yc310_repair_round_fills_required_aspects(monkeypatch):
     out = svc.repair_for_required_aspects(written, YC310_SOURCE, "de", [], YC310_ASPECTS)
     assert calls == []
     assert out["specifics"]["Unterstützte Speicherkartenkapazitäten"] == "64 GB, 128 GB, 256 GB"
+
+
+# The live retest after PR #301: everything held except the capacities.
+# The Arabic Alibaba page words them in Arabic / as a list / in a structured
+# specific, and the specifics stood last in the source text, so the cut for
+# the AI dropped them. eBay also asks "Maximale unterstützte
+# Speicherkartenkapazität" (the maximum alone) beside the plural aspect.
+ARABIC_CAPACITY_SOURCES = [
+    {"title": "قارئ كروت OTG", "specifics": [],
+     "text": "يدعم بطاقات ذاكرة SD وmicroSD بسعة 64 جيجابايت و128 جيجابايت و256 جيجابايت"},
+    {"title": "قارئ كروت OTG", "text": "",
+     "specifics": [{"name": "سعة بطاقة الذاكرة المدعومة", "value": "64GB/128GB/256GB"}]},
+    {"title": "OTG card reader", "specifics": [],
+     "text": "Supports SD and microSD memory cards up to 64/128/256 GB"},
+    {"title": "قارئ كروت", "text": "الحد الأقصى لسعة بطاقة الذاكرة: ٢٥٦ جيجابايت",
+     "specifics": []},
+    {"title": "قارئ كروت", "text": "",
+     "specifics": [{"name": "الحد الأقصى لسعة بطاقة الذاكرة", "value": "256"}]},
+]
+
+
+def test_capacities_in_arabic_and_list_wording_are_documented():
+    expected = [["64 GB", "128 GB", "256 GB"]] * 3 + [["256 GB"]] * 2
+    for source, want in zip(ARABIC_CAPACITY_SOURCES, expected):
+        assert svc.supported_capacities(source) == want
+
+
+def test_phone_storage_is_not_a_card_capacity():
+    source = {"title": "Adapter", "specifics": [],
+              "text": "Kompatibel mit iPhone 15 128 GB und Galaxy S24 256 GB"}
+    assert svc.supported_capacities(source) == []
+    source["text"] = "Supports iPhone 15 with 128 GB storage"
+    assert svc.supported_capacities(source) == []
+
+
+def test_arabic_capacities_fill_required_aspects_and_description():
+    source = {**YC310_SOURCE, "text": ARABIC_CAPACITY_SOURCES[0]["text"],
+              "specifics": [{"name": "النموذج", "value": "YC-310"}]}
+    out = svc.enrich_listing(_yc310_draft(), source)
+    aspects = YC310_ASPECTS + [{"name": "Maximale unterstützte Speicherkartenkapazität",
+                                "required": True, "recommended": False}]
+    assert svc.fill_category_aspects(out, source, aspects) == []
+    assert out["specifics"]["Unterstützte Speicherkartenkapazitäten"] == "64 GB, 128 GB, 256 GB"
+    assert out["specifics"]["Maximale unterstützte Speicherkartenkapazität"] == "256 GB"
+    for capacity in ("64 GB", "128 GB", "256 GB"):
+        assert capacity in out["description"]
+
+
+def test_capacities_reach_the_ai_before_the_source_cut(monkeypatch):
+    calls = []
+
+    def fake_post(url, headers=None, timeout=None, json=None):
+        calls.append(json)
+        return _draft("OTG Kartenleser Micro USB SD microSD Adapter Speicherkarte Handy Android PC")
+
+    monkeypatch.setattr(svc.invoice_ai_service, "providers", lambda: [_provider("Groq")])
+    monkeypatch.setattr(svc.httpx, "post", fake_post)
+    source = {**YC310_SOURCE, "text": "x" * 5000 + " " + ARABIC_CAPACITY_SOURCES[0]["text"]}
+    svc.write_listing(source, "de", [])
+    sent = calls[0]["messages"][1]["content"][0]["text"]
+    assert "64 GB, 128 GB, 256 GB" in sent

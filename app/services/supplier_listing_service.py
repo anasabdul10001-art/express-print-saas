@@ -334,8 +334,12 @@ def extract(page: str, url: str) -> dict:
 
     description = details["description"] or _meta(page, "og:description") or _meta(page, "description")
     details["description"] = "" if GENERIC_TEXT.search(description) else description
-    texts = [details["description"], *(f"{s['name']}: {s['value']}" for s in details["specifics"]),
-             *(f"Varianten ({o['name']}): {', '.join(o['values'])[:400]}" for o in details["options"])]
+    # The page's own specifics first: the text is cut to 4000 characters here
+    # and again for the AI, and a documented value (supported card
+    # capacities, model, connector) must not be the part that falls off.
+    texts = [*(f"{s['name']}: {s['value']}" for s in details["specifics"]),
+             *(f"Varianten ({o['name']}): {', '.join(o['values'])[:400]}" for o in details["options"]),
+             details["description"]]
     text = "\n".join(t for t in texts if t and not GENERIC_TEXT.search(t))[:4000]
 
     if not title or not clean_pictures:
@@ -777,7 +781,12 @@ def _ask_providers(source: dict, language: str, pictures: list[bytes], feedback:
     for provider in chain:
         for max_pictures, max_chars, max_tokens in attempts:
             images = small[:min(max_pictures, provider.get("max_images", 0))]
-            text = (f"Produkttitel des Lieferanten:\n{source['title']}\n\n"
+            # Documented capacities explicitly and first, so the shrinking
+            # source budget can never cut them out of the AI's view.
+            capacities = supported_capacities(source)
+            proven = (f"Belegte unterstützte Speicherkartenkapazitäten: {', '.join(capacities)}\n\n"
+                      if capacities else "")
+            text = (f"Produkttitel des Lieferanten:\n{source['title']}\n\n{proven}"
                     f"Weitere Angaben der Seite:\n{(source['text'] or '(keine)')[:max_chars]}"
                     + (f"\n\n{feedback}" if feedback else ""))
             content = [{"type": "text", "text": text}] + [
@@ -891,7 +900,9 @@ BRANDS_COMPAT = [("samsung|سامسونج", "Samsung"), ("galaxy", "Samsung Gala
 
 def _source_haystack(source: dict) -> str:
     return (f"{source.get('title', '')} {source.get('text', '')} "
-            + " ".join(f"{s.get('name', '')} {s.get('value', '')}" for s in source.get("specifics") or [])).lower()
+            + " ".join(f"{s.get('name', '')} {s.get('value', '')}" for s in source.get("specifics") or [])
+            + " " + " ".join(f"{o.get('name', '')} {' '.join(o.get('values') or [])}"
+                             for o in source.get("options") or [])).lower()
 
 
 # Compatibility brands a title may only claim when the source documents them
@@ -972,18 +983,58 @@ def supported_cards(source: dict) -> list[str]:
     return cards
 
 
+_CAPACITY_UNIT = (r"(gb|tb|gigabytes?|terabytes?|جيجابايت|غيغابايت|جيجا\s*بايت|جيجا|تيرابايت)")
+_CAPACITY_CONTEXT = (r"speicherkarte|memory card|card|karte|kapazit|capacity|unterstütz|support|"
+                     r"bis zu|up to|max|microsd|micro\s*sd|\btf\b|"
+                     r"بطاق|ذاكرة|سعة|يدعم|دعم|حتى|إلى|الحد الأقصى|أقصى")
+_PHONE_STORAGE = re.compile(r"iphone|galaxy|samsung|xiaomi|huawei|pixel|هاتف|جوال|ايفون|آيفون")
+
+
+def _latin_digits(text: str) -> str:
+    return text.translate({ord(a): str(i) for i, a in enumerate("٠١٢٣٤٥٦٧٨٩")})
+
+
 def supported_capacities(source: dict) -> list[str]:
-    """Card capacities the source documents as supported (64/128/256 GB …).
-    A lone GB figure only counts with card/support wording around it, so a
-    phone's own storage in a compatibility list is not read as a card size."""
-    hay = _source_haystack(source)
-    found = []
-    for m in re.finditer(r"(\d{1,4})\s*(gb|tb)\b", hay):
-        window = hay[max(0, m.start() - 80):m.end() + 80]
-        if re.search(r"speicherkarte|memory card|card|karte|kapazit|capacity|unterstütz|support|"
-                     r"bis zu|up to|max", window):
-            found.append((int(m.group(1)), m.group(2).upper()))
-    return [f"{n} {unit}" for n, unit in sorted(set(found), key=lambda x: (x[1] == "TB", x[0]))]
+    """Card capacities the source documents as supported (64/128/256 GB …),
+    in German, English or Arabic wording (جيجابايت, حتى, الحد الأقصى …),
+    as a list with the unit once at the end (64/128/256 GB) or on every
+    value, and from a structured capacity specific even without a unit.
+    A GB figure only counts with card/support wording around it, and a
+    phone's own storage in a compatibility list is not a card size."""
+    hay = _latin_digits(_source_haystack(source))
+    found = set()
+    # A list whose unit stands once at the end, or on every value.
+    pattern = (rf"((?:\d{{1,4}}\s*{_CAPACITY_UNIT}?\s*(?:/|,|،|;|\bund\b|\band\b|و)\s*)+"
+               rf"\d{{1,4}}\s*{_CAPACITY_UNIT})|(\d{{1,4}})\s*{_CAPACITY_UNIT}")
+    for m in re.finditer(pattern, hay):
+        window = hay[max(0, m.start() - 100):m.end() + 60]
+        if not re.search(_CAPACITY_CONTEXT, window):
+            continue
+        # "supports iPhone 15 with 128 GB storage": the phone's own storage,
+        # unless card wording stands in the same window.
+        if _PHONE_STORAGE.search(window) and not re.search(
+                r"speicherkarte|memory card|card|karte|بطاق|microsd|micro\s*sd|\btf\b", window):
+            continue
+        unit = "TB" if re.search(r"tb|terabyte|تيرابايت", m.group(0)) else "GB"
+        for number, own_unit in re.findall(rf"(\d{{1,4}})\s*{_CAPACITY_UNIT}?", m.group(0)):
+            # A list value without its own unit only counts as a known card
+            # size, so a neighbouring count ("4 Anschlüsse, 64 GB") is safe.
+            if 1 <= int(number) <= 2048 and (own_unit or int(number) in
+                                              (2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048)):
+                found.add((int(number), unit))
+    # A structured specific that names the card capacity documents its
+    # values even when the value itself carries no unit ("256").
+    for specific in source.get("specifics") or []:
+        name = _latin_digits(str(specific.get("name", ""))).lower()
+        if not re.search(r"kapazit|capacity|سعة", name) or not re.search(
+                r"karte|card|بطاق|ذاكرة|speicher|memory", name):
+            continue
+        value = _latin_digits(str(specific.get("value", ""))).lower()
+        unit = "TB" if re.search(r"tb|terabyte|تيرابايت", value) else "GB"
+        for number in re.findall(r"\d{1,4}", value):
+            if 1 <= int(number) <= 2048:
+                found.add((int(number), unit))
+    return [f"{n} {unit}" for n, unit in sorted(found, key=lambda x: (x[1] == "TB", x[0]))]
 
 
 def _strip_placeholders(written: dict) -> None:
@@ -1026,7 +1077,8 @@ def _derive_specifics(specifics: dict, written: dict, source: dict) -> None:
         specifics.setdefault("Unterstützte Speicherkarte(n)", ", ".join(cards))
     capacities = supported_capacities(source)
     if capacities:
-        specifics.setdefault("Unterstützte Speicherkartenkapazitäten", ", ".join(capacities)[:65])
+        # Documented values win over an AI guess in the same field.
+        specifics["Unterstützte Speicherkartenkapazitäten"] = ", ".join(capacities)[:65]
     if "Farbe" not in specifics:
         for pattern, name in COLORS:
             if re.search(pattern, hay):
@@ -1082,7 +1134,10 @@ def _aspect_value(name: str, specifics: dict, source: dict) -> str:
     key = re.sub(r"\s+", " ", key).strip()
     hay = _source_haystack(source)
     if "speicherkarte" in key and "kapazit" in key:
-        return ", ".join(supported_capacities(source))[:65]
+        capacities = supported_capacities(source)
+        if "maximal" in key and capacities:  # eBay asks the maximum alone
+            return capacities[-1]
+        return ", ".join(capacities)[:65]
     if "speicherkarte" in key:
         return ", ".join(supported_cards(source))
     if "anzahl" in key and "anschl" in key:
@@ -1116,7 +1171,15 @@ def fill_category_aspects(written: dict, source: dict, aspects: list[dict]) -> l
     still_missing = []
     for aspect in aspects or []:
         name = str(aspect.get("name", "")).strip()
-        if not name or name.lower() in have:
+        if not name:
+            continue
+        if name.lower() in have:
+            # A documented capacity corrects whatever stands in eBay's
+            # exact field (the maximum alone where eBay asks for it).
+            if "kapazit" in name.lower():
+                value = _aspect_value(name, specifics, source)
+                if value:
+                    specifics[have[name.lower()]] = value[:65]
             continue
         if not (aspect.get("required") or aspect.get("recommended")):
             continue
