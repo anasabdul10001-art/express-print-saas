@@ -167,6 +167,24 @@ def from_alibaba(page: str) -> dict:
         found["price"] = {k: found["price_tiers"][0][k] for k in ("value", "currency")}
         found["notes"].append("Alibaba-Preise sind ohne Versand, Zoll und Einfuhrumsatzsteuer.")
     found["specifics"] = [(p.get("attrName"), p.get("attrValue")) for p in rows(json_after(page, "productBasicProperties"))]
+    # The detail attributes (supported capacities and the like) often stand
+    # outside productBasicProperties, in further attrName/attrValue pairs
+    # anywhere in the page data. Take them all; tidy() drops repeats, and
+    # the basic ones stay first.
+    pair = r'"attrName"\s{0,9}:\s{0,9}("(?:[^"\\]|\\.){1,200}")\s{0,9},\s{0,9}"attrValue"\s{0,9}:\s{0,9}("(?:[^"\\]|\\.){0,500}")'
+    for name, value in re.findall(pair, page)[:200]:
+        try:
+            found["specifics"].append((json.loads(name), json.loads(value)))
+        except ValueError:
+            continue
+    # The long detail description, under whichever key this page carries it:
+    # the longest string wins, cleaned of its HTML. A short one only repeats
+    # the title and is filtered out later as generic.
+    for key in ("productDetailDescription", "detailDescription", "productDescription",
+                "detailDesc", "richTextDescription", "description"):
+        value = json_after(page, key)
+        if isinstance(value, str) and len(clean(value)) > len(found["description"]):
+            found["description"] = clean(value)
     for option in rows(json_after(page, "skuAttrs")):
         found["options"].append((option.get("name"), [v.get("name") for v in rows(option.get("values"))]))
     for item in rows(json_after(page, "mediaItems")):
