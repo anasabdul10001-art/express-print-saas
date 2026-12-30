@@ -147,7 +147,9 @@ def test_enrich_strips_placeholders_and_derives_aspects():
     assert not svc.PLACEHOLDER.search(blob)
     assert out["specifics"]["Farbe"] == "Schwarz"
     assert "Micro USB" in out["specifics"]["Konnektivität"]
-    assert out["specifics"]["Anzahl der Anschlüsse"]
+    # Only Micro-USB is documented here; SD/microSD slots and OTG are not
+    # ports, so no port count may be claimed.
+    assert "Anzahl der Anschlüsse" not in out["specifics"]
     assert out["specifics"]["Inbegriffene Artikel"] == "1x Kartenleser"
     assert "Android" in out["specifics"]["Markenkompatibilität"]
     assert "Kabellänge" not in out["specifics"]  # no cable: never invented
@@ -160,3 +162,81 @@ def test_card_reader_category_beats_generic_cable_category():
             {"id": "51082", "name": "Computer > Speicherkartenleser & Adapter"}]
     ranked = svc.rank_categories(cats, "OTG Kartenleser Micro USB SD microSD Speicherkarte")
     assert ranked[0]["id"] == "51082"
+
+
+# The YC-310 live test after PR #300: category 51082 was right, but the two
+# required aspects stayed empty although the source documents SD/microSD TF
+# and 64/128/256 GB, the title invented iPhone for a Micro-USB/Android
+# reader, and Anzahl der Anschlüsse claimed 4 (USB + Micro-USB are 2 ports;
+# the SD/microSD slots and OTG are not ports).
+YC310_SOURCE = {
+    "title": "YC-310 OTG Kartenleser USB Micro-USB SD microSD TF Speicherkarte Android Handy schwarz",
+    "text": ("OTG card reader with USB and Micro-USB plug for Android phones. "
+             "Supports SD and microSD TF memory cards, supported card capacities "
+             "64 GB, 128 GB, 256 GB. Colour black, model YC-310."),
+    "specifics": [{"name": "Modell", "value": "YC-310"}, {"name": "Farbe", "value": "Schwarz"}],
+    "source_url": "https://arabic.alibaba.com/product-detail/x.html",
+}
+YC310_ASPECTS = [
+    {"name": "Unterstützte Speicherkarte(n)", "required": True, "recommended": False},
+    {"name": "Unterstützte Speicherkartenkapazitäten", "required": True, "recommended": False},
+    {"name": "Anzahl der Anschlüsse", "required": False, "recommended": True},
+    {"name": "Marke", "required": True, "recommended": False},
+]
+
+
+def _yc310_draft():
+    return {"title": "OTG Kartenleser Micro USB SD microSD Adapter Speicherkarte Handy iPhone",
+            "description": ("Kompakter Kartenleser für unterwegs.\nEigenschaften:\n"
+                            "- Micro-USB und USB Anschluss\n- SD und microSD Kartenfächer\n"
+                            "- Für Android Handys\n- Farbe Schwarz\n"
+                            "Lieferumfang:\n- 1x Kartenleser"),
+            "specifics": {"Marke": "Markenlos", "Produktart": "Kartenleser",
+                          "Anzahl der Anschlüsse": "4", "Markenkompatibilität": "Android, Apple iPhone"},
+            "category_query": "Speicherkartenleser", "missing": []}
+
+
+def test_yc310_required_aspects_filled_and_nothing_invented():
+    out = svc.enrich_listing(_yc310_draft(), YC310_SOURCE)
+    assert svc.fill_category_aspects(out, YC310_SOURCE, YC310_ASPECTS) == []
+    assert out["specifics"]["Unterstützte Speicherkarte(n)"] == "SD, microSD"
+    assert out["specifics"]["Unterstützte Speicherkartenkapazitäten"] == "64 GB, 128 GB, 256 GB"
+    assert "iPhone" not in out["title"]
+    assert 70 <= len(out["title"]) <= 80
+    assert out["specifics"]["Anzahl der Anschlüsse"] == "2"
+    assert "iPhone" not in out["specifics"].get("Markenkompatibilität", "")
+    for capacity in ("64 GB", "128 GB", "256 GB"):
+        assert capacity in out["description"]
+
+
+def test_yc310_defects_name_invented_iphone_count_and_capacities():
+    defects = svc.listing_defects(_yc310_draft(), YC310_SOURCE,
+                                  ["Unterstützte Speicherkarte(n)",
+                                   "Unterstützte Speicherkartenkapazitäten"])
+    blob = " ".join(defects)
+    assert "iPhone" in blob and "Anzahl der Anschlüsse" in blob
+    assert "64 GB" in blob and "Unterstützte Speicherkarte(n)" in blob
+
+
+def test_yc310_repair_round_fills_required_aspects(monkeypatch):
+    calls = []
+
+    def fake_post(url, headers=None, timeout=None, json=None):
+        calls.append(json)
+        system = json["messages"][0]["content"]
+        assert "für iPhone" not in system  # no Apple wording for a Micro-USB product
+        return _draft("OTG Kartenleser Micro USB SD microSD Adapter Speicherkarte Handy Android PC",
+                      description=("Kartenleser für Android Handys.\nEigenschaften:\n"
+                                   "- Unterstützte Speicherkartenkapazitäten: 64 GB, 128 GB, 256 GB\n"
+                                   "- SD und microSD\n- USB und Micro-USB\n- Schwarz\n"
+                                   "Lieferumfang:\n- 1x Kartenleser"),
+                      specifics={"Marke": "Markenlos", "Produktart": "Kartenleser",
+                                 "Anzahl der Anschlüsse": "2"})
+
+    monkeypatch.setattr(svc.invoice_ai_service, "providers", lambda: [_provider("Groq")])
+    monkeypatch.setattr(svc.httpx, "post", fake_post)
+    written = svc.enrich_listing(_yc310_draft(), YC310_SOURCE)
+    # Deterministic fill already covers both required aspects: no AI round.
+    out = svc.repair_for_required_aspects(written, YC310_SOURCE, "de", [], YC310_ASPECTS)
+    assert calls == []
+    assert out["specifics"]["Unterstützte Speicherkartenkapazitäten"] == "64 GB, 128 GB, 256 GB"
