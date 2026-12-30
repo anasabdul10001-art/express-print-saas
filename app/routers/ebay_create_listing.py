@@ -315,7 +315,7 @@ def _written(source: dict, language: str, market: str, for_ai: list[bytes], warn
         written = supplier_listing_service.write_listing(source, language, for_ai)
     except ValueError as exc:
         written = supplier_listing_service.basic_listing(source, language)
-        warnings.insert(0, f"{exc} Titel und Bilder wurden übernommen, die Beschreibung bitte selbst ergänzen.")
+        warnings.insert(0, f"{exc} Es wurde ein deutscher Entwurf aus den Seitendaten erstellt; bitte die markierten Angaben prüfen.")
     if "lightning" in f"{source['title']} {source['text']}".lower():
         warnings.append("Auf der Seite steht „Lightning“, ein geschützter Name von Apple. Im Angebot steht dafür „8-Pin“.")
     written = supplier_listing_service.enrich_listing(written, source, language)

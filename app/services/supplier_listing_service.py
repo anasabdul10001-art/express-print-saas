@@ -529,6 +529,79 @@ def is_apple_original(source: dict) -> bool:
     return bool(re.fullmatch(r"apple( inc\.?)?", _named(source, BRAND_NAMES).strip(), re.I)) and not WHOLESALE.search(host)
 
 
+ARABIC = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
+
+# Known supplier words (Arabic/English) and the German listing word for them.
+# The deterministic fallback may only use words it can prove from the source:
+# anything it does not know is dropped and named in "missing", never invented
+# and never left in the source language in a German listing.
+TERM_DE = [
+    ("usb c", "USB-C"), ("usb-c", "USB-C"), ("type c", "USB-C"), ("تايب سي", "USB-C"),
+    ("3.5mm", "3,5mm"), ("3,5mm", "3,5mm"), ("3.5 مم", "3,5mm"),
+    ("klinke", "Klinke"), ("aux", "AUX"), ("dac", "DAC"),
+    ("kopfhörer", "Kopfhörer"), ("headphone", "Kopfhörer"), ("سماعات", "Kopfhörer"), ("سماعة", "Kopfhörer"),
+    ("adapter", "Adapter"), ("محول", "Adapter"), ("محوّل", "Adapter"),
+    ("kabel", "Kabel"), ("cable", "Kabel"), ("كابل", "Kabel"),
+    ("kartenleser", "Kartenleser"), ("card reader", "Kartenleser"), ("قارئ بطاقات", "Kartenleser"),
+    ("قارئ كروت", "Kartenleser"), ("قارئ ذواكر", "Kartenleser"),
+    ("micro usb", "Micro USB"), ("micro-usb", "Micro USB"), ("مايكرو يو اس بي", "Micro USB"),
+    ("microsd", "microSD"), ("micro sd", "microSD"), ("speicherkarte", "Speicherkarte"),
+    ("otg", "OTG"), ("hub", "Hub"), ("موزع", "Hub"),
+    ("audio", "Audio"), ("صوت", "Audio"),
+    ("iphone", "iPhone"), ("ايفون", "iPhone"), ("آيفون", "iPhone"),
+    ("samsung", "Samsung"), ("سامسونج", "Samsung"), ("galaxy", "Galaxy"),
+    ("android", "Android"), ("اندرويد", "Android"), ("أندرويد", "Android"),
+    ("handy", "Handy"), ("هاتف", "Handy"), ("tablet", "Tablet"),
+    ("laden", "Ladekabel"), ("charging", "Ladekabel"), ("شحن", "Ladekabel"),
+    ("wasserdicht", "wasserdicht"), ("مقاوم للماء", "wasserdicht"),
+]
+SPECIFIC_NAME_DE = {
+    "العلامة التجارية": "Marke", "الماركة": "Marke", "brand": "Marke", "marke": "Marke",
+    "اللون": "Farbe", "color": "Farbe", "colour": "Farbe", "farbe": "Farbe",
+    "المادة": "Material", "material": "Material",
+    "الطول": "Länge", "length": "Länge", "länge": "Länge",
+    "النموذج": "Modell", "الموديل": "Modell", "model": "Modell", "modell": "Modell",
+    "رقم الموديل": "Herstellernummer", "model number": "Herstellernummer",
+    "التوافق": "Kompatibilität", "compatibility": "Kompatibilität",
+    "الواجهة": "Anschluss", "الموصل": "Anschluss", "connector": "Anschluss", "anschluss": "Anschluss",
+    "النوع": "Produktart", "type": "Produktart", "produktart": "Produktart",
+    "الحجم": "Größe", "size": "Größe", "الوزن": "Gewicht", "weight": "Gewicht",
+    "الضمان": "Garantie", "warranty": "Garantie",
+}
+SPECIFIC_VALUE_DE = {
+    "أسود": "Schwarz", "اسود": "Schwarz", "black": "Schwarz",
+    "أبيض": "Weiß", "ابيض": "Weiß", "white": "Weiß",
+    "أحمر": "Rot", "red": "Rot", "أزرق": "Blau", "blue": "Blau",
+    "بلاستيك": "Kunststoff", "plastic": "Kunststoff",
+    "معدن": "Metall", "metal": "Metall", "ألومنيوم": "Aluminium", "aluminum": "Aluminium",
+    "نايلون": "Nylon", "nylon": "Nylon", "سيليكون": "Silikon", "silicone": "Silikon",
+}
+
+
+def _clean_value(value: str) -> str:
+    """A specifics value without source-language script: known words translated,
+    the rest of the Arabic dropped, Latin/numbers kept as the page states them."""
+    text = str(value).strip()
+    for source_word, german in SPECIFIC_VALUE_DE.items():
+        text = re.sub(re.escape(source_word), german, text, flags=re.I)
+    text = ARABIC.sub(" ", text)
+    return re.sub(r"\s+", " ", text).strip(" -–|/,:;")[:65]
+
+
+def _clean_specifics(items) -> dict:
+    """Page specifics as German name/value pairs; untranslatable rows are dropped."""
+    out = {}
+    for item in items or []:
+        raw_name = str(item.get("name", "")).strip()
+        name = SPECIFIC_NAME_DE.get(raw_name.lower()) or SPECIFIC_NAME_DE.get(raw_name)
+        if not name and not ARABIC.search(raw_name):
+            name = raw_name[:65]
+        value = _clean_value(item.get("value", ""))
+        if name and value and name.lower() not in {k.lower() for k in out} and len(out) < 30:
+            out[name] = value
+    return out
+
+
 def _parse(answer: str, language: str = "de") -> dict:
     start, end = answer.find("{"), answer.rfind("}")
     data = json.loads(answer[start:end + 1])
@@ -543,6 +616,8 @@ def _parse(answer: str, language: str = "de") -> dict:
         name, value = str(name).strip()[:65], str(value).strip()[:65]
         if name and value and len(specifics) < 30:
             specifics[name] = value
+    if ARABIC.search(title + description + " ".join(specifics)):
+        raise ValueError("answer in source language, not the listing language")
     forbidden = re.compile(r"lightning", re.I)
     title, description = forbidden.sub("8-Pin", title), forbidden.sub("8-Pin", description)
     pin = WORDS.get(language, WORDS["de"])["pin"]
@@ -573,6 +648,45 @@ def write_listing(source: dict, language: str, pictures: list[bytes]) -> dict:
     return _ask_providers(source, language, pictures)
 
 
+def _provider_error(provider: str, exc: Exception) -> str:
+    """The provider's own status and error code, so a failure is diagnosable
+    instead of a bare exception class name. Never includes the key."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = ""
+        try:
+            body = exc.response.json()
+            err = body.get("error") or {}
+            code = str(err.get("code") or err.get("type") or "")[:60]
+        except Exception:
+            pass
+        return f"{provider}: HTTP {exc.response.status_code}" + (f" ({code})" if code else "")
+    return f"{provider}: {exc.__class__.__name__}"
+
+
+def _small_picture(data: bytes) -> bytes:
+    """A copy small enough for a free AI tier: the 1600px listing picture
+    costs far more tokens than the model needs to read printed specs."""
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+        img = Image.open(BytesIO(data)).convert("RGB")
+        img.thumbnail((768, 768))
+        out = BytesIO()
+        img.save(out, "JPEG", quality=70)
+        return out.getvalue()
+    except Exception:
+        return data
+
+
+# Free tiers (Groq: 8,000 tokens/minute for the whole request, answer
+# included) reject one big request outright with HTTP 413; waiting never
+# helps, only a smaller request does. So each provider is asked with a
+# shrinking request before the next provider, and the answer budget stays
+# modest. (pictures, source characters, answer tokens)
+AI_ATTEMPTS = [(3, 3000, 1600), (1, 2000, 1400), (0, 1500, 1200)]
+
+
 def _ask_providers(source: dict, language: str, pictures: list[bytes]) -> dict:
     chain = invoice_ai_service.providers()
     if not chain:
@@ -580,30 +694,41 @@ def _ask_providers(source: dict, language: str, pictures: list[bytes]) -> dict:
     words = WORDS.get(language, WORDS["de"])
     rule = ORIGINAL if is_apple_original(source) else ACCESSORY.format(**words)
     system = PROMPT.format(language=LANGUAGES.get(language, "Deutsch"), apple_rule=rule, **words)
-    text = (f"Produkttitel des Lieferanten:\n{source['title']}\n\n"
-            f"Weitere Angaben der Seite:\n{source['text'] or '(keine)'}")
+    small = [_small_picture(p) for p in pictures[:AI_PICTURES]]
     errors, waits = [], []
     for provider in chain:
-        images = pictures[:provider.get("max_images", 0)]
-        content = [{"type": "text", "text": text}] + [
-            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(p).decode()}}
-            for p in images]
-        try:
-            resp = httpx.post(provider["url"], headers={"Authorization": f"Bearer {provider['key']}"}, timeout=90.0,
-                              json={"model": provider["model"], "temperature": 0.3, "max_tokens": 2500,
-                                    "messages": [{"role": "system", "content": system},
-                                                 {"role": "user", "content": content}],
-                                    **provider["extra"]})
-            resp.raise_for_status()
-            result = _parse(resp.json()["choices"][0]["message"]["content"], language)
-            result["provider"] = provider["name"]
-            return result
-        except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
-            errors.append(f"{provider['name']}: {exc.__class__.__name__}")
-            wait = _limit_wait(exc)
-            if wait is not None:
-                waits.append(wait)
-    if waits:
+        for max_pictures, max_chars, max_tokens in AI_ATTEMPTS:
+            images = small[:min(max_pictures, provider.get("max_images", 0))]
+            text = (f"Produkttitel des Lieferanten:\n{source['title']}\n\n"
+                    f"Weitere Angaben der Seite:\n{(source['text'] or '(keine)')[:max_chars]}")
+            content = [{"type": "text", "text": text}] + [
+                {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(p).decode()}}
+                for p in images]
+            try:
+                resp = httpx.post(provider["url"], headers={"Authorization": f"Bearer {provider['key']}"}, timeout=90.0,
+                                  json={"model": provider["model"], "temperature": 0.3, "max_tokens": max_tokens,
+                                        "messages": [{"role": "system", "content": system},
+                                                     {"role": "user", "content": content}],
+                                        **provider["extra"]})
+                resp.raise_for_status()
+                result = _parse(resp.json()["choices"][0]["message"]["content"], language)
+                result["provider"] = provider["name"]
+                return result
+            except (httpx.HTTPError, KeyError, IndexError, ValueError, TypeError, AttributeError) as exc:
+                status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+                wait = _limit_wait(exc)
+                if wait is not None:
+                    waits.append(wait)
+                    errors.append(_provider_error(provider["name"], exc))
+                    break  # over the limit: a smaller request now would fail the same way
+                # Too big / refused shape: shrink and ask again. Anything else
+                # (key, model, server) will not change by shrinking: next provider.
+                if status not in (400, 413) and not isinstance(exc, ValueError):
+                    errors.append(_provider_error(provider["name"], exc))
+                    break
+                if (max_pictures, max_chars, max_tokens) == AI_ATTEMPTS[-1]:
+                    errors.append(_provider_error(provider["name"], exc))
+    if waits and len(errors) == len(chain):
         when = "in einer Minute" if min(waits) <= MAX_LIMIT_WAIT else "später"
         raise AiLimitError(f"Die KI hat gerade ihr Limit erreicht. Bitte {when} noch einmal versuchen.",
                            min(waits))
@@ -611,19 +736,44 @@ def _ask_providers(source: dict, language: str, pictures: list[bytes]) -> dict:
 
 
 def basic_listing(source: dict, language: str = "de") -> dict:
-    """Used when no AI is set up: the supplier's title and a plain frame to complete, in the chosen language."""
+    """Deterministic fallback when every AI provider fails: a German draft
+    built only from words and specifics the source page proves (known terms
+    translated, source-language script never carried over). What cannot be
+    proven stays empty and is named in "missing" for the seller."""
     w = WORDS.get(language, WORDS["de"])
-    title = re.sub(r"lightning", "8-Pin", source["title"], flags=re.I)
+    haystack = f"{source['title']} {source['text']}".lower()
+    keywords = []
+    for term, german in TERM_DE:
+        if term in haystack and german not in keywords:
+            keywords.append(german)
+    specifics = _clean_specifics(source.get("specifics"))
+    for name in ("Farbe", "Anschluss", "Material"):
+        value = specifics.get(name, "")
+        if value and value not in keywords and len(value) <= 20:
+            keywords.append(value)
+    title = " ".join(keywords).replace("USB-C 3,5mm", "USB-C auf 3,5mm Klinke")
     if len(title) > 80:
         title = title[:80].rsplit(" ", 1)[0]
-    lines = ["- " + line.strip().lstrip("-• ") for line in source["text"].splitlines() if line.strip("-• ")][:12]
-
-    description = "\n".join([title, "", f"{w['features']}:", *(lines or ["- [BITTE ERGÄNZEN]"]), "",
-                              f"{w['box']}:", "- 1x [BITTE ERGÄNZEN]"])
-    return {"title": title, "description": description,
-            "specifics": {w["brand_name"]: _named(source, BRAND_NAMES) or w["brand"],
-                          w["mpn_name"]: _named(source, "herstellernummer|modellnummer|mpn|model number") or w["mpn"]},
-            "category_query": " ".join(title.split()[:5]), "provider": "ohne KI"}
+    missing = []
+    if len(title) < 40:
+        missing.append("Titel aus den Seitendaten zu kurz – Produktart und Suchwörter ergänzen")
+    if not title:
+        title = "[BITTE PRÜFEN: Produkttitel]"
+    feature_lines = [f"- {name}: {value}" for name, value in specifics.items()
+                     if name not in (w["brand_name"], w["mpn_name"])][:10]
+    if not feature_lines:
+        feature_lines = ["- [BITTE ERGÄNZEN: Eigenschaften des Produkts]"]
+        missing.append("Eigenschaften aus den Seitendaten nicht lesbar")
+    intro = f"{title}." if not title.startswith("[") else "Produktbeschreibung bitte ergänzen."
+    description = "\n".join([intro, "", f"{w['features']}:", *feature_lines, "",
+                              "Bitte prüfen Sie vor dem Kauf, ob das Produkt zu Ihrem Gerät passt.", "",
+                              f"{w['box']}:", "- 1x " + (title if not title.startswith("[") else "[BITTE ERGÄNZEN]")])
+    specifics.setdefault(w["brand_name"], _clean_value(_named(source, BRAND_NAMES)) or w["brand"])
+    specifics.setdefault(w["mpn_name"],
+                         _clean_value(_named(source, "herstellernummer|modellnummer|mpn|model number")) or w["mpn"])
+    return {"title": title, "description": description, "specifics": specifics,
+            "category_query": " ".join(keywords[:4]) or "Produkt", "missing": missing,
+            "provider": "ohne KI"}
 
 
 def enrich_listing(written: dict, source: dict, language: str = "de") -> dict:
@@ -633,14 +783,15 @@ def enrich_listing(written: dict, source: dict, language: str = "de") -> dict:
     w = WORDS.get(language, WORDS["de"])
     specifics = dict(written.get("specifics") or {})
     known = {k.lower() for k in specifics}
-    for item in source.get("specifics") or []:
-        name, value = str(item.get("name", "")).strip()[:65], str(item.get("value", "")).strip()[:65]
-        if name and value and name.lower() not in known and len(specifics) < 30:
+    for name, value in _clean_specifics(source.get("specifics")).items():
+        if name.lower() not in known and len(specifics) < 30:
             specifics[name] = value
             known.add(name.lower())
-    specifics.setdefault(w["brand_name"], _named(source, BRAND_NAMES) or w["brand"])
+    # An AI answer must not carry source-language script into the form either.
+    specifics = {k: v for k, v in specifics.items() if not ARABIC.search(k + v)}
+    specifics.setdefault(w["brand_name"], _clean_value(_named(source, BRAND_NAMES)) or w["brand"])
     specifics.setdefault(w["mpn_name"],
-                         _named(source, "herstellernummer|modellnummer|mpn|model number") or w["mpn"])
+                         _clean_value(_named(source, "herstellernummer|modellnummer|mpn|model number")) or w["mpn"])
     written["specifics"] = specifics
     missing = list(written.get("missing") or [])
     if len(written.get("title", "")) < 60:
