@@ -741,6 +741,21 @@ def basic_listing(source: dict, language: str = "de") -> dict:
     translated, source-language script never carried over). What cannot be
     proven stays empty and is named in "missing" for the seller."""
     w = WORDS.get(language, WORDS["de"])
+    if not ARABIC.search(f"{source['title']} {source['text']} {source.get('specifics')}"):
+        # Source already in a Latin-script language: keep its own title and
+        # lines as the frame to complete, as before.
+        title = re.sub(r"lightning", "8-Pin", source["title"], flags=re.I)
+        if len(title) > 80:
+            title = title[:80].rsplit(" ", 1)[0]
+        lines = ["- " + line.strip().lstrip("-\u2022 ") for line in source["text"].splitlines()
+                 if line.strip("-\u2022 ")][:12]
+        description = "\n".join([title, "", f"{w['features']}:", *(lines or ["- [BITTE ERGÄNZEN]"]), "",
+                                  f"{w['box']}:", "- 1x [BITTE ERGÄNZEN]"])
+        return {"title": title, "description": description,
+                "specifics": {w["brand_name"]: _clean_value(_named(source, BRAND_NAMES)) or w["brand"],
+                              w["mpn_name"]: _clean_value(
+                                  _named(source, "herstellernummer|modellnummer|mpn|model number")) or w["mpn"]},
+                "category_query": " ".join(title.split()[:5]), "missing": [], "provider": "ohne KI"}
     haystack = f"{source['title']} {source['text']}".lower()
     keywords = []
     for term, german in TERM_DE:
