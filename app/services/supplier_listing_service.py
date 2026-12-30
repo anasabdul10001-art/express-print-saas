@@ -1203,18 +1203,59 @@ def inapplicable_aspects(written: dict, source: dict) -> set:
     return out
 
 
-def _lengthen_title(title: str, source: dict) -> str:
-    """A title under 70 characters gains the strongest search words the source
-    page itself proves, until it uses the allowance — never invented words."""
+# Search words a product type itself proves: a card reader reads memory
+# cards for phones/PCs, an audio adapter serves headphones. These fill a
+# short title deterministically without claiming a brand compatibility.
+TITLE_TYPE_WORDS = [
+    (r"kartenleser|card reader|قارئ", ["Speicherkarte", "microSD", "SD", "Adapter", "OTG",
+                                        "Handy", "Android", "PC", "Tablet", "Speicherkartenleser"]),
+    (r"adapter|محول|محوّل", ["Adapter", "Kabel", "Audio", "Handy", "PC"]),
+    (r"kabel|cable|كابل", ["Kabel", "Adapter", "Handy", "PC"]),
+    (r"hub|موزع", ["Hub", "USB", "PC", "Laptop", "Adapter"]),
+    (r"ladegerät|charger|شاحن", ["Ladegerät", "USB", "Handy", "Tablet"]),
+    (r"hülle|case|غطاء", ["Hülle", "Handy", "Schutz"]),
+]
+# Neutral filler, last resort only, so the 70-80 rule holds every time.
+TITLE_FILLER = ["kompakt", "tragbar", "praktisch", "leicht", "für unterwegs"]
+
+
+def _fit_title(title: str, source: dict, specifics: dict | None = None) -> str:
+    """Deterministic 70-80 characters: overlong titles lose trailing words,
+    short ones gain proven search words (source terms, specific values,
+    product-type words) — never an invented compatibility brand."""
+    title = " ".join((title or "").split())
+    while len(title) > 80 and " " in title:
+        title = title.rsplit(" ", 1)[0].rstrip(" ,-")
+    if len(title) > 80:
+        title = title[:80].rstrip()
     if len(title) >= 70:
         return title
     hay = _source_haystack(source)
+    candidates: list[str] = []
     for term, german in TERM_DE:
+        if term in hay:
+            candidates.append(german)
+    for name in ("Farbe", "Material", "Produktart", "Anschluss", "Konnektivität"):
+        value = str((specifics or {}).get(name, "")).strip()
+        if value and len(value) <= 20 and not PLACEHOLDER.search(value):
+            candidates.extend(value.replace(",", " ").split())
+    context = f"{title} {hay}".lower()
+    for pattern, words in TITLE_TYPE_WORDS:
+        if re.search(pattern, context):
+            candidates.extend(words)
+    candidates.extend(TITLE_FILLER)
+    for word in candidates:
         if len(title) >= 70:
             break
-        if term in hay and german.lower() not in title.lower() and len(title) + 1 + len(german) <= 80:
-            title = f"{title} {german}".strip()
+        if word.lower() in title.lower():
+            continue
+        if len(title) + 1 + len(word) <= 80:
+            title = f"{title} {word}".strip()
     return title
+
+
+def _lengthen_title(title: str, source: dict) -> str:
+    return _fit_title(title, source)
 
 
 def enrich_listing(written: dict, source: dict, language: str = "de") -> dict:
@@ -1240,7 +1281,7 @@ def enrich_listing(written: dict, source: dict, language: str = "de") -> dict:
     # Deterministic guard: a compatibility brand the source never documents
     # (iPhone on a Micro-USB/Android reader) leaves the title, then proven
     # keywords refill it to 70-80 characters.
-    written["title"] = _lengthen_title(_strip_unproven_compat(written.get("title", ""), source), source)
+    written["title"] = _fit_title(_strip_unproven_compat(written.get("title", ""), source), source, specifics)
     # Documented supported capacities belong in the description too.
     capacities = supported_capacities(source)
     description = written.get("description", "")
@@ -1339,6 +1380,15 @@ def _category_suggestions(query: str, market: str) -> list[dict]:
 
 
 GENERIC_CATEGORY = {"kabel", "adapter", "sonstige", "zubehör", "sonstiges", "other", "accessories"}
+# A product that reads/converts/holds/charges something is not the thing
+# itself: a card reader belongs in the reader category, never in the
+# memory-card category (whose required aspects describe a card, not it).
+DEVICE_WORDS = {"leser", "reader", "adapter", "hub", "ladegerät", "halter", "hülle",
+                "tasche", "ständer", "konverter", "wandler", "empfänger", "sender",
+                "gehäuse", "box", "station", "dock", "schreiber", "brenner"}
+MEDIUM_WORDS = {"speicherkarten", "speicherkarte", "karten", "akkus", "akku",
+                "batterien", "batterie", "sim-karten", "cds", "dvds", "kassetten",
+                "patronen", "toner", "film", "filme"}
 
 
 def rank_categories(categories: list[dict], context: str) -> list[dict]:
@@ -1347,17 +1397,28 @@ def rank_categories(categories: list[dict], context: str) -> list[dict]:
     the general Kabel & Adapter that a broad query returns first."""
     words = set(re.findall(r"[a-zäöüß0-9]+", context.lower()))
 
+    context_compact = "".join(words)
+    is_device = any(d in context_compact for d in DEVICE_WORDS)
+
     def score(cat: dict) -> int:
         leaf = cat["name"].rsplit(">", 1)[-1].strip().lower()
         leaf_words = set(re.findall(r"[a-zäöüß0-9]+", leaf))
+        leaf_compact = leaf.replace(" ", "").replace("&", "")
         points = 3 * len(leaf_words & words)
         # A leaf that names the product type itself (…kartenleser) beats a
         # generic bucket even when the generic words also appear in the title.
-        points += 4 * sum(1 for w in words if len(w) > 5 and w in leaf.replace(" ", ""))
+        points += 4 * sum(1 for w in words if len(w) > 5 and w in leaf_compact)
         points -= 2 * len(leaf_words & GENERIC_CATEGORY)
+        if is_device:
+            if any(d in leaf_compact for d in DEVICE_WORDS):
+                points += 12  # the device category (Speicherkartenleser)
+            elif leaf_words and leaf_words <= MEDIUM_WORDS | GENERIC_CATEGORY:
+                points -= 12  # the medium itself (Speicherkarten), not the device
         return points
 
-    return sorted(categories, key=score, reverse=True)
+    # Stable: equal scores keep eBay's own order, so ranking is deterministic.
+    return [c for _, c in sorted(enumerate(categories),
+                                  key=lambda pair: (-score(pair[1]), pair[0]))]
 
 
 def suggest_categories(queries: list[str], market: str, context: str = "") -> tuple[list[dict], str]:
