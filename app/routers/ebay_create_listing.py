@@ -327,10 +327,16 @@ def _written(source: dict, language: str, market: str, for_ai: list[bytes], warn
     if not categories:
         warnings.append(f"Keine Kategorie vorgeschlagen ({problem}): bitte die Kategorie-Nummer selbst eintragen.")
     if categories:
-        # eBay's required/recommended aspects for the suggested category must not
-        # stay silently empty: name every one the draft does not fill yet.
+        # eBay's required/recommended aspects for the suggested category are
+        # filled from the documented source data under eBay's exact names
+        # before the result is shown; a required aspect that still cannot be
+        # derived goes through one AI self-repair round, and only what remains
+        # unproven is named as missing — never invented.
         try:
             aspects = supplier_listing_service.category_aspects(categories[0]["id"], market)
+            written = supplier_listing_service.repair_for_required_aspects(
+                written, source, language, for_ai, aspects)
+            written.pop("category_query", None)
             have = {k.lower() for k in written["specifics"]}
             inapplicable = supplier_listing_service.inapplicable_aspects(written, source)
             for aspect in aspects:
