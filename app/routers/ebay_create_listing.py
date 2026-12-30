@@ -194,6 +194,17 @@ def _variation_sku(base: str, value: str) -> str:
 
 
 def _draft(payload: DraftIn) -> dict:
+    # A listing never goes out with an empty description, no item specifics or
+    # unfinished placeholders: the seller is told exactly what to complete.
+    if "[BITTE" in payload.description or "[BITTE" in payload.title:
+        raise HTTPException(status_code=400, detail="Im Titel oder in der Beschreibung steht noch "
+                            "[BITTE PRÜFEN]/[BITTE ERGÄNZEN]. Bitte diese Stellen ausfüllen.")
+    if len(payload.description.strip()) < 80:
+        raise HTTPException(status_code=400, detail="Die Beschreibung ist zu kurz. Bitte eine vollständige "
+                            "Beschreibung mit Eigenschaften und Lieferumfang eintragen.")
+    if not {k.strip(): v.strip() for k, v in payload.specifics.items() if k.strip() and v.strip()}:
+        raise HTTPException(status_code=400, detail="Die Artikelmerkmale sind leer. Bitte mindestens Marke, "
+                            "Produktart und Kompatibilität eintragen.")
     if payload.schedule_at and not service.is_future(payload.schedule_at):
         raise HTTPException(status_code=400, detail="Der geplante Zeitpunkt muss in der Zukunft liegen.")
     if payload.schedule_at and not service.is_within_schedule_limit(payload.schedule_at):
@@ -307,12 +318,29 @@ def _written(source: dict, language: str, market: str, for_ai: list[bytes], warn
         warnings.insert(0, f"{exc} Titel und Bilder wurden übernommen, die Beschreibung bitte selbst ergänzen.")
     if "lightning" in f"{source['title']} {source['text']}".lower():
         warnings.append("Auf der Seite steht „Lightning“, ein geschützter Name von Apple. Im Angebot steht dafür „8-Pin“.")
+    written = supplier_listing_service.enrich_listing(written, source, language)
     title_words = " ".join(written["title"].split()[:4])
     categories, problem = supplier_listing_service.suggest_categories(
         [written.pop("category_query"), written["specifics"].get("Produktart", ""), title_words,
          " ".join(source["title"].split()[:4])], market)
     if not categories:
         warnings.append(f"Keine Kategorie vorgeschlagen ({problem}): bitte die Kategorie-Nummer selbst eintragen.")
+    if categories:
+        # eBay's required/recommended aspects for the suggested category must not
+        # stay silently empty: name every one the draft does not fill yet.
+        try:
+            aspects = supplier_listing_service.category_aspects(categories[0]["id"], market)
+            have = {k.lower() for k in written["specifics"]}
+            for aspect in aspects:
+                if (aspect["required"] or aspect["recommended"]) and aspect["name"].lower() not in have:
+                    written["missing"].append(
+                        f"Artikelmerkmal „{aspect['name']}“"
+                        + (" (von eBay gefordert)" if aspect["required"] else " (von eBay empfohlen)"))
+        except Exception:
+            pass  # aspects are a completeness check, never a reason to lose the draft
+    written["missing"] = list(dict.fromkeys(written.get("missing") or []))[:15]
+    if written["missing"]:
+        warnings.append("Bitte vor dem Einstellen ergänzen: " + "; ".join(written["missing"]))
     return {**written, "categories": categories, "warnings": warnings}
 
 

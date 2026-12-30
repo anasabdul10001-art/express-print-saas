@@ -878,6 +878,8 @@ async function askForTexts(button, path, input) {
         const by = d.provider === "ohne KI" ? "Text ohne KI" : `Text von der KI (${d.provider})`;
         supplierNote(`Fertig: ${pictureUrls().length} Bilder, ${by}. Bitte alles lesen und „Prüfen“ drücken – Stellen mit [BITTE PRÜFEN] oder [BITTE ERGÄNZEN] ausfüllen. Preis, Menge und deine Kosten trägst du selbst ein.`, "ok");
         (d.warnings || []).forEach(w => supplierNote(w, "warning"));
+        if ((d.missing || []).length)
+            supplierNote("Noch zu ergänzen, bevor eingestellt wird: " + d.missing.join("; "), "warning");
         if (d.source) linkSource.show(d.source);
     } catch (e) {
         supplierNote(e.message, "error");
