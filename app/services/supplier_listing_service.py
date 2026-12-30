@@ -899,7 +899,7 @@ BRANDS_COMPAT = [("samsung|سامسونج", "Samsung"), ("galaxy", "Samsung Gala
 
 
 def _source_haystack(source: dict) -> str:
-    return (f"{source.get('title', '')} {source.get('text', '')} "
+    return (f"{source.get('title', '')} {source.get('text', '')} {str(source.get('description', ''))[:8000]} "
             + " ".join(f"{s.get('name', '')} {s.get('value', '')}" for s in source.get("specifics") or [])
             + " " + " ".join(f"{o.get('name', '')} {' '.join(o.get('values') or [])}"
                              for o in source.get("options") or [])).lower()
@@ -1260,6 +1260,14 @@ def enrich_listing(written: dict, source: dict, language: str = "de") -> dict:
         missing.append("Beschreibung ist kurz – Angaben ergänzen")
     if len(specifics) < 4:
         missing.append("Wenige Artikelmerkmale – Kompatibilität und Maße ergänzen")
+    # A card reader whose supplier page nowhere documents the supported
+    # capacities: name that one gap plainly for the seller to complete
+    # himself. The values are never invented to fill eBay's field.
+    if not capacities and (supported_cards(source)
+                           or re.search(r"kartenleser|card reader|قارئ", _source_haystack(source))):
+        missing = [m for m in missing if "speicherkartenkapazit" not in m.lower()]
+        missing.append("Unterstützte Speicherkartenkapazitäten stehen nicht auf der "
+                       "Lieferantenseite – bitte selbst ergänzen, sie wurden nicht erfunden")
     written["missing"] = list(dict.fromkeys(missing))[:12]
     return written
 

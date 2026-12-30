@@ -301,3 +301,22 @@ def test_capacities_reach_the_ai_before_the_source_cut(monkeypatch):
     svc.write_listing(source, "de", [])
     sent = calls[0]["messages"][1]["content"][0]["text"]
     assert "64 GB, 128 GB, 256 GB" in sent
+
+
+def test_alibaba_detail_attributes_and_description_are_read():
+    from app.services import page_details
+    page = ('{"productBasicProperties":[{"attrName":"Modell","attrValue":"YC-310"}],'
+            '"productAttributes":[{"attrName":"سعة بطاقة الذاكرة المدعومة","attrValue":"64GB/128GB/256GB"}],'
+            '"detailDescription":"<p>يدعم بطاقات SD وmicroSD بسعة حتى 256 جيجابايت</p>"}')
+    found = page_details.from_alibaba(page)
+    assert {"name": "سعة بطاقة الذاكرة المدعومة", "value": "64GB/128GB/256GB"} in found["specifics"]
+    assert "256" in found["description"]
+    source = {**YC310_SOURCE, "specifics": found["specifics"], "description": found["description"]}
+    assert svc.supported_capacities(source) == ["64 GB", "128 GB", "256 GB"]
+
+
+def test_card_reader_without_documented_capacities_names_the_gap_once():
+    out = svc.enrich_listing(_yc310_draft(), YC310_SOURCE)
+    notes = [m for m in out["missing"] if "Speicherkartenkapazitäten" in m]
+    assert len(notes) == 1 and "selbst ergänzen" in notes[0]
+    assert "Unterstützte Speicherkartenkapazitäten" not in out["specifics"]
