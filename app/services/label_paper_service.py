@@ -20,6 +20,12 @@ MM_TO_PT = 72 / 25.4
 RENDER_SCALE = 3
 INK_THRESHOLD = 200
 MARGIN_MM = 2
+# Stamps with the address printed next to them keep this much clear paper on
+# every side: label printers feed a few millimetres off, and content that
+# reaches to 2 mm of the edge comes out shifted with its last line and the
+# stamp's numbers cut off. Centred with this margin, the whole label is a
+# little smaller and nothing sits at the edge.
+SAFE_MARGIN_MM = 7
 PADDING_PT = 1
 # eBay's corner crop marks reach about 5 mm in from the content's edge, and the
 # label's own text starts just past that.
@@ -115,16 +121,18 @@ def fit_pdf(pdf: bytes, paper_mm: tuple[float, float]) -> bytes:
 
 
 def place_pdf(pdf: bytes, paper_mm: tuple[float, float], zoom: float | None = None,
-              turn: bool = False) -> tuple[bytes, float]:
+              turn: bool = False, margin_mm: float = MARGIN_MM) -> tuple[bytes, float]:
     """
-    (pdf, applied zoom). The printed content is cut out and centred on the paper.
+    (pdf, applied zoom). The printed content is cut out and centred on the paper,
+    with margin_mm of clear paper kept on every side.
     zoom None fills the paper; otherwise the content keeps that size (1 = as in the
     original) and is only made smaller when it would not fit - nothing is cut off.
     turn adds a quarter turn to the orientation that fits best.
     """
     paper_w = paper_mm[0] * MM_TO_PT
     paper_h = paper_mm[1] * MM_TO_PT
-    margin = MARGIN_MM * MM_TO_PT
+    # Never let the margin eat the paper itself on a very small label.
+    margin = min(margin_mm, paper_mm[0] / 4, paper_mm[1] / 4) * MM_TO_PT
 
     reader = PdfReader(io.BytesIO(pdf))
     writer = PdfWriter()
@@ -439,7 +447,10 @@ def add_address(stamp_pdf: bytes, sender_line: str, receiver_lines: list[str]) -
     width, height = right - left, top - bottom
     stamp_w, stamp_h = (height, width) if turns % 2 else (width, height)
 
-    size = ADDRESS_PT
+    # A fourth line (a "Firma:" line, say) must not push the postcode line
+    # further down the label than on a normal three-line address: the block
+    # is set a little smaller instead, so the whole label stays centred.
+    size = ADDRESS_PT if len(lines) <= 3 else max(ADDRESS_MIN_PT, ADDRESS_PT - (len(lines) - 3))
     widest = lambda s: max(_text_width(line, "", s) for line in lines)  # noqa: E731
     while size > ADDRESS_MIN_PT and widest(size) > ADDRESS_MAX_TEXT_MM * MM_TO_PT:
         size -= 0.5

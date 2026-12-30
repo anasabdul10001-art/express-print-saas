@@ -96,7 +96,9 @@ def _set_auto_error(order: Order, message: str | None) -> None:
 
 # What the samples show in the note, so the seller sees where it will be printed.
 SAMPLE_NOTE = ["2 Stück", "Regal: A3-14"]
-SAMPLE_ADDRESS = ["Max Mustermann", "Musterstraße 12", "10115 Berlin"]
+# Four lines, with a company line: the tallest address a real order brings, so
+# the size chosen on the preview also fits those.
+SAMPLE_ADDRESS = ["Max Mustermann", "Firma: Muster GmbH", "Musterstraße 12", "10115 Berlin"]
 BERLIN = ZoneInfo("Europe/Berlin")
 NOTE_MAX_SHELF_LINES = 3
 
@@ -141,7 +143,8 @@ def _for_paper(pdf: bytes, account: InternetmarkeAccount | None, note: list[str]
     try:
         return label_paper_service.place_pdf(
             pdf, (account.print_width_mm, account.print_height_mm),
-            (account.print_zoom_percent or 100) / 100, account.print_turn)[0]
+            (account.print_zoom_percent or 100) / 100, account.print_turn,
+            margin_mm=label_paper_service.SAFE_MARGIN_MM)[0]
     except Exception:  # noqa: BLE001 - the stamp is paid for: print it unfitted rather than lose it
         log.warning("could not fit a stamp to the paper", exc_info=True)
         return pdf
@@ -299,7 +302,8 @@ def get_print_preview(request: Request, paper_width_mm: int = Query(ge=40, le=21
     try:
         pdf, applied = label_paper_service.place_pdf(
             _with_note(_sample(account, account.page_format_id), SAMPLE_NOTE),
-            (paper_width_mm, paper_height_mm), zoom_percent / 100, turn)
+            (paper_width_mm, paper_height_mm), zoom_percent / 100, turn,
+            margin_mm=label_paper_service.SAFE_MARGIN_MM)
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     return {"image": base64.b64encode(label_paper_service.render_png(pdf)).decode(),
