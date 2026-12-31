@@ -1,4 +1,6 @@
 import base64
+import hashlib
+import re
 import uuid
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -77,6 +79,82 @@ def _fields_out(fields: dict) -> dict:
             "vat_amount": str(fields["vat_amount"]) if fields.get("vat_amount") is not None else None}
 
 
+
+def _norm(value: str | None) -> str:
+    return re.sub(r"[^a-z0-9]", "", (value or "").lower())
+
+
+def _duplicate(db, tenant_id, supplier, invoice_number, expense_date, amount,
+               file_hashes=(), exclude_id=None):
+    """Existing purchase invoice that looks like this one, or None.
+
+    Matches, in order: identical file (scanned PDF or original photo),
+    same seller + invoice number, same seller + date + total.
+    """
+    expenses = db.query(Expense).filter(Expense.tenant_id == tenant_id)
+    if exclude_id:
+        expenses = expenses.filter(Expense.id != exclude_id)
+    expenses = expenses.all()
+    by_id = {e.id: e for e in expenses}
+    if file_hashes:
+        wanted = set(file_hashes)
+        for receipt in db.query(ExpenseReceipt).filter(
+                ExpenseReceipt.tenant_id == tenant_id).all():
+            if receipt.expense_id not in by_id:
+                continue
+            try:
+                data = document_crypto.decrypt(receipt.file_data)
+            except document_crypto.EncryptionNotConfigured:
+                continue
+            if hashlib.sha256(data).hexdigest() in wanted:
+                return by_id[receipt.expense_id], "gleiche Datei"
+    seller = _norm(supplier)
+    if seller and _norm(invoice_number):
+        for e in expenses:
+            if _norm(e.supplier) == seller and _norm(e.invoice_number) == _norm(invoice_number):
+                return e, "gleicher Verkäufer und gleiche Belegnummer"
+    if seller and expense_date and amount is not None:
+        for e in expenses:
+            if (_norm(e.supplier) == seller and e.expense_date == expense_date
+                    and Decimal(e.amount) == Decimal(amount)):
+                return e, "gleicher Verkäufer, gleiches Datum und gleicher Betrag"
+    return None
+
+
+def _duplicate_detail(found):
+    expense, reason = found
+    return {"code": "duplicate_invoice", "reason": reason,
+            "existing": {"id": str(expense.id), "supplier": expense.supplier,
+                         "invoice_number": expense.invoice_number,
+                         "expense_date": expense.expense_date.isoformat(),
+                         "amount": str(expense.amount),
+                         "description": expense.description}}
+
+
+@router.post("/check-duplicate")
+async def check_duplicate(supplier: str | None = Form(None),
+                          invoice_number: str | None = Form(None),
+                          expense_date: date | None = Form(None),
+                          amount: Decimal | None = Form(None),
+                          file: UploadFile | None = File(None),
+                          current_user: User = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    """Warn before saving: is this purchase invoice already in the archive?"""
+    hashes = []
+    if file is not None:
+        content = await file.read(document_files.MAX_FILE_BYTES + 1)
+        hashes.append(hashlib.sha256(content).hexdigest())
+        if document_files.file_type(content) != "application/pdf":
+            try:
+                scanned = await run_in_threadpool(receipt_scan_service.scan_photo, content)
+                hashes.append(hashlib.sha256(scanned["pdf"]).hexdigest())
+            except receipt_scan_service.ScanError:
+                pass
+    found = _duplicate(db, current_user.tenant_id, supplier, invoice_number,
+                       expense_date, amount, hashes)
+    return {"duplicate": bool(found),
+            **(_duplicate_detail(found) if found else {})}
+
 @router.get("/archive/export.zip")
 def export_archive(kind: str = Query("all", pattern="^(all|purchase|sales)$"),
                    month: str | None = None, category: str | None = None, q: str | None = None,
@@ -117,7 +195,13 @@ def create_expense(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    expense = Expense(tenant_id=current_user.tenant_id, **payload.model_dump())
+    if not payload.allow_duplicate:
+        found = _duplicate(db, current_user.tenant_id, payload.supplier,
+                           payload.invoice_number, payload.expense_date, payload.amount)
+        if found:
+            raise HTTPException(status_code=409, detail=_duplicate_detail(found))
+    data = payload.model_dump(exclude={"allow_duplicate"})
+    expense = Expense(tenant_id=current_user.tenant_id, **data)
     db.add(expense)
     db.commit()
     db.refresh(expense)
@@ -180,6 +264,7 @@ def add_receipt(
     expense_id: uuid.UUID,
     file: UploadFile = File(...),
     keep_original: bool = Form(False),
+    allow_duplicate: bool = Form(False),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -201,12 +286,22 @@ def add_receipt(
             scanned = receipt_scan_service.scan_photo(content)
         except receipt_scan_service.ScanError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
-        if keep_original:
-            db.add(ExpenseReceipt(tenant_id=current_user.tenant_id, expense_id=expense_id,
-                                  file_name=("original-" + name)[-255:], content_type=kind,
-                                  file_data=_encrypted(content)))
+        original, original_kind = content, kind
         name = name.rsplit(".", 1)[0] + ".pdf"
         kind, content = "application/pdf", scanned["pdf"]
+    else:
+        original = None
+    if not allow_duplicate:
+        hashes = [hashlib.sha256(content).hexdigest()]
+        if original:
+            hashes.append(hashlib.sha256(original).hexdigest())
+        found = _duplicate(db, current_user.tenant_id, None, None, None, None, hashes)
+        if found:  # identical file already in the archive
+            raise HTTPException(status_code=409, detail=_duplicate_detail(found))
+    if keep_original and original:
+        db.add(ExpenseReceipt(tenant_id=current_user.tenant_id, expense_id=expense_id,
+                              file_name=("original-" + (file.filename or "beleg"))[-255:],
+                              content_type=original_kind, file_data=_encrypted(original)))
     receipt = ExpenseReceipt(
         tenant_id=current_user.tenant_id, expense_id=expense_id,
         file_name=name, content_type=kind, file_data=_encrypted(content))

@@ -13,6 +13,7 @@ class ExpenseCreate(BaseModel):
     supplier: str | None = Field(None, max_length=255)
     invoice_number: str | None = Field(None, max_length=100)
     vat_amount: Decimal | None = Field(None, ge=0)
+    allow_duplicate: bool = False
 
 
 class ExpenseUpdate(BaseModel):
