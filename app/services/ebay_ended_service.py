@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.order import Order, OrderItem
 from app.models.product import Product
+from app.services import listing_snapshot_service
 
 
 def _keys(listing: dict) -> set[str]:
@@ -62,6 +63,12 @@ def update(db: Session, tenant_id, listings: list[dict]) -> dict:
                 result["back"] += 1
             if listing.get("end_time") and product.ebay_listing_end_at != listing["end_time"]:
                 product.ebay_listing_end_at = listing["end_time"]
+            # Partial sync data only ever ADDS to the snapshot (merge rule:
+            # nothing non-empty is replaced by less, pictures never shrink).
+            listing_snapshot_service.store(product, {
+                "item_id": listing["item_id"], "title": listing.get("title"),
+                "price": str(listing["price"]) if listing.get("price") is not None else None,
+                "pictures": [listing["image_url"]] if listing.get("image_url") else []})
             continue
         if product.ebay_ended_at is not None:
             continue

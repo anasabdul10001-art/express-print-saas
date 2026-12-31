@@ -89,6 +89,8 @@ COLUMNS = {
         "ebay_item_id VARCHAR(32)",
         "ebay_ended_at TIMESTAMPTZ",
         "ebay_listing_end_at TIMESTAMPTZ",
+        "listing_snapshot TEXT",
+        "listing_snapshot_at TIMESTAMPTZ",
     ],
     "order_items": [
         "image_url VARCHAR(1000)",

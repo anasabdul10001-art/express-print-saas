@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Boolean, Column, Date, DateTime, DECIMAL, ForeignKey, Integer, String, text
+from sqlalchemy import Boolean, Column, Date, DateTime, DECIMAL, ForeignKey, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 from app.database import Base
@@ -55,6 +55,12 @@ class Product(Base):
     # When the live eBay listing ends / renews (ListingDetails.EndTime, kept fresh
     # by the listing sync). Basis of the weak-listing renewal alert.
     ebay_listing_end_at = Column(DateTime(timezone=True))
+    # Full local snapshot of the eBay listing (JSON: title, description, ALL
+    # pictures, specifics, price, shipping, category, condition) so an ended
+    # listing can be shown/relisted without losing anything. See
+    # services/listing_snapshot_service.py.
+    listing_snapshot = Column(Text)
+    listing_snapshot_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now())
 

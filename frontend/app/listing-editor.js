@@ -104,7 +104,8 @@
         const titleInput = el("le-title-input"), descInput = el("le-description");
         if (titleInput) state.title = titleInput.value;
         if (descInput) state.description = descInput.value;
-        let html = `<section class="space-y-2"><h4 class="font-semibold">Titel des Angebots</h4>
+        let html = (info.from_snapshot ? `<p class="text-sm bg-slate-100 border border-slate-300 rounded px-3 py-2">Dieses Angebot ist bei eBay beendet – gezeigt wird die gespeicherte Kopie aus NettoDesk (Titel, Beschreibung, alle Bilder). Mit „Bei eBay wieder einstellen“ geht es unverändert wieder online.</p>` : "")
+            + `<section class="space-y-2"><h4 class="font-semibold">Titel des Angebots</h4>
             <input id="le-title-input" maxlength="140" value="${esc(state.title)}" class="w-full p-2 rounded border border-slate-300">
             <div class="text-xs text-slate-500">${state.title.length}/140 Zeichen</div></section>
             <section class="space-y-2"><h4 class="font-semibold">Beschreibung</h4>

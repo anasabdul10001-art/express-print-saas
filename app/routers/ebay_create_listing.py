@@ -18,7 +18,7 @@ from app.core.deps import get_current_user, get_db
 from app.models.ebay_account import EbayAccount
 from app.models.listing_draft import ListingDraft
 from app.models.product import Product
-from app.services import stock_listing_service
+from app.services import listing_snapshot_service, stock_listing_service
 from app.models.user import User
 from app.services import ebay_create_listing_service as service
 from app.services import ebay_markets, ebay_oauth_service, listing_pictures, page_details, supplier_listing_service
@@ -540,6 +540,10 @@ def publish(payload: DraftIn, current_user: User = Depends(get_current_user), db
                 product.image_url = row["picture_url"]
             product.ebay_item_id = result["item_id"]
             product.ebay_ended_at = None
+            # Full local copy BEFORE the draft is gone: ending this listing
+            # later must not lose description/pictures/specifics.
+            listing_snapshot_service.store(
+                product, listing_snapshot_service.from_draft(draft, result["item_id"]))
             for name, value in payload.product.model_dump(exclude_none=True).items():
                 setattr(product, name, value)  # only what the seller filled in; the rest stays as it was
         db.commit()

@@ -174,6 +174,18 @@ def get_item_variations(account: EbayAccount, db: Session, item_id: str) -> dict
             _text(ps, "e:VariationSpecificValue"): _urls(ps, "e:PictureURL")
             for ps in item.findall("e:Variations/e:Pictures/e:VariationSpecificPictureSet", NS)
         },
+        "specifics": {
+            _text(n, "e:Name"): _text(n, "e:Value")
+            for n in item.findall("e:ItemSpecifics/e:NameValueList", NS)
+        },
+        "category_id": _text(item, "e:PrimaryCategory/e:CategoryID"),
+        "category_name": _text(item, "e:PrimaryCategory/e:CategoryName"),
+        "condition": _text(item, "e:ConditionDisplayName"),
+        "shipping": {
+            "service": _text(item, "e:ShippingDetails/e:ShippingServiceOptions/e:ShippingService"),
+            "cost": _text(item, "e:ShippingDetails/e:ShippingServiceOptions/e:ShippingServiceCost"),
+            "free": _text(item, "e:ShippingDetails/e:ShippingServiceOptions/e:FreeShipping"),
+        },
         "variations": [],
     }
     for v in item.findall("e:Variations/e:Variation", NS):

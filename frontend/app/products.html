@@ -1223,6 +1223,22 @@
             }
         }
 
+        async function relistListing(id, title) {
+            if (!(await askConfirm(`Das beendete Angebot „${title}“ wird bei eBay wieder eingestellt – mit demselben Titel, Preis, Bildern und Beschreibung. Fortfahren?`))) return;
+            try {
+                const response = await fetch(`${API_URL}/ebay/relist-listing/${id}`, {
+                    method: "POST", headers: authHeaders(),
+                });
+                if (response.status === 401) { logout(); return; }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { showBanner("eBay: " + (data.detail || "Wieder einstellen fehlgeschlagen."), true); return; }
+                showBanner("Das Angebot ist bei eBay wieder eingestellt (neue Artikelnummer " + data.item_id + ").", false);
+                loadProducts();
+            } catch (err) {
+                showBanner("Keine Antwort vom Server. Bitte prüfen, ob das Angebot bei eBay wieder aktiv ist.", true);
+            }
+        }
+
         async function deactivateProduct(id, title) {
             if (!(await askConfirm(`"${title}" ${t("products.confirmDeactivate")}`))) return;
 
@@ -1570,7 +1586,8 @@
                     </td>
                     <td class="px-3 py-1 whitespace-nowrap">
                         <div class="flex items-center gap-1">
-                        ${!p.unlisted && p.active && !p.ebay_ended_at ? rowAction("pictures", "eBay-Angebot bearbeiten (Bilder, Varianten, Preise, Mengen)", `openListingEditor(${JSON.stringify(p.id)})`, "text-amber-700 hover:bg-amber-50") : ""}
+                        ${!p.unlisted && p.active ? rowAction("pictures", p.ebay_ended_at ? "Beendetes Angebot ansehen (Bilder, Beschreibung)" : "eBay-Angebot bearbeiten (Bilder, Varianten, Preise, Mengen)", `openListingEditor(${JSON.stringify(p.id)})`, "text-amber-700 hover:bg-amber-50") : ""}
+                        ${p.active && !p.unlisted && p.ebay_ended_at ? `<button type="button" class="px-2 py-1 rounded text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white" onclick='relistListing(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})'>Bei eBay wieder einstellen</button>` : ""}
                         ${p.unlisted && p.active ? rowAction("link", "Mit Angebot verknüpfen", `openLinkPanel(${JSON.stringify(p.id)})`, "text-sky-700 hover:bg-sky-50") : ""}
                         ${p.active ? rowAction("send", "Anbieten (eBay, Shopify, Amazon)", `openSendTo(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})`, "text-emerald-700 hover:bg-emerald-50") : ""}
                         ${rowAction("postage", "Porto (Briefmarke) nach Stückzahl einrichten", `Internetmarke.openTiers(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})`, "text-violet-700 hover:bg-violet-50")}
@@ -1621,7 +1638,8 @@
                     </td>
                     <td class="px-3 py-1 whitespace-nowrap">
                         <div class="flex items-center gap-1">
-                        ${!p.unlisted && p.active && !p.ebay_ended_at ? rowAction("pictures", "eBay-Angebot bearbeiten (Bilder, Varianten, Preise, Mengen)", `openListingEditor(${JSON.stringify(p.id)})`, "text-amber-700 hover:bg-amber-50") : ""}
+                        ${!p.unlisted && p.active ? rowAction("pictures", p.ebay_ended_at ? "Beendetes Angebot ansehen (Bilder, Beschreibung)" : "eBay-Angebot bearbeiten (Bilder, Varianten, Preise, Mengen)", `openListingEditor(${JSON.stringify(p.id)})`, "text-amber-700 hover:bg-amber-50") : ""}
+                        ${p.active && !p.unlisted && p.ebay_ended_at ? `<button type="button" class="px-2 py-1 rounded text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white" onclick='relistListing(${JSON.stringify(p.id)}, ${JSON.stringify(p.title)})'>Bei eBay wieder einstellen</button>` : ""}
                         </div>
                     </td>
                 </tr>
