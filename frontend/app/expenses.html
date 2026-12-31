@@ -210,6 +210,23 @@
         <p class="text-xs text-slate-500">Belege werden verschlüsselt in Ihrem Konto gespeichert und lassen sich jederzeit als ZIP mit Liste (CSV) herunterladen.</p>
 
         <div id="purchase-section" class="space-y-6">
+        <!-- Prominent receipt capture: camera first, file upload second.
+             Both feed the existing scan-crop-PDF flow in the form below. -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label for="receipt-camera"
+                   class="flex items-center justify-center gap-3 min-h-16 px-5 py-4 rounded-xl bg-brand hover:bg-brand-hover text-ink text-lg font-bold shadow-sm cursor-pointer active:scale-[0.99] transition">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8.5A1.5 1.5 0 0 1 4.5 7h1.7l1.6-2.2A1.5 1.5 0 0 1 9 4h6a1.5 1.5 0 0 1 1.2.8L17.8 7h1.7A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-9Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+                Beleg fotografieren
+            </label>
+            <input type="file" id="receipt-camera" accept="image/*" capture="environment" class="sr-only">
+            <label for="receipt-upload"
+                   class="flex items-center justify-center gap-3 min-h-16 px-5 py-4 rounded-xl bg-white border-2 border-slate-300 hover:border-brand text-slate-900 text-lg font-bold shadow-sm cursor-pointer active:scale-[0.99] transition">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-7 h-7 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 16V4m0 0 4 4m-4-4L8 8"/><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v3a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19v-3"/></svg>
+                Datei hochladen
+            </label>
+            <input type="file" id="receipt-upload" accept=".pdf,.jpg,.jpeg,.png,image/*,application/pdf" class="sr-only">
+        </div>
+        <p class="-mt-3 text-sm text-slate-500">Foto oder PDF wählen – der Beleg wird wie ein Scan zugeschnitten, gelesen und unten zur Prüfung angezeigt.</p>
         <!-- Add / edit expense form -->
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
             <h3 id="form-title" class="text-lg font-bold" data-i18n="expenses.formTitleNew">Neue Ausgabe</h3>
@@ -726,6 +743,23 @@
             a.download = number + ".pdf";
             document.body.appendChild(a); a.click(); a.remove();
             URL.revokeObjectURL(a.href);
+        }
+
+        // Big camera/upload buttons at the top hand their file to the
+        // form's receipt input, so scanning, preview, fields and saving
+        // all run through the one existing flow below.
+        for (const pickerId of ["receipt-camera", "receipt-upload"]) {
+            document.getElementById(pickerId).addEventListener("change", (event) => {
+                const file = event.target.files[0];
+                if (!file) return;
+                const target = document.getElementById("field-receipt");
+                const transfer = new DataTransfer();
+                transfer.items.add(file);
+                target.files = transfer.files;
+                target.dispatchEvent(new Event("change", { bubbles: true }));
+                document.getElementById("scan-box").scrollIntoView({ behavior: "smooth", block: "center" });
+                event.target.value = "";
+            });
         }
 
         // Photo chosen: scan-crop it on the server, preview the PDF page and
