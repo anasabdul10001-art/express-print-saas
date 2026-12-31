@@ -14,7 +14,7 @@ from app.models.order import Order
 from app.models.sales_invoice import InvoiceEmailDelivery, SalesInvoice, SellerProfile
 from app.models.tenant import Tenant
 from app.models.user import User
-from app.services import auto_invoice_service, einvoice_service, email_service
+from app.services import auto_invoice_service, einvoice_service, email_service, invoice_archive_service
 from app.services import sales_invoice_service as service
 
 router = APIRouter(prefix="/sales-invoices", tags=["sales-invoices"])
@@ -93,9 +93,18 @@ def save_profile(payload: ProfileIn, current_user: User = Depends(get_current_us
 
 
 @router.get("")
-def list_invoices(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    invoices = (db.query(SalesInvoice).filter(SalesInvoice.tenant_id == current_user.tenant_id)
-                .order_by(SalesInvoice.created_at.desc()).all())
+def list_invoices(month: str | None = None, q: str | None = None,
+                  current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    # Read-only archive view of the already-issued invoices; nothing is
+    # issued or re-numbered here.
+    query = db.query(SalesInvoice).filter(SalesInvoice.tenant_id == current_user.tenant_id)
+    span = invoice_archive_service.month_range(month)
+    if span:
+        query = query.filter(SalesInvoice.issue_date >= span[0],
+                             SalesInvoice.issue_date < span[1])
+    if q:
+        query = query.filter(SalesInvoice.number.ilike(f"%{q}%"))
+    invoices = query.order_by(SalesInvoice.created_at.desc()).all()
     cancelled = {i.cancels_id for i in invoices if i.cancels_id}
     return [_out(i, cancelled) for i in invoices]
 

@@ -12,6 +12,7 @@ class ExpenseCreate(BaseModel):
     category: str | None = Field(None, max_length=50)
     supplier: str | None = Field(None, max_length=255)
     invoice_number: str | None = Field(None, max_length=100)
+    vat_amount: Decimal | None = Field(None, ge=0)
 
 
 class ExpenseUpdate(BaseModel):
@@ -22,6 +23,7 @@ class ExpenseUpdate(BaseModel):
     category: str | None = Field(None, max_length=50)
     supplier: str | None = Field(None, max_length=255)
     invoice_number: str | None = Field(None, max_length=100)
+    vat_amount: Decimal | None = Field(None, ge=0)
 
 
 class ReceiptOut(BaseModel):
@@ -40,6 +42,7 @@ class ExpenseOut(BaseModel):
     category: str | None = None
     supplier: str | None = None
     invoice_number: str | None = None
+    vat_amount: Decimal | None = None
     receipts: list[ReceiptOut] = []
 
     class Config:
