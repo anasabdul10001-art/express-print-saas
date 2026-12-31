@@ -20,7 +20,7 @@ from app.models.order import Order
 from app.models.product import Product
 from app.models.user import User
 from app.schemas.ebay import AuthorizeUrlOut, EbayAccountOut
-from app.services import ebay_signing_service, ebay_deletion_service, ai_reply_service, ebay_extras_service, ebay_listing_editor, ebay_listing_service, ebay_oauth_service, ebay_order_service, ebay_relist_service, ebay_stock_service, live_sync
+from app.services import ebay_signing_service, ebay_deletion_service, ai_reply_service, ebay_extras_service, ebay_listing_editor, ebay_listing_service, listing_snapshot_service, ebay_oauth_service, ebay_order_service, ebay_relist_service, ebay_stock_service, live_sync
 
 router = APIRouter(prefix="/ebay", tags=["ebay"])
 
@@ -366,9 +366,35 @@ def listing_editor(
             item_id = _listing_of(account, db, product)
             if item_id:
                 info = ebay_listing_service.get_item_variations(account, db, item_id)
+                # Keep a full local copy: when this listing ends, title,
+                # description and ALL pictures stay in NettoDesk.
+                siblings = db.query(Product).filter(
+                    Product.tenant_id == current_user.tenant_id,
+                    Product.ebay_item_id == item_id,
+                    Product.merged_into.is_(None)).all() or [product]
+                for sibling in siblings:
+                    listing_snapshot_service.store(
+                        sibling, listing_snapshot_service.from_item_info(info))
+                db.commit()
                 return ebay_listing_editor.listing_view(info)
         except (ValueError, httpx.HTTPError, ET.ParseError) as exc:
             errors.append(str(exc))
+    # eBay no longer answers for this (ended) item: serve the local snapshot
+    # instead of nothing, so the seller still sees description and pictures.
+    snap = listing_snapshot_service.load(product)
+    if snap:
+        info = {"item_id": snap.get("item_id") or product.ebay_item_id,
+                "item_sku": product.sku, "price": snap.get("price"),
+                "quantity": snap.get("quantity"), "sold": "0",
+                "listing_type": None, "title": snap.get("title"),
+                "description": snap.get("description"),
+                "pictures": snap.get("pictures") or [],
+                "picture_name": snap.get("picture_name"),
+                "picture_sets": snap.get("picture_sets") or {},
+                "specifics": snap.get("specifics") or {},
+                "variations": snap.get("variations") or [],
+                "from_snapshot": True}
+        return ebay_listing_editor.listing_view(info)
     raise HTTPException(status_code=502, detail="; ".join(errors) or "Kein passendes eBay-Angebot gefunden.")
 
 
@@ -454,6 +480,12 @@ def save_listing(
                             product.stock_quantity = quantity
                         if any(price is not None for _, price, _ in sent["todo"]):
                             product.selling_price = lowest
+                for sibling in siblings:
+                    listing_snapshot_service.store(sibling, {
+                        "item_id": payload.item_id,
+                        "title": sent.get("title") or payload.title,
+                        "description": payload.description,
+                        "pictures": sent.get("pictures") or payload.pictures or []})
                 db.commit()
                 live_sync.postpone(current_user.tenant_id)
             return {"item_id": payload.item_id, "stock_quantity": product.stock_quantity,
@@ -484,6 +516,15 @@ def end_listing(
             if not item_id:
                 continue
             with live_sync.lock_for(current_user.tenant_id):
+                try:  # full copy before it ends; ending must lose nothing
+                    info = ebay_listing_service.get_item_variations(account, db, item_id)
+                    for sibling in db.query(Product).filter(
+                            Product.tenant_id == current_user.tenant_id,
+                            Product.ebay_item_id == item_id).all() or [product]:
+                        listing_snapshot_service.store(
+                            sibling, listing_snapshot_service.from_item_info(info))
+                except (ValueError, httpx.HTTPError, ET.ParseError):
+                    pass
                 ebay_listing_service.end_listing(account, db, item_id)
                 siblings = db.query(Product).filter(
                     Product.tenant_id == current_user.tenant_id,
@@ -525,11 +566,21 @@ def relist_listing(
             if not item_id:
                 continue
             with live_sync.lock_for(current_user.tenant_id):
+                try:  # recover/refresh the snapshot from the ended item first
+                    info = ebay_listing_service.get_item_variations(account, db, item_id)
+                    for sibling in db.query(Product).filter(
+                            Product.tenant_id == current_user.tenant_id,
+                            Product.ebay_item_id == item_id).all() or [product]:
+                        listing_snapshot_service.store(
+                            sibling, listing_snapshot_service.from_item_info(info))
+                except (ValueError, httpx.HTTPError, ET.ParseError):
+                    pass
                 relisted = ebay_relist_service.relist_listing(account, db, item_id)
                 siblings = db.query(Product).filter(
                     Product.tenant_id == current_user.tenant_id,
                     Product.ebay_item_id == item_id).all()
                 for sibling in siblings or [product]:
+                    listing_snapshot_service.store(sibling, {"item_id": relisted["item_id"]})
                     sibling.ebay_item_id = relisted["item_id"]
                     sibling.ebay_ended_at = None
                     sibling.ebay_listing_end_at = relisted["end_time"]
