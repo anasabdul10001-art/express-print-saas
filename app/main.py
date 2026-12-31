@@ -33,14 +33,18 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 
-# Restricted to known frontend origins rather than "*". In production the
-# frontend is served from this same app (see the StaticFiles mount below),
-# so this mainly matters for local development and testing against a
-# separately-hosted frontend. No cookies are used for auth (JWT goes in the
+# Restricted to known frontend origins rather than "*". The frontend pages
+# call the API at the onrender origin (see API_URL in the login pages), so
+# serving them from the nettodesk.de custom domain is cross-origin and the
+# browser blocks the responses unless that origin is listed here - that is
+# what broke sign-in from nettodesk.de while the onrender URL kept working.
+# No cookies are used for auth (JWT goes in the
 # Authorization header - see app/core/deps.py), so allow_credentials stays
 # False; there's nothing it would protect anyway.
 ALLOWED_ORIGINS = [
     settings.frontend_url,
+    "https://nettodesk.de",
+    "https://www.nettodesk.de",
     "https://express-print-saas.onrender.com",
     "http://localhost:5500",
     "http://localhost:8899",
