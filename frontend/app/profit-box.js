@@ -3,7 +3,7 @@
 const ProfitBox = (() => {
     const STORE = "profit_box_label_cost"; // postage used last time in this browser
     const DEFAULT_LABEL = "1.10";          // the default of the price calculator page
-    const DEFAULT_FEE = "11";
+    const DEFAULT_FEE = "12"; // Technik-Zubehoer net, zzgl. 19% MwSt on fees
     const eur = v => Number(v).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
     const pct = v => Number(v).toLocaleString("de-DE", { maximumFractionDigits: 2 }) + " %";
     const lastLabel = () => { try { return localStorage.getItem(STORE) || DEFAULT_LABEL; } catch (e) { return DEFAULT_LABEL; } };
@@ -29,14 +29,19 @@ const ProfitBox = (() => {
             box.firstChild.textContent = text;
         };
         async function feePercent(form) {
-            if (form.fee !== "" && form.fee != null) return form.fee;
+            // Manual value = net category rate. Automatic: observed average already
+            // includes VAT on fees (flagged), category default is net.
+            if (form.fee !== "" && form.fee != null) return { percent: form.fee, includesVat: false };
             const id = form.productId || "";
             if (!fees[id]) {
                 const path = id ? `/pricing/fee-info/${encodeURIComponent(id)}` : "/pricing/usual-fee";
                 const r = await fetch(options.apiUrl + path, { headers: options.headers() });
-                if (!r.ok) return DEFAULT_FEE;
+                if (!r.ok) return { percent: DEFAULT_FEE, includesVat: false };
                 const info = await r.json();
-                fees[id] = info.automatic_percent || info.fee_percent;
+                fees[id] = {
+                    percent: info.automatic_percent || info.fee_percent,
+                    includesVat: !!(info.automatic_includes_vat ?? info.fee_includes_vat),
+                };
             }
             return fees[id];
         }
@@ -57,7 +62,7 @@ const ProfitBox = (() => {
                     headers: { ...options.headers(), "Content-Type": "application/json" },
                     body: JSON.stringify({
                         purchase_price: form.purchase, supplier_shipping_cost: form.supplier || 0, packaging_cost: form.packaging || 0,
-                        label_cost: label.value || 0, fee_percent: fee,
+                        label_cost: label.value || 0, fee_percent: fee.percent, fee_includes_vat: fee.includesVat,
                         check_price: (price + shipping).toFixed(2), // eBay charges its fee on the shipping too
                     }),
                 });
@@ -78,7 +83,9 @@ const ProfitBox = (() => {
                 <div class="text-slate-700 space-y-1 max-w-md">
                     ${line(shipping > 0 ? "Käufer zahlt (Preis + Versand)" : "Verkaufspreis", eur(sale.price))}
                     ${regular ? line("− Umsatzsteuer 19 %", eur(sale.sales_vat)) : ""}
-                    ${line(`− eBay-Gebühren (${pct(fee)} + 0,35 €)`, eur(sale.ebay_fees))}
+                    ${line(sale.fee_includes_vat
+                        ? `− eBay-Gebühren (${pct(sale.fee_percent_effective)} inkl. MwSt, Durchschnitt aus echten Bestellungen + ${eur(sale.fee_fixed_gross)})`
+                        : `− eBay-Gebühren (${pct(sale.fee_percent_net)} + 19 % MwSt = ${pct(sale.fee_percent_effective)} + ${eur(sale.fee_fixed_gross)})`, eur(sale.ebay_fees))}
                     ${line(`− Einkauf, Lieferantenversand, Verpackung, Porto${regular ? " (ohne Vorsteuer)" : ""}`, eur(sale.goods_and_label_net))}
                 </div>
                 <p class="text-xs text-slate-500 mt-2">Für eine Bestellung mit einem Stück, ohne Werbekosten und Einkommensteuer.</p></div>`;

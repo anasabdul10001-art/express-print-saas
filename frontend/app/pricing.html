@@ -173,10 +173,10 @@
                     <span class="text-xs text-slate-400">Vorgabe aus deinen Einstellungen (Buchhaltung). Hier nur für die Rechnung geändert.</span>
                 </label>
                 <div class="grid grid-cols-2 gap-4">
-                    <label class="block text-sm"><span class="font-semibold text-slate-700">eBay-Gebühr (%) <span class="font-normal text-slate-400">(Standard für Produkte ohne eigene)</span></span>
-                        <input id="fee_percent" type="number" step="0.01" min="0" value="11" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"></label>
-                    <label class="block text-sm"><span class="font-semibold text-slate-700">Fixgebühr (€)</span>
-                        <input id="fee_fixed" type="number" step="0.01" min="0" value="0.35" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"></label>
+                    <label class="block text-sm"><span class="font-semibold text-slate-700">eBay-Gebühr % netto <span class="font-normal text-slate-400">(zzgl. 19 % MwSt; Zubehör 12 %, Geräte 7 %, Standard 14 %)</span></span>
+                        <input id="fee_percent" type="number" step="0.01" min="0" value="12" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"></label>
+                    <label class="block text-sm"><span class="font-semibold text-slate-700">Fixgebühr € netto <span class="font-normal text-slate-400">(0,35 bis 10 €, sonst 0,45; leer = automatisch)</span></span>
+                        <input id="fee_fixed" type="number" step="0.01" min="0" value="" placeholder="automatisch" class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"></label>
                 </div>
             </div>
 
@@ -308,12 +308,15 @@
             b.className = msg ? "p-3 rounded text-sm text-center " + (isError ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700") : "hidden";
         }
 
+        let feeIncludesVat = false; // true only while the field holds an observed average (incl. MwSt)
+        $("fee_percent").addEventListener("input", () => { feeIncludesVat = false; });
         function params() {
             const p = {
                 vat_mode: $("vat_mode").value,
                 label_cost: num("label_cost"),
                 fee_percent: num("fee_percent"),
-                fee_fixed: num("fee_fixed"),
+                fee_includes_vat: feeIncludesVat,
+                fee_fixed: $("fee_fixed").value === "" ? null : num("fee_fixed"),
                 round_to: $("round_to").value,
             };
             p[$("target_kind").value === "profit" ? "target_profit" : "target_margin_percent"] = num("target_value");
@@ -360,7 +363,7 @@
             $("r-rows").innerHTML = html;
             $("r-note").textContent = regular
                 ? "Regelbesteuerung: Waren- und Etikettenkosten gelten als Brutto mit abziehbarer Vorsteuer. eBay-Gebühren werden vorsichtig ohne Vorsteuerabzug gerechnet."
-                : "Kleinunternehmer: keine Umsatzsteuer, alle Beträge zählen wie eingegeben.";
+                : "Kleinunternehmer: keine Umsatzsteuer auf den Verkauf; die 19 % MwSt auf die eBay-Gebühren ist trotzdem ein echter Kostenfaktor und eingerechnet.";
             $("result").classList.remove("hidden");
         }
 
@@ -392,7 +395,7 @@
                         const profit = p.at_current ? Number(p.at_current.profit) : null;
                         const cls = profit === null ? "" : (profit < 0 ? "text-red-600 font-semibold" : "text-emerald-600");
                         return `<tr class="border-b border-slate-100"><td class="py-2 pr-4">${esc(p.title)}<div class="text-xs text-slate-400">${esc(p.sku)}</div></td>
-                            <td class="py-2 pr-4 text-right">${eur(p.goods_cost)}</td><td class="py-2 pr-4 text-right">${Number(p.fee_percent).toLocaleString("de-DE")} %<div class="text-xs text-slate-400">${FEE_SOURCE[p.fee_source]}${p.fee_source === "observed" ? " (" + p.observed_orders + " Bestellungen)" : ""}</div></td><td class="py-2 pr-4 text-right">${eur(p.current_price)}</td>
+                            <td class="py-2 pr-4 text-right">${eur(p.goods_cost)}</td><td class="py-2 pr-4 text-right">${Number(p.fee_percent).toLocaleString("de-DE")} %<div class="text-xs text-slate-400">${FEE_SOURCE[p.fee_source]}${p.fee_includes_vat ? ", inkl. MwSt" : " netto zzgl. MwSt"}${p.fee_source === "observed" ? " (" + p.observed_orders + " Bestellungen)" : ""}</div></td><td class="py-2 pr-4 text-right">${eur(p.current_price)}</td>
                             <td class="py-2 pr-4 text-right ${cls}">${profit === null ? "—" : eur(profit)}</td>
                             <td class="py-2 pr-4 text-right">${eur(p.break_even_price)}</td><td class="py-2 text-right font-bold">${eur(p.suggested_price)}</td></tr>`;
                     }).join("");
@@ -427,21 +430,23 @@
                 if (!r.ok) return;
                 const f = await r.json();
                 $("fee_percent").value = f.fee_percent;
-                $("fee_hint").textContent = f.source === "product" ? "Gebühr aus dem Produkt." : f.source === "observed"
-                    ? `Gebühr aus ${f.observed_orders} echten Bestellungen.` : f.source === "shop"
-                    ? `Noch nicht verkauft: Durchschnitt aus ${f.observed_orders} deiner Bestellungen.` : "Noch keine Daten: Standard-Gebühr. Im Produkt kann sie gesetzt werden.";
+                feeIncludesVat = !!f.fee_includes_vat;
+                $("fee_hint").textContent = f.source === "product" ? "Gebühr netto aus dem Produkt (zzgl. 19 % MwSt)." : f.source === "observed"
+                    ? `Gebühr inkl. MwSt, Durchschnitt aus ${f.observed_orders} echten Bestellungen.` : f.source === "shop"
+                    ? `Noch nicht verkauft: Durchschnitt inkl. MwSt aus ${f.observed_orders} deiner Bestellungen.` : "Noch keine Daten: Kategorie-Gebühr netto (Zubehör 12 % zzgl. 19 % MwSt). Im Produkt kann sie gesetzt werden.";
             } catch (err) { /* keep manual value */ }
         });
         loadProductPicker();
 
-        // Start with the fee the seller really pays on average instead of the general 11 %.
+        // Start with the fee the seller really pays on average instead of the category default.
         (async () => {
             try {
                 const r = await fetch(`${API_URL}/pricing/usual-fee`, { headers: authHeaders() });
-                if (!r.ok || $("product_pick").value || $("fee_percent").value !== "11") return;
+                if (!r.ok || $("product_pick").value || $("fee_percent").value !== "12") return;
                 const f = await r.json();
                 $("fee_percent").value = f.fee_percent;
-                if (f.source === "shop") $("fee_hint").textContent = `Gebühr: Durchschnitt aus ${f.observed_orders} deiner Bestellungen.`;
+                feeIncludesVat = !!f.fee_includes_vat;
+                if (f.source === "shop") $("fee_hint").textContent = `Gebühr inkl. MwSt: Durchschnitt aus ${f.observed_orders} deiner Bestellungen.`;
             } catch (err) { /* keep the default */ }
         })();
 
