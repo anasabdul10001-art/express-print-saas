@@ -392,6 +392,7 @@ def listing_editor(
                 "picture_name": snap.get("picture_name"),
                 "picture_sets": snap.get("picture_sets") or {},
                 "specifics": snap.get("specifics") or {},
+                "item_specifics": snap.get("item_specifics") or [],
                 "variations": snap.get("variations") or [],
                 "from_snapshot": True}
         return ebay_listing_editor.listing_view(info)
@@ -406,6 +407,11 @@ class VariationChange(BaseModel):
     quantity_seen: int | None = None
 
 
+class ItemSpecificIn(BaseModel):
+    name: str
+    values: list[str]
+
+
 class ListingEditIn(BaseModel):
     item_id: str
     variations: list[VariationChange] = Field(default_factory=list)
@@ -415,6 +421,8 @@ class ListingEditIn(BaseModel):
     picture_sets: dict[str, list[str]] | None = None
     title: str | None = None
     description: str | None = None
+    # None = leave Artikelmerkmale as they are; otherwise the complete new list
+    item_specifics: list[ItemSpecificIn] | None = None
 
 
 @router.post("/listing-editor/{product_id}")
@@ -441,7 +449,9 @@ def save_listing(
                 sent = ebay_listing_editor.apply(
                     account, db, payload.item_id, info, changes,
                     payload.pictures, payload.picture_name, payload.picture_sets,
-                    payload.title, payload.description)
+                    payload.title, payload.description,
+                    [e.model_dump() for e in payload.item_specifics]
+                    if payload.item_specifics is not None else None)
                 # The variations are products of their own, each with its
                 # SKU: price and quantity land on the variation they belong
                 # to, never as a listing total on one of them.
@@ -485,6 +495,7 @@ def save_listing(
                         "item_id": payload.item_id,
                         "title": sent.get("title") or payload.title,
                         "description": payload.description,
+                        "item_specifics": sent.get("item_specifics"),
                         "pictures": sent.get("pictures") or payload.pictures or []})
                 db.commit()
                 live_sync.postpone(current_user.tenant_id)

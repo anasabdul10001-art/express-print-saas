@@ -109,12 +109,46 @@ def _specifics_xml(specifics: dict) -> str:
     ) + "</VariationSpecifics>"
 
 
+def clean_item_specifics(specifics) -> list[dict]:
+    """Artikelmerkmale as sent to eBay: complete list, trimmed, no duplicates.
+    The editor always sends the whole list, so removing a row/value here is
+    how a wrong value (e.g. Anschluss: USB-C) is deleted at eBay."""
+    cleaned, seen_names = [], set()
+    for entry in specifics or []:
+        name = str(entry.get("name") or "").strip()
+        values = []
+        for value in entry.get("values") or []:
+            value = str(value).strip()
+            if value and value not in values:
+                values.append(value)
+        if not name or not values:
+            raise ValueError("Jedes Artikelmerkmal braucht einen Namen und mindestens einen Wert.")
+        if len(name) > 65 or any(len(v) > 65 for v in values):
+            raise ValueError("Artikelmerkmale dürfen höchstens 65 Zeichen je Name/Wert haben.")
+        if name.lower() in seen_names:
+            raise ValueError(f"Artikelmerkmal „{name}“ ist doppelt.")
+        seen_names.add(name.lower())
+        cleaned.append({"name": name, "values": values})
+    if not cleaned:
+        raise ValueError("Mindestens ein Artikelmerkmal muss bleiben.")
+    return cleaned
+
+
+def _item_specifics_xml(specifics: list[dict]) -> str:
+    return "<ItemSpecifics>" + "".join(
+        f"<NameValueList><Name>{escape(e['name'])}</Name>"
+        + "".join(f"<Value>{escape(v)}</Value>" for v in e["values"])
+        + "</NameValueList>"
+        for e in specifics
+    ) + "</ItemSpecifics>"
+
+
 def _picture_urls_xml(urls: list[str]) -> str:
     return "".join(f"<PictureURL>{escape(u)}</PictureURL>" for u in urls)
 
 
 def plan(info: dict, changes: list[dict], pictures, picture_name, picture_sets,
-         title=None, description=None) -> list[tuple]:
+         title=None, description=None, item_specifics=None) -> list[tuple]:
     """Checks the requested changes against what eBay has now. Returns
     [(current variation, new price or None, new quantity or None)]. Raises ValueError."""
     current = {_key(v.get("sku"), v["specifics"]): v for v in info["variations"]}
@@ -141,6 +175,8 @@ def plan(info: dict, changes: list[dict], pictures, picture_name, picture_sets,
         raise ValueError("Der Titel braucht 1 bis 140 Zeichen.")
     if description is not None and not description.strip():
         raise ValueError("Die Beschreibung darf nicht leer sein.")
+    if item_specifics is not None:
+        clean_item_specifics(item_specifics)
     if pictures is not None:
         if not pictures:
             raise ValueError("Das Angebot braucht mindestens ein Bild.")
@@ -162,7 +198,7 @@ def plan(info: dict, changes: list[dict], pictures, picture_name, picture_sets,
 
 
 def build_xml(item_id: str, todo: list[tuple], pictures, picture_name, picture_sets,
-              title=None, description=None) -> str:
+              title=None, description=None, item_specifics=None) -> str:
     body = f"<ItemID>{escape(item_id)}</ItemID>"
     if title is not None:
         body += f"<Title>{escape(title.strip())}</Title>"
@@ -170,6 +206,8 @@ def build_xml(item_id: str, todo: list[tuple], pictures, picture_name, picture_s
         body += f"<Description><![CDATA[{description.replace(']]>', ']]]]><![CDATA[>')}]]></Description>"
     if pictures is not None:
         body += f"<PictureDetails>{_picture_urls_xml(pictures)}</PictureDetails>"
+    if item_specifics is not None:
+        body += _item_specifics_xml(clean_item_specifics(item_specifics))
     inner = ""
     for variation, price, quantity in todo:
         part = f"<SKU>{escape(variation['sku'])}</SKU>" if variation.get("sku") else ""
@@ -200,10 +238,11 @@ def build_xml(item_id: str, todo: list[tuple], pictures, picture_name, picture_s
 def apply(account: EbayAccount, db: Session, item_id: str, info: dict, changes: list[dict],
           pictures: list[str] | None, picture_name: str | None,
           picture_sets: dict[str, list[str]] | None,
-          title: str | None = None, description: str | None = None) -> dict:
+          title: str | None = None, description: str | None = None,
+          item_specifics: list[dict] | None = None) -> dict:
     """info must be a fresh get_item_variations() answer. Returns what was sent."""
-    todo = plan(info, changes, pictures, picture_name, picture_sets, title, description)
-    if not todo and pictures is None and picture_sets is None and title is None and description is None:
+    todo = plan(info, changes, pictures, picture_name, picture_sets, title, description, item_specifics)
+    if not todo and pictures is None and picture_sets is None and title is None and description is None and item_specifics is None:
         raise ValueError("Es wurde nichts geändert.")
     token = ebay_oauth_service.get_valid_access_token(account, db)
 
@@ -223,7 +262,7 @@ def apply(account: EbayAccount, db: Session, item_id: str, info: dict, changes: 
     resp = httpx.post(
         ebay_listing_service.TRADING_URL[account.environment],
         headers=ebay_listing_service._headers(token, "ReviseFixedPriceItem"),
-        content=build_xml(item_id, todo, pictures, picture_name, picture_sets, title, description).encode("utf-8"), timeout=60.0,
+        content=build_xml(item_id, todo, pictures, picture_name, picture_sets, title, description, item_specifics).encode("utf-8"), timeout=60.0,
     )
     if resp.status_code != 200:
         raise ValueError(f"HTTP {resp.status_code}")
@@ -233,7 +272,8 @@ def apply(account: EbayAccount, db: Session, item_id: str, info: dict, changes: 
         errors = [text(e, "e:LongMessage") or text(e, "e:ShortMessage")
                   for e in root.findall("e:Errors", ebay_listing_service.NS)]
         raise ValueError(" ".join(e for e in errors if e) or "unknown")
-    return {"todo": todo, "pictures": pictures, "title": title.strip() if title else None}
+    return {"todo": todo, "pictures": pictures, "title": title.strip() if title else None,
+            "item_specifics": clean_item_specifics(item_specifics) if item_specifics is not None else None}
 
 
 def totals(info: dict, todo: list[tuple]) -> tuple[int, Decimal | None]:
