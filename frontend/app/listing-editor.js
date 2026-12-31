@@ -74,6 +74,7 @@
             rows: info.variations.map(v => ({ price: v.price ?? "", quantity: String(v.available) })),
             title: info.title || "",
             description: info.description || "",
+            itemSpecifics: (info.item_specifics || []).map(e => ({ name: e.name, values: (e.values || []).join("; ") })),
         });
         el("le-title").innerText = `${info.title || "eBay-Angebot"} (${info.item_id})`;
         el("le-actions").classList.remove("hidden");
@@ -104,11 +105,20 @@
         const titleInput = el("le-title-input"), descInput = el("le-description");
         if (titleInput) state.title = titleInput.value;
         if (descInput) state.description = descInput.value;
+        syncSpecifics();
         let html = `<section class="space-y-2"><h4 class="font-semibold">Titel des Angebots</h4>
             <input id="le-title-input" maxlength="140" value="${esc(state.title)}" class="w-full p-2 rounded border border-slate-300">
             <div class="text-xs text-slate-500">${state.title.length}/140 Zeichen</div></section>
             <section class="space-y-2"><h4 class="font-semibold">Beschreibung</h4>
             <textarea id="le-description" rows="6" class="w-full p-2 rounded border border-slate-300">${esc(state.description)}</textarea></section>
+            <section class="space-y-2"><h4 class="font-semibold">Artikelmerkmale</h4>
+            <p class="text-xs text-slate-500">Mehrere Werte mit Semikolon trennen, z. B. Anschluss: Micro-USB; USB-A. Entfernte Werte werden bei eBay gelöscht.</p>
+            ${state.itemSpecifics.map((e, i) => `<div class="flex flex-wrap gap-2 items-center">
+                <input data-spec="${i}" data-part="name" value="${esc(e.name)}" placeholder="Merkmal, z. B. Anschluss" class="p-2 w-44 rounded border border-slate-300">
+                <input data-spec="${i}" data-part="values" value="${esc(e.values)}" placeholder="Werte, mit Semikolon getrennt" class="p-2 flex-1 min-w-52 rounded border border-slate-300">
+                <button type="button" data-act="remove-specific" data-i="${i}" title="Merkmal entfernen" aria-label="Merkmal entfernen" class="px-2 text-slate-600 hover:text-slate-900">✕</button>
+            </div>`).join("")}
+            <button type="button" data-act="add-specific" class="bg-slate-100 hover:bg-slate-200 py-1 px-2 rounded text-sm">+ Merkmal hinzufügen</button></section>
             <section class="space-y-2"><h4 class="font-semibold">Bilder des Angebots (${state.pictures.length}/${MAX_GALLERY})</h4>${strip(state.pictures, null, MAX_GALLERY)}</section>`;
         if (info.variations.length) {
             const names = Object.keys(info.specific_values);
@@ -138,6 +148,20 @@
         el("le-body").innerHTML = html;
     }
 
+    function syncSpecifics() {
+        document.querySelectorAll("[data-spec]").forEach(input => {
+            const row = state.itemSpecifics[Number(input.dataset.spec)];
+            if (row) row[input.dataset.part] = input.value;
+        });
+    }
+
+    function normalizedSpecifics() {
+        syncSpecifics();
+        return state.itemSpecifics
+            .map(e => ({ name: e.name.trim(), values: [...new Set(e.values.split(";").map(v => v.trim()).filter(Boolean))] }))
+            .filter(e => e.name || e.values.length);
+    }
+
     function listFor(kind, group) {
         if (kind === "gallery") return state.pictures;
         return state.sets[group] || (state.sets[group] = []);
@@ -150,6 +174,8 @@
         if (act === "close") return close();
         if (state.busy || !state.info) return;
         if (act === "save") return save();
+        if (act === "add-specific") { syncSpecifics(); state.itemSpecifics.push({ name: "", values: "" }); return render(); }
+        if (act === "remove-specific") { syncSpecifics(); state.itemSpecifics.splice(Number(target.dataset.i), 1); return render(); }
         if (act === "all-price" || act === "all-quantity") {
             const field = act === "all-price" ? "price" : "quantity";
             const value = el("le-all-" + field).value;
@@ -170,6 +196,7 @@
         const input = event.target;
         if (input.id === "le-title-input") state.title = input.value;
         else if (input.id === "le-description") state.description = input.value;
+        else if (input.dataset.spec !== undefined) state.itemSpecifics[Number(input.dataset.spec)][input.dataset.part] = input.value;
         else if (input.dataset.field) state.rows[Number(input.dataset.row)][input.dataset.field] = input.value;
         else if (input.id === "le-picture-name") { state.pictureName = input.value; state.sets = {}; render(); }
         else if (input.type === "file") upload(input);
@@ -253,6 +280,14 @@
             body.description = state.description;
             lines.push("Beschreibung geändert");
         }
+        const specifics = normalizedSpecifics();
+        const beforeSpecifics = (info.item_specifics || []).map(e => ({ name: e.name, values: e.values || [] }));
+        if (!same(specifics, beforeSpecifics)) {
+            if (!specifics.length || specifics.some(e => !e.name || !e.values.length))
+                invalid = "Jedes Artikelmerkmal braucht einen Namen und mindestens einen Wert.";
+            body.item_specifics = specifics;
+            lines.push("Artikelmerkmale geändert: " + specifics.map(e => `${e.name}: ${e.values.join("; ")}`).join(" · "));
+        }
         if (!same(state.pictures, info.pictures)) {
             body.pictures = state.pictures;
             lines.push(`Bilder des Angebots geändert (jetzt ${state.pictures.length})`);
@@ -265,7 +300,7 @@
             values.forEach(value => { if ((state.sets[value] || []).length) body.picture_sets[value] = state.sets[value]; });
             lines.push("Bilder je Variante geändert");
         }
-        const count = variations.length + (body.pictures ? 1 : 0) + (body.picture_sets ? 1 : 0) + (body.title ? 1 : 0) + (body.description ? 1 : 0);
+        const count = variations.length + (body.pictures ? 1 : 0) + (body.picture_sets ? 1 : 0) + (body.title ? 1 : 0) + (body.description ? 1 : 0) + (body.item_specifics ? 1 : 0);
         return { body, lines, count: count || (invalid ? 1 : 0), invalid, soldOut };
     }
 

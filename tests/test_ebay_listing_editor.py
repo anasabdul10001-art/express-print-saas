@@ -208,3 +208,42 @@ def test_editor_refuses_foreign_item_and_foreign_product(client, register, monke
         assert wrong.status_code == 502
     assert not calls
     assert client.get(f"/ebay/listing-editor/{pid}").status_code == 401
+
+
+def test_item_specifics_are_read_and_revised_without_usb_c(monkeypatch):
+    answer = (
+        '<r xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Success</Ack><Item><Title>T</Title>'
+        "<ItemSpecifics>"
+        "<NameValueList><Name>Anschluss</Name><Value>USB 2.0</Value><Value>USB-C</Value></NameValueList>"
+        "<NameValueList><Name>Farbe</Name><Value>Schwarz</Value></NameValueList>"
+        "</ItemSpecifics></Item></r>")
+    monkeypatch.setattr(ebay_listing_service.ebay_oauth_service, "get_valid_access_token", lambda a, d: "tok")
+    monkeypatch.setattr(ebay_listing_service.httpx, "post", lambda url, **kw: Resp(200, answer))
+    info = ebay_listing_service.get_item_variations(_account(), None, ITEM)
+    assert info["item_specifics"] == [
+        {"name": "Anschluss", "values": ["USB 2.0", "USB-C"]},
+        {"name": "Farbe", "values": ["Schwarz"]},
+    ]
+    calls = _fake_ebay(monkeypatch)
+    editor.apply(_account(), None, ITEM, _info(), [], None, None, None,
+                 item_specifics=[
+                     {"name": "Anschluss", "values": ["Micro-USB", "USB-A"]},
+                     {"name": "Speicherkartenformat", "values": ["SD", "microSD", "TF"]},
+                     {"name": "Farbe", "values": ["Schwarz"]},
+                 ])
+    xml = calls[0][1]["content"].decode()
+    assert ("<ItemSpecifics><NameValueList><Name>Anschluss</Name>"
+            "<Value>Micro-USB</Value><Value>USB-A</Value></NameValueList>") in xml
+    assert "<Value>SD</Value><Value>microSD</Value><Value>TF</Value>" in xml
+    assert "USB-C" not in xml
+
+
+@pytest.mark.parametrize("specifics", [
+    [],
+    [{"name": "", "values": ["x"]}],
+    [{"name": "Anschluss", "values": []}],
+    [{"name": "Anschluss", "values": ["USB-A"]}, {"name": "anschluss", "values": ["Micro-USB"]}],
+])
+def test_bad_item_specifics_are_refused(specifics):
+    with pytest.raises(ValueError):
+        editor.plan(_info(), [], None, None, None, item_specifics=specifics)
