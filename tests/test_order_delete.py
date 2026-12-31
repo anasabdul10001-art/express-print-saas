@@ -42,9 +42,13 @@ def test_stock_already_returned_is_not_added_twice(client, register):
     assert _stock(pid) == 10
 
 
+# recipient_name is deliberately NOT in this list any more: a full manual
+# order carries the customer's address too and must stay deletable
+# (see tests/test_manual_order.py). Imported orders always carry at
+# least one of the markers below.
 @pytest.mark.parametrize("field, value", [
     ("buyer_username", "someone"), ("ordered_at", datetime(2026, 11, 1, tzinfo=timezone.utc)),
-    ("ebay_buyer_total", Decimal("6.00")), ("ebay_payment_status", "PAID"), ("recipient_name", "A B"),
+    ("ebay_buyer_total", Decimal("6.00")), ("ebay_payment_status", "PAID"),
 ])
 def test_imported_order_stays(client, register, field, value):
     headers, _ = register()

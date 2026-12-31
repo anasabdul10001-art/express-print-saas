@@ -10,7 +10,7 @@ from app.models.amazon_account import AmazonAccount
 from app.models.order import Order
 from app.models.user import User
 from app.schemas.amazon import AmazonAccountOut, AmazonAuthorizeUrlOut
-from app.services import amazon_oauth_service, amazon_service, channel_stock_service, ebay_order_service, live_sync
+from app.services import amazon_oauth_service, amazon_readiness_service, amazon_service, channel_stock_service, ebay_order_service, live_sync
 
 router = APIRouter(prefix="/amazon", tags=["amazon"])
 
@@ -26,10 +26,11 @@ def _connected(current_user: User, db: Session):
 
 @router.get("/status")
 def status(current_user: User = Depends(get_current_user)):
-    return {
-        "configured": amazon_oauth_service.configured(),
-        "consent_flow": amazon_oauth_service.consent_flow_configured(),
-    }
+    """Honest readiness: configured/consent_flow as before, plus the names
+    (never the values) of the env vars still missing, so Amazon is never
+    shown as active without production values. See
+    app/services/amazon_readiness_service.py."""
+    return amazon_readiness_service.from_settings()
 
 
 @router.get("/authorize-url", response_model=AmazonAuthorizeUrlOut)

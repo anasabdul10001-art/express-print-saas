@@ -92,7 +92,8 @@ class Settings(BaseSettings):
     amazon_lwa_client_id: str = ""
     amazon_lwa_client_secret: str = ""
     amazon_application_id: str = ""  # the app's id from Seller Central > Develop Apps (consent flow only)
-    amazon_redirect_uri: str = "https://express-print-saas.onrender.com/amazon/callback"
+    # Must match the Redirect URI in Seller Central exactly; live site is nettodesk.de.
+    amazon_redirect_uri: str = "https://nettodesk.de/amazon/callback"
     amazon_draft_app: bool = True  # adds version=beta to the consent URL while the app is in Draft
     amazon_seller_central_url: str = "https://sellercentral-europe.amazon.com"
     amazon_sp_api_host: str = "https://sellingpartnerapi-eu.amazon.com"

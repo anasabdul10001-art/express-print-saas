@@ -1,0 +1,1 @@
+{"applinks":{"details":[{"appIDs":["TEAMID_PLACEHOLDER.de.nettodesk.nettodeskApp"],"components":[{"/":"/reset-password.html","comment":"Password-reset e-mail link opens the app when installed; the website page stays for everyone else."},{"/":"/reset-password","comment":"Extension-less variant of the same reset page."}]}]}}

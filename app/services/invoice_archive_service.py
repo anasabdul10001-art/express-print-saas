@@ -7,8 +7,6 @@ organised by month (and category for purchases), with a CSV list for the
 accountant. ``kind`` is "all", "purchase" or "sales".
 """
 
-import csv
-import io
 import re
 import tempfile
 import zipfile
@@ -18,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.expense import Expense, ExpenseReceipt
 from app.models.sales_invoice import SalesInvoice
-from app.services import document_crypto
+from app.services import archive_csv_service, document_crypto
 from app.services.export_service import EXTENSIONS, safe_cell
 
 MAX_DOCUMENT_BYTES = 150 * 1024 * 1024
@@ -47,87 +45,99 @@ def month_range(month: str | None) -> tuple[date, date] | None:
     return start, date(year + (mon == 12), mon % 12 + 1, 1)
 
 
+def _collect(db: Session, tenant_id, kind: str = "all", month: str | None = None,
+             category: str | None = None, query: str | None = None):
+    """The shared row collection behind both exports: (rows, documents).
+    rows are the 9-cell CSV rows in archive_csv_service.HEADER order;
+    documents are (zip path, lazy bytes callable) in the same order, so
+    the CSV-only export never decrypts a document it does not ship."""
+    span = month_range(month)
+    rows: list[list[str]] = []
+    documents = []
+
+    if kind in ("all", "purchase"):
+        expenses = db.query(Expense).filter(Expense.tenant_id == tenant_id)
+        if span:
+            expenses = expenses.filter(Expense.expense_date >= span[0],
+                                       Expense.expense_date < span[1])
+        if category:
+            expenses = expenses.filter(Expense.category == category)
+        if query:
+            like = f"%{query}%"
+            expenses = expenses.filter(
+                Expense.description.ilike(like) | Expense.supplier.ilike(like)
+                | Expense.invoice_number.ilike(like))
+        for expense in expenses.order_by(Expense.expense_date, Expense.created_at):
+            folder = (f"Einkaufsrechnungen/{expense.expense_date:%Y-%m}/"
+                      f"{_safe(expense.category or 'Sonstiges', 'Sonstiges')}")
+            receipts = (db.query(ExpenseReceipt)
+                        .filter(ExpenseReceipt.expense_id == expense.id,
+                                ExpenseReceipt.tenant_id == tenant_id)
+                        .order_by(ExpenseReceipt.created_at).all())
+            files = []
+            for n, receipt in enumerate(receipts, 1):
+                stem = _safe(receipt.file_name.rsplit(".", 1)[0], "beleg")
+                path = (f"{folder}/{expense.expense_date.isoformat()}_"
+                        f"{_safe(expense.supplier or '', 'lieferant')}_{stem}"
+                        f"{EXTENSIONS.get(receipt.content_type, '')}")
+                if path in files:
+                    path = path.rsplit(".", 1)[0] + f"_{n}." + path.rsplit(".", 1)[1]
+                documents.append(
+                    (path, lambda r=receipt: document_crypto.decrypt(r.file_data)))
+                files.append(path)
+            rows.append(["Einkauf", expense.expense_date.strftime("%d.%m.%Y"),
+                         safe_cell(expense.supplier or ""),
+                         safe_cell(expense.invoice_number or ""),
+                         safe_cell(expense.description),
+                         safe_cell(expense.category or "Sonstiges"),
+                         _amount(expense.amount), _amount(expense.vat_amount),
+                         ", ".join(files) or "KEIN BELEG"])
+
+    if kind in ("all", "sales"):
+        invoices = db.query(SalesInvoice).filter(SalesInvoice.tenant_id == tenant_id)
+        if span:
+            invoices = invoices.filter(SalesInvoice.issue_date >= span[0],
+                                       SalesInvoice.issue_date < span[1])
+        if query:
+            invoices = invoices.filter(SalesInvoice.number.ilike(f"%{query}%"))
+        for invoice in invoices.order_by(SalesInvoice.issue_date, SalesInvoice.number):
+            folder = f"Verkaufsrechnungen/{invoice.issue_date:%Y-%m}"
+            stem = _safe(invoice.number, "rechnung")
+            documents.append((f"{folder}/{stem}.pdf", lambda inv=invoice: inv.pdf))
+            files = [f"{folder}/{stem}.pdf"]
+            if invoice.xml:
+                documents.append((f"{folder}/{stem}.xml", lambda inv=invoice: inv.xml))
+                files.append(f"{folder}/{stem}.xml")
+            rows.append(["Verkauf", invoice.issue_date.strftime("%d.%m.%Y"), "",
+                         safe_cell(invoice.number),
+                         "Stornorechnung" if invoice.kind == "storno" else "Verkaufsrechnung",
+                         "", _amount(invoice.gross_amount), "", ", ".join(files)])
+    return rows, documents
+
+
+def collect_rows(db: Session, tenant_id, kind: str = "all", month: str | None = None,
+                 category: str | None = None, query: str | None = None):
+    """Just the CSV rows (GET /expenses/archive/export.csv): same filters
+    and columns as the ZIP, without decrypting any document."""
+    return _collect(db, tenant_id, kind, month, category, query)[0]
+
+
 def build(db: Session, tenant_id, kind: str = "all", month: str | None = None,
           category: str | None = None, query: str | None = None):
     """Returns an open temporary file with the finished ZIP at its start."""
-    span = month_range(month)
+    rows, documents = _collect(db, tenant_id, kind, month, category, query)
     target = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
     size = 0
-    rows: list[list[str]] = []
-
     try:
         with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
-            def put(path: str, data: bytes) -> None:
-                nonlocal size
+            for path, load in documents:
+                data = load()
                 size += len(data)
                 if size > MAX_DOCUMENT_BYTES:
                     raise TooLarge
                 archive.writestr(path, data)
-
-            if kind in ("all", "purchase"):
-                expenses = db.query(Expense).filter(Expense.tenant_id == tenant_id)
-                if span:
-                    expenses = expenses.filter(Expense.expense_date >= span[0],
-                                               Expense.expense_date < span[1])
-                if category:
-                    expenses = expenses.filter(Expense.category == category)
-                if query:
-                    like = f"%{query}%"
-                    expenses = expenses.filter(
-                        Expense.description.ilike(like) | Expense.supplier.ilike(like)
-                        | Expense.invoice_number.ilike(like))
-                for expense in expenses.order_by(Expense.expense_date, Expense.created_at):
-                    folder = (f"Einkaufsrechnungen/{expense.expense_date:%Y-%m}/"
-                              f"{_safe(expense.category or 'Sonstiges', 'Sonstiges')}")
-                    receipts = (db.query(ExpenseReceipt)
-                                .filter(ExpenseReceipt.expense_id == expense.id,
-                                        ExpenseReceipt.tenant_id == tenant_id)
-                                .order_by(ExpenseReceipt.created_at).all())
-                    files = []
-                    for n, receipt in enumerate(receipts, 1):
-                        stem = _safe(receipt.file_name.rsplit(".", 1)[0], "beleg")
-                        path = (f"{folder}/{expense.expense_date.isoformat()}_"
-                                f"{_safe(expense.supplier or '', 'lieferant')}_{stem}"
-                                f"{EXTENSIONS.get(receipt.content_type, '')}")
-                        if path in files:
-                            path = path.rsplit(".", 1)[0] + f"_{n}." + path.rsplit(".", 1)[1]
-                        put(path, document_crypto.decrypt(receipt.file_data))
-                        files.append(path)
-                    rows.append(["Einkauf", expense.expense_date.strftime("%d.%m.%Y"),
-                                 safe_cell(expense.supplier or ""),
-                                 safe_cell(expense.invoice_number or ""),
-                                 safe_cell(expense.description),
-                                 safe_cell(expense.category or "Sonstiges"),
-                                 _amount(expense.amount), _amount(expense.vat_amount),
-                                 ", ".join(files) or "KEIN BELEG"])
-
-            if kind in ("all", "sales"):
-                invoices = db.query(SalesInvoice).filter(SalesInvoice.tenant_id == tenant_id)
-                if span:
-                    invoices = invoices.filter(SalesInvoice.issue_date >= span[0],
-                                               SalesInvoice.issue_date < span[1])
-                if query:
-                    invoices = invoices.filter(SalesInvoice.number.ilike(f"%{query}%"))
-                for invoice in invoices.order_by(SalesInvoice.issue_date, SalesInvoice.number):
-                    folder = f"Verkaufsrechnungen/{invoice.issue_date:%Y-%m}"
-                    stem = _safe(invoice.number, "rechnung")
-                    put(f"{folder}/{stem}.pdf", invoice.pdf)
-                    files = [f"{folder}/{stem}.pdf"]
-                    if invoice.xml:
-                        put(f"{folder}/{stem}.xml", invoice.xml)
-                        files.append(f"{folder}/{stem}.xml")
-                    rows.append(["Verkauf", invoice.issue_date.strftime("%d.%m.%Y"), "",
-                                 safe_cell(invoice.number),
-                                 "Stornorechnung" if invoice.kind == "storno" else "Verkaufsrechnung",
-                                 "", _amount(invoice.gross_amount), "", ", ".join(files)])
-
-            buffer = io.StringIO()
-            writer = csv.writer(buffer, delimiter=";")
-            writer.writerow(["Art", "Datum", "Lieferant", "Rechnungsnummer", "Beschreibung",
-                             "Kategorie", "Betrag (€)", "MwSt (€)", "Datei"])
-            writer.writerows(rows)
-            archive.writestr("rechnungen.csv", "﻿" + buffer.getvalue())
-            archive.writestr("LIESMICH.txt", "﻿" + "\r\n".join([
+            archive.writestr("rechnungen.csv", archive_csv_service.build_csv(rows))
+            archive.writestr("LIESMICH.txt", "\ufeff" + "\r\n".join([
                 "Rechnungsarchiv NettoDesk",
                 "Einkaufsrechnungen: Belege der Einkäufe, als PDF gescannt.",
                 "Verkaufsrechnungen: die an Käufer ausgestellten Rechnungen, unverändert.",

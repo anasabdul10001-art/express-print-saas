@@ -1,7 +1,8 @@
 """One place for what an order is worth, so Orders and Accounting always agree.
 
-- revenue : what the buyer paid according to eBay (items - discount + shipping); falls back to
-            the item prices for manual orders / orders imported before this was stored.
+- revenue : what the buyer paid according to eBay (items - discount + shipping); for manual
+            orders the item prices plus the shipping charged (delivery_amount), and just the
+            item prices for orders imported/created before any of this was stored.
 - labels  : shipping label bought through eBay, the Deutsche Post stamp bought through NettoDesk, and
             a label of the seller's own DHL contract or an uploaded PDF.
 - fees    : eBay fees; a FULLY refunded order gets its fees back from eBay, so they count as 0.
@@ -25,7 +26,9 @@ def items_subtotal(order) -> Decimal:
 def revenue(order) -> Decimal:
     if order.ebay_buyer_total is not None:
         return order.ebay_buyer_total
-    return items_subtotal(order)
+    # Manual order: the shipping the buyer paid on top of the item prices
+    # is revenue too (the invoice shows it as its shipping line).
+    return items_subtotal(order) + (getattr(order, "delivery_amount", None) or ZERO)
 
 
 def price_breakdown(order) -> dict | None:
@@ -40,7 +43,14 @@ def price_breakdown(order) -> dict | None:
     that stand-in with eBay's own figures."""
     paid = order.ebay_buyer_total
     if paid is None:
-        return None
+        # Full manual order: item prices + shipping charged = paid. Older
+        # manual orders recorded no shipping (None) and keep no breakdown.
+        delivery = getattr(order, "delivery_amount", None)
+        if delivery is None:
+            return None
+        subtotal = items_subtotal(order)
+        return {"subtotal": subtotal, "discount": ZERO, "delivery": delivery,
+                "paid": subtotal + delivery}
     subtotal = items_subtotal(order)
     discount = getattr(order, "ebay_discount", None)
     delivery = getattr(order, "ebay_delivery_cost", None)

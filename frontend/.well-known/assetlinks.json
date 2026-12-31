@@ -1,10 +1,15 @@
-[{
-  "relation": ["delegate_permission/common.handle_all_urls"],
-  "target": {
-    "namespace": "android_app",
-    "package_name": "de.nettodesk.app",
-    "sha256_cert_fingerprints": [
-      "77:5A:12:80:26:02:AF:FE:DC:63:04:ED:CE:BE:6F:AF:51:7D:C7:77:DE:43:DA:22:DC:16:3A:2B:F8:D6:99:CB"
-    ]
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "de.nettodesk.app",
+      "sha256_cert_fingerprints": [
+        "77:5A:12:80:26:02:AF:FE:DC:63:04:ED:CE:BE:6F:AF:51:7D:C7:77:DE:43:DA:22:DC:16:3A:2B:F8:D6:99:CB",
+        "8C:9B:49:E5:7C:F0:67:C1:21:E2:74:8D:6F:13:69:B6:94:EF:60:28:FF:C7:1E:58:75:2D:8F:13:9C:E0:C6:33"
+      ]
+    }
   }
-}]
+]
