@@ -186,6 +186,12 @@ def get_item_variations(account: EbayAccount, db: Session, item_id: str) -> dict
             "cost": _text(item, "e:ShippingDetails/e:ShippingServiceOptions/e:ShippingServiceCost"),
             "free": _text(item, "e:ShippingDetails/e:ShippingServiceOptions/e:FreeShipping"),
         },
+        # Artikelmerkmale: one name can carry several values (e.g. Anschluss).
+        "item_specifics": [
+            {"name": _text(n, "e:Name"), "values": _urls(n, "e:Value")}
+            for n in item.findall("e:ItemSpecifics/e:NameValueList", NS)
+            if _text(n, "e:Name")
+        ],
         "variations": [],
     }
     for v in item.findall("e:Variations/e:Variation", NS):

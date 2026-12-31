@@ -16,7 +16,7 @@ import json
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
-FIELDS = ("item_id", "title", "description", "specifics", "price", "quantity",
+FIELDS = ("item_id", "title", "description", "specifics", "item_specifics", "price", "quantity",
           "category_id", "category_name", "condition", "shipping", "variations",
           "picture_name", "picture_sets")
 
