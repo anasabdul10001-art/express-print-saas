@@ -28,9 +28,10 @@ class Order(Base):
     shipping_service = Column(String(100))
 
     # Recipient shipping address - needed to actually create a DHL shipment
-    # label later (see app/routers/dhl.py). Null for orders created manually
-    # in the dashboard (no address to capture); populated from eBay's
-    # Fulfillment API shipTo data for orders imported via ebay_order_service.
+    # label later (see app/routers/dhl.py). Populated from eBay's
+    # Fulfillment API shipTo data for imported orders, and typed in by the
+    # seller for a full manual order (POST /orders with recipient_address).
+    # Null only for older/manual orders created without an address.
     recipient_name = Column(String(255))
     recipient_street1 = Column(String(255))
     recipient_street2 = Column(String(255))
@@ -74,6 +75,12 @@ class Order(Base):
     # total next to a profit computed from the paid total, which looked like wrong arithmetic.
     ebay_discount = Column(DECIMAL(10, 2), nullable=True)
     ebay_delivery_cost = Column(DECIMAL(10, 2), nullable=True)
+    # Shipping the buyer paid on a MANUAL order (typed in with the order).
+    # Kept apart from ebay_delivery_cost so a manual order never looks
+    # imported; order_money.revenue adds it to the item prices, and the
+    # invoice shows it as its shipping line. Null = not recorded (older
+    # manual orders), 0 = free shipping.
+    delivery_amount = Column(DECIMAL(10, 2), nullable=True)
     ebay_payout = Column(DECIMAL(10, 2), nullable=True)
     ebay_payment_status = Column(String(30), nullable=True)
 

@@ -20,15 +20,19 @@ from app.models.product import Product
 from app.models.replacement import REPLACEMENT_REASONS, ReplacementShipment, ReplacementShipmentItem
 from app.models.stock_movement import StockMovement
 from app.models.user import User
-from app.services import browser_print_service, ebay_cancel_service, ebay_quantity_push, order_money
+from app.services import browser_print_service, ebay_cancel_service, ebay_quantity_push, manual_order, order_money
 from app.schemas.order import LabelCostUpdate, OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, PackedUpdate, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate, ReplacementCreate, ReplacementItemOut, ReplacementOut
 router = APIRouter(prefix="/orders", tags=["orders"])
 def _is_manual(order: Order) -> bool:
     """Typed in by the seller, not imported. The account links alone are not enough: they are
     emptied when an account row is removed, so anything a sales channel sends counts as imported too."""
+    # recipient_name is NOT a channel marker any more: a full manual order
+    # carries the customer's address too. Imported orders still always
+    # carry at least one of the markers below (account link, buyer
+    # username, sale date or the marketplace paid total/status).
     from_channel = (
         order.ebay_account_id, order.shopify_account_id, order.amazon_account_id, order.buyer_username,
-        order.ordered_at, order.ebay_buyer_total, order.ebay_payment_status, order.recipient_name,
+        order.ordered_at, order.ebay_buyer_total, order.ebay_payment_status,
     )
     return all(value is None for value in from_channel)
 
@@ -154,6 +158,8 @@ def _serialize_order(order: Order, has_browser_label: bool = False) -> OrderOut:
         amazon_account_name=order.amazon_account.seller_id if order.amazon_account else None,
         source="amazon" if order.amazon_account_id else ("shopify" if order.shopify_account_id else ("ebay" if order.ebay_account_id else "manual")),
         recipient_address=recipient_address,
+        buyer_email=order.buyer_email,
+        shipping_service=order.shipping_service,
         tracking_number=order.tracking_number,
         ebay_report_error=order.ebay_report_error if order.status != "shipped" else None,
         packed_at=order.packed_at,
@@ -319,50 +325,80 @@ def create_order(
     db: Session = Depends(get_db),
 ):
     """
-    Creates a real order from actual products the seller owns. Price and
-    shelf_location are always pulled fresh from the product at creation
-    time - never trusted from the request - so a seller can't be tricked
-    into an order with a wrong price, and the shelf_location/purchase_price
-    snapshots reflect what was true when the order came in.
+    Creates a real order from actual products the seller owns.
+
+    Full manual order: the seller may also send the customer/shipping
+    address (recipient_address), buyer_email, shipping_service, the
+    shipping charged to the buyer (delivery_amount) and the price actually
+    charged per item (items[].unit_price). Those are the seller's own
+    figures for their own sale, so they are stored as sent (validated and
+    bounded in app/services/manual_order.py); without a sent unit_price
+    the product's current selling price is used, exactly as before, and
+    shelf_location/purchase_price snapshots always come from the product.
 
     Stock is checked and decremented here too: an order can't be created
-    for more units than are currently on hand, and once created, those
-    units are immediately removed from stock_quantity. All products are
-    checked BEFORE any stock is touched, so a failure on item 3 of 3
-    never leaves items 1-2 partially decremented. Each decrement is also
-    logged as a StockMovement row for the audit trail.
+    for more units than are currently on hand (rows of the same product
+    add up), and once created, those units are immediately removed from
+    stock_quantity. All products are checked BEFORE any stock is touched,
+    so a failure on item 3 of 3 never leaves items 1-2 partially
+    decremented. Each decrement is also logged as a StockMovement row.
     """
+    try:
+        fields = manual_order.manual_order_fields(payload.model_dump())
+    except manual_order.ManualOrderError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     products_by_id = {}
+    wanted: dict = {}
     for item_in in payload.items:
+        wanted[item_in.product_id] = wanted.get(item_in.product_id, 0) + item_in.quantity
+    for product_id, quantity in wanted.items():
         product = (
             db.query(Product)
-            .filter(Product.id == item_in.product_id, Product.tenant_id == current_user.tenant_id)
+            .filter(Product.id == product_id, Product.tenant_id == current_user.tenant_id)
             .first()
         )
         if not product:
-            raise HTTPException(status_code=404, detail=f"Produkt {item_in.product_id} nicht gefunden.")
-        if product.stock_quantity < item_in.quantity:
+            raise HTTPException(status_code=404, detail=f"Produkt {product_id} nicht gefunden.")
+        if product.stock_quantity < quantity:
             raise HTTPException(
                 status_code=400,
                 detail=(
                     f"Nicht genügend Lagerbestand für '{product.title}': "
-                    f"{product.stock_quantity} verfügbar, {item_in.quantity} angefordert."
+                    f"{product.stock_quantity} verfügbar, {quantity} angefordert."
                 ),
             )
-        products_by_id[item_in.product_id] = product
+        products_by_id[product_id] = product
 
-    order = Order(tenant_id=current_user.tenant_id, external_order_ref=payload.external_order_ref, status="new")
+    order = Order(
+        tenant_id=current_user.tenant_id,
+        external_order_ref=payload.external_order_ref,
+        status="new",
+        recipient_name=fields["recipient_name"],
+        recipient_street1=fields["recipient_street1"],
+        recipient_street2=fields["recipient_street2"],
+        recipient_city=fields["recipient_city"],
+        recipient_state=fields["recipient_state"],
+        recipient_zip=fields["recipient_zip"],
+        recipient_country_code=fields["recipient_country_code"],
+        recipient_phone=fields["recipient_phone"],
+        buyer_email=fields["buyer_email"],
+        shipping_service=fields["shipping_service"],
+        delivery_amount=fields["delivery_amount"],
+    )
     db.add(order)
     db.flush()
 
-    for item_in in payload.items:
+    for item_in, item_fields in zip(payload.items, fields["items"]):
         product = products_by_id[item_in.product_id]
 
         db.add(OrderItem(
             order_id=order.id,
             product_id=product.id,
             quantity=item_in.quantity,
-            unit_price=product.selling_price,
+            unit_price=item_fields["unit_price"]
+            if item_fields["unit_price"] is not None
+            else product.selling_price,
             purchase_price=product.unit_cost,
             shelf_location=product.shelf_location,
         ))

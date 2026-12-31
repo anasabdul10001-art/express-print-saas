@@ -68,6 +68,7 @@ COLUMNS = {
         "buyer_username VARCHAR(255)",
         "buyer_email VARCHAR(255)",
         "shipping_service VARCHAR(100)",
+        "delivery_amount DECIMAL(10,2)",
     ],
     "seller_profiles": [
         "phone VARCHAR(50)",

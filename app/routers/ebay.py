@@ -20,7 +20,7 @@ from app.models.order import Order
 from app.models.product import Product
 from app.models.user import User
 from app.schemas.ebay import AuthorizeUrlOut, EbayAccountOut
-from app.services import ebay_signing_service, ebay_deletion_service, ai_reply_service, ebay_extras_service, ebay_listing_editor, ebay_listing_service, ebay_oauth_service, ebay_order_service, ebay_stock_service, live_sync
+from app.services import ebay_signing_service, ebay_deletion_service, ai_reply_service, ebay_extras_service, ebay_listing_editor, ebay_listing_service, ebay_oauth_service, ebay_order_service, ebay_relist_service, ebay_stock_service, live_sync
 
 router = APIRouter(prefix="/ebay", tags=["ebay"])
 
@@ -494,6 +494,51 @@ def end_listing(
                 db.commit()
                 live_sync.postpone(current_user.tenant_id)
             return {"item_id": item_id, "ended": True}
+        except (ValueError, httpx.HTTPError, ET.ParseError) as exc:
+            errors.append(str(exc))
+    raise HTTPException(status_code=502, detail="; ".join(errors) or "Kein passendes eBay-Angebot gefunden.")
+
+
+@router.post("/relist-listing/{product_id}")
+def relist_listing(
+    product_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Relists the product's ended eBay listing (RelistFixedPriceItem), so it
+    is offered again with the same title, price, quantity and pictures.
+    eBay assigns a new item number; the variation siblings move to it and
+    lose their ended mark. The SKU stays as it is (the relisted item still
+    carries it at eBay). Only on the seller's explicit click."""
+    product = _own_product(db, current_user, product_id)
+    if product.ebay_ended_at is None:
+        raise HTTPException(status_code=400, detail=(
+            "Dieses Angebot ist bei eBay noch aktiv und kann nicht "
+            "wieder eingestellt werden."))
+    accounts = _connected_accounts(current_user, db).all()
+    if not accounts:
+        raise HTTPException(status_code=400, detail="Kein verbundenes eBay-Konto gefunden.")
+    errors = []
+    for account in accounts:
+        try:
+            item_id = _listing_of(account, db, product)
+            if not item_id:
+                continue
+            with live_sync.lock_for(current_user.tenant_id):
+                relisted = ebay_relist_service.relist_listing(account, db, item_id)
+                siblings = db.query(Product).filter(
+                    Product.tenant_id == current_user.tenant_id,
+                    Product.ebay_item_id == item_id).all()
+                for sibling in siblings or [product]:
+                    sibling.ebay_item_id = relisted["item_id"]
+                    sibling.ebay_ended_at = None
+                    sibling.ebay_listing_end_at = relisted["end_time"]
+                db.commit()
+                live_sync.postpone(current_user.tenant_id)
+            return {"item_id": relisted["item_id"], "old_item_id": item_id,
+                    "relisted": True,
+                    "end_time": relisted["end_time"].isoformat()
+                    if relisted["end_time"] else None}
         except (ValueError, httpx.HTTPError, ET.ParseError) as exc:
             errors.append(str(exc))
     raise HTTPException(status_code=502, detail="; ".join(errors) or "Kein passendes eBay-Angebot gefunden.")

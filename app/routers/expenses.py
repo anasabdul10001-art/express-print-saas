@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -15,8 +15,9 @@ from app.core.deps import get_current_user, get_db
 from app.models.expense import Expense, ExpenseReceipt
 from app.models.user import User
 from app.schemas.expense import ExpenseCreate, ExpenseOut, ExpenseSummaryOut, ExpenseUpdate, ReceiptOut
-from app.services import (document_crypto, document_files, invoice_ai_service,
-                          invoice_archive_service, receipt_scan_service)
+from app.services import (archive_csv_service, document_crypto, document_files,
+                          invoice_ai_service, invoice_archive_service,
+                          receipt_scan_service)
 from app.services import plan_features
 
 router = APIRouter(prefix="/expenses", tags=["expenses"], dependencies=[Depends(plan_features.require_accounting)])
@@ -168,6 +169,20 @@ def export_archive(kind: str = Query("all", pattern="^(all|purchase|sales)$"),
             "sales": "verkaufsrechnungen"}[kind]
     return StreamingResponse(archive, media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="{name}.zip"'})
+
+
+@router.get("/archive/export.csv")
+def export_archive_csv(kind: str = Query("all", pattern="^(all|purchase|sales)$"),
+                       month: str | None = None, category: str | None = None, q: str | None = None,
+                       current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The accountant CSV alone, without the ZIP: same rows, columns and
+    kind/month/category/q filters as export.zip (shared collect_rows),
+    formula-injection guarded, and no document is decrypted for it."""
+    rows = invoice_archive_service.collect_rows(db, current_user.tenant_id, kind, month, category, q)
+    return Response(archive_csv_service.build_csv(rows),
+                    media_type="text/csv; charset=utf-8", headers={
+                        "Content-Disposition":
+                            f'attachment; filename="{archive_csv_service.filename(kind)}"'})
 
 
 @router.get("/summary", response_model=ExpenseSummaryOut)

@@ -1,5 +1,6 @@
 import re
 import secrets
+import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile
@@ -43,7 +44,7 @@ from app.routers.plans import DEFAULT_SITE_PAGES, _get_or_create_page
 from app.services.billing_service import (
     cancel_invoice, deliver_invoice, issue_invoice, stored_pdf, subscription_description,
 )
-from app.services import print_problems_service, uploaded_images
+from app.services import print_problem_actions_service, print_problems_service, uploaded_images
 from app.services.customer_deal import price_for
 from app.services.email_service import send_affiliate_password_email
 
@@ -300,6 +301,63 @@ def list_print_problems(
     owner sees it without waiting for a complaint: merchant, waiting orders,
     oldest one, reason, last print-program contact. No buyer data."""
     return print_problems_service.all_problems(db)
+
+
+def _print_problem_or_404(db: Session, tenant_id: uuid.UUID, action: str) -> dict:
+    problem = print_problems_service.problem_for_tenant(db, tenant_id)
+    if problem is None:
+        raise HTTPException(status_code=404,
+                            detail="Kein offenes Druckproblem für diesen Händler.")
+    return print_problem_actions_service.plan_action(problem, action)
+
+
+def _remind_merchant(db: Session, tenant_id: uuid.UUID) -> int:
+    """Reset the notified mark and push once more right away (notify_due
+    claims the mark atomically, so this can never double-send). Returns
+    how many devices accepted the push."""
+    tenant = db.get(Tenant, tenant_id)
+    if tenant is not None:
+        tenant.print_problem_notified_at = None
+        db.commit()
+    sent = 0
+    for result in print_problems_service.notify_due(db):
+        if result.get("tenant") == str(tenant_id):
+            sent = result.get("sent") or 0
+    return sent
+
+
+@router.post("/print-problems/{tenant_id}/retry")
+def retry_print_problem(
+    tenant_id: uuid.UUID,
+    current_user: User = Depends(get_current_superadmin),
+    db: Session = Depends(get_db),
+):
+    """Kick the existing catch-up sweep for this tenant now -- nothing
+    more. The sweep never buys a second stamp (orders with a blocking
+    purchase are skipped) and never reprints a label whose file was
+    already fetched. A merchant-category problem (empty balance, print
+    program off) cannot be retried away, so it is downgraded to a
+    reminder instead. See print_problem_actions_service."""
+    plan = _print_problem_or_404(db, tenant_id, "retry")
+    if plan["action"] == "notify":
+        sent = _remind_merchant(db, tenant_id)
+        return {**plan, "status": "notified", "sent": sent}
+    from app.routers import internetmarke  # late: the router imports a lot of the app
+    result = internetmarke.run_balance_retries(db, tenant_id=tenant_id, manual=True)
+    return {**plan, "status": "retried", "bought": result["bought"],
+            "waiting": result["waiting"], "error": result["error"]}
+
+
+@router.post("/print-problems/{tenant_id}/notify")
+def notify_print_problem(
+    tenant_id: uuid.UUID,
+    current_user: User = Depends(get_current_superadmin),
+    db: Session = Depends(get_db),
+):
+    """Remind the merchant about his open print problem once more."""
+    plan = _print_problem_or_404(db, tenant_id, "notify")
+    sent = _remind_merchant(db, tenant_id)
+    return {**plan, "status": "notified", "sent": sent}
 
 
 @router.post("/tenants/{tenant_id}/confirm-payment", response_model=InvoiceOut, status_code=201)

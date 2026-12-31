@@ -4,10 +4,37 @@ from decimal import Decimal
 from pydantic import BaseModel, Field
 class OrderItemCreate(BaseModel):
     product_id: uuid.UUID
-    quantity: int = Field(1, ge=1)
+    quantity: int = Field(1, ge=1, le=100000)
+    # Price actually charged for one piece. None keeps the old behaviour
+    # (the product's current selling price); a sent price is stored as the
+    # order item's unit_price snapshot, so a negotiated/manual price is
+    # what profit and the invoice are computed from.
+    unit_price: Decimal | None = Field(None, ge=0, le=999999, decimal_places=2)
+class RecipientAddressCreate(BaseModel):
+    # Same shape as RecipientAddressOut, so clients send back what they read.
+    # When an address is sent at all, name/street1/zip/city are mandatory -
+    # enforced in app/services/manual_order.py with a German message.
+    name: str | None = Field(None, max_length=255)
+    street1: str | None = Field(None, max_length=255)
+    street2: str | None = Field(None, max_length=255)
+    city: str | None = Field(None, max_length=100)
+    state: str | None = Field(None, max_length=100)
+    zip: str | None = Field(None, max_length=20)
+    country_code: str | None = Field(None, max_length=2)
+    phone: str | None = Field(None, max_length=50)
 class OrderCreate(BaseModel):
-    external_order_ref: str | None = None
-    items: list[OrderItemCreate] = Field(..., min_length=1)
+    external_order_ref: str | None = Field(None, max_length=100)
+    items: list[OrderItemCreate] = Field(..., min_length=1, max_length=100)
+    # Full manual order (customer + address + shipping charged). All
+    # optional so older clients sending only reference + items keep
+    # working exactly as before.
+    recipient_address: RecipientAddressCreate | None = None
+    buyer_email: str | None = Field(None, max_length=255)
+    shipping_service: str | None = Field(None, max_length=100)
+    # Shipping the buyer paid on top of the item prices (manual orders;
+    # eBay orders keep ebay_delivery_cost). Counts into revenue/profit and
+    # appears as the shipping line on the invoice via order_money.
+    delivery_amount: Decimal | None = Field(None, ge=0, le=999999, decimal_places=2)
 class OrderItemOut(BaseModel):
     id: uuid.UUID
     # None once the product itself no longer exists; the orders page filters by it.
@@ -95,10 +122,14 @@ class OrderOut(BaseModel):
     # Cost of the pieces first sent; None while any purchase price is unknown,
     # so the card never shows a partial figure as if it were the whole cost.
     goods_cost: Decimal | None = None
-    # None for manually-created orders (nothing to ship to on file) or if
+    # None when no address is on file (older manual orders) or if
     # eBay didn't return address data (e.g. very old orders - see
-    # ebay_order_service.py).
+    # ebay_order_service.py). Full manual orders carry it too.
     recipient_address: RecipientAddressOut | None = None
+    # The buyer's e-mail (invoice recipient) and the shipping service the
+    # buyer chose; set on imported and on full manual orders.
+    buyer_email: str | None = None
+    shipping_service: str | None = None
     # Set once a real DHL shipment has been created for this order (see
     # app/services/dhl_service.py) - null otherwise.
     tracking_number: str | None = None

@@ -115,12 +115,20 @@ def _send(subscription: PushSubscription, payload: str, private_pem: str) -> int
 
 def notify_tenant(db: Session, tenant_id, title: str, body: str, url: str,
                   tag: str) -> int:
-    """Sends to every device of the tenant; returns how many accepted it."""
+    """Sends to every device of the tenant; returns how many accepted it.
+
+    Fans out to both channels: web push (below) and the native app via
+    FCM (app/services/fcm_service.py, safely disabled until its env is
+    set). FCM runs first so a tenant with only the app - no web-push
+    subscription - is still notified.
+    """
+    from app.services import fcm_service
+    fcm_sent = fcm_service.notify_tenant(db, tenant_id, title, body, url, tag)
     try:
         rows = (db.query(PushSubscription)
                 .filter(PushSubscription.tenant_id == tenant_id).all())
         if not rows:
-            return 0
+            return fcm_sent
         _, private_pem = vapid_keys(db)
         payload = json.dumps({"title": title, "body": body, "url": url, "tag": tag})
         sent = 0
@@ -138,11 +146,11 @@ def notify_tenant(db: Session, tenant_id, title: str, body: str, url: str,
             else:
                 log.warning("push service answered %s for subscription %s", status, row.id)
         db.commit()
-        return sent
+        return sent + fcm_sent
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         log.warning("push notification failed: %s", exc)
-        return 0
+        return fcm_sent
 
 
 def notify_new_orders(db: Session, tenant_id, count: int) -> None:
@@ -162,12 +170,15 @@ def notify_print_failed(db: Session, tenant_id) -> None:
 
 def watch_buyer_messages(db: Session, now: datetime | None = None) -> int:
     """Background job: new eBay buyer messages -> push. Only tenants with a
-    subscription are read at all; the first watch of an account only seeds
-    the seen table, so old messages never notify."""
+    web-push subscription or a native-app device are read at all; the first
+    watch of an account only seeds the seen table, so old messages never
+    notify."""
+    from app.models.push_device import PushDeviceToken
     from app.services import auto_ack_service, ebay_oauth_service
 
     now = now or datetime.now(timezone.utc)
-    tenant_ids = [tid for (tid,) in db.query(PushSubscription.tenant_id).distinct()]
+    tenant_ids = list({tid for (tid,) in db.query(PushSubscription.tenant_id).distinct()}
+                      | {tid for (tid,) in db.query(PushDeviceToken.tenant_id).distinct()})
     if not tenant_ids:
         return 0
     notified = 0
