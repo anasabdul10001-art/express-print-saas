@@ -22,8 +22,13 @@ class PricingParams(BaseModel):
     # None = use the tenant's saved VAT setting.
     vat_mode: Literal["kleinunternehmer", "regular"] | None = None
     label_cost: Decimal = Field(default=Decimal("1.10"), ge=0, le=1000)
-    fee_percent: Decimal = Field(default=pricing.DEFAULT_FEE_PERCENT, ge=0, lt=100)
-    fee_fixed: Decimal = Field(default=pricing.DEFAULT_FEE_FIXED, ge=0, le=1000)
+    # Net eBay rate (zzgl. 19% MwSt on the fees). None = category rate below.
+    fee_percent: Decimal | None = Field(default=None, ge=0, lt=100)
+    fee_category: Literal["devices", "accessories", "standard"] = "accessories"
+    # True only for an observed average from real orders (already incl. VAT on fees).
+    fee_includes_vat: bool = False
+    # Net fixed fee; None = automatic 0.35 EUR (<=10 EUR) / 0.45 EUR (>10 EUR).
+    fee_fixed: Decimal | None = Field(default=None, ge=0, le=1000)
     # Exactly one target; with neither, the result is the break-even price.
     target_profit: Decimal | None = Field(default=None, ge=0, le=100000)
     target_margin_percent: Decimal | None = Field(default=None, ge=0, lt=100)
@@ -44,20 +49,23 @@ def _vat_mode(db: Session, user: User, requested: str | None) -> str:
     return db.query(Tenant).filter(Tenant.id == user.tenant_id).one().vat_mode
 
 
-def _common(params: PricingParams, vat_mode: str, fee_percent: Decimal | None = None) -> dict:
+def _common(params: PricingParams, vat_mode: str, fee_percent: Decimal | None = None,
+            fee_includes_vat: bool | None = None) -> dict:
     return dict(
         label_cost=params.label_cost,
-        fee_percent=params.fee_percent if fee_percent is None else fee_percent,
+        fee_percent=(params.fee_percent if params.fee_percent is not None
+                     else pricing.category_fee_percent(params.fee_category)) if fee_percent is None else fee_percent,
         fee_fixed=params.fee_fixed,
+        fee_includes_vat=params.fee_includes_vat if fee_includes_vat is None else fee_includes_vat,
         vat_mode=vat_mode,
         vat_rate=pricing.DEFAULT_VAT_RATE,
     )
 
 
-def _solve(goods: Decimal, params: PricingParams, vat_mode: str, fee_percent: Decimal | None = None) -> dict:
+def _solve(goods: Decimal, params: PricingParams, vat_mode: str, fee_percent: Decimal | None = None, fee_includes_vat: bool | None = None) -> dict:
     if params.target_profit is not None and params.target_margin_percent is not None:
         raise HTTPException(status_code=400, detail="Bitte nur ein Ziel angeben: Gewinn in Euro ODER Marge in Prozent.")
-    common = _common(params, vat_mode, fee_percent)
+    common = _common(params, vat_mode, fee_percent, fee_includes_vat)
     try:
         break_even = pricing.solve_price(goods_cost=goods, **common)
         suggested = pricing.solve_price(
@@ -87,14 +95,18 @@ def calculate(payload: CalculateIn, current_user: User = Depends(get_current_use
     return result
 
 
-def _product_fee(product: Product, orders: list, params: PricingParams) -> tuple[Decimal, str, Decimal | None, int]:
-    """(fee percent to use, source, observed percent, observed order count). Manual > observed > default."""
+def _product_fee(product: Product, orders: list, params: PricingParams) -> tuple[Decimal, str, Decimal | None, int, bool]:
+    """(percent, source, observed percent, observed count, percent includes VAT on fees).
+
+    Manual (net category rate stored on the product) > observed (effective, incl. VAT)
+    > category default (net)."""
     observed, count = pricing.observed_fee_percent(orders, product.id, params.fee_fixed)
     if product.ebay_fee_percent is not None:
-        return product.ebay_fee_percent, "product", observed, count
+        return product.ebay_fee_percent, "product", observed, count, False
     if observed is not None:
-        return observed, "observed", observed, count
-    return params.fee_percent, "default", None, 0
+        return observed, "observed", observed, count, True
+    default = params.fee_percent if params.fee_percent is not None else pricing.category_fee_percent(params.fee_category)
+    return default, "default", None, 0, params.fee_includes_vat and params.fee_percent is not None
 
 
 def _orders(db: Session, user: User) -> list:
@@ -118,7 +130,9 @@ def _orders_by_product(orders: list) -> dict:
 def usual_fee(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """The eBay fee percent for a product that has no sales yet (a new one)."""
     fee, source, count = pricing.usual_fee_percent(_orders(db, current_user))
-    return {"fee_percent": str(fee), "source": source, "observed_orders": count}
+    # "shop" = observed average incl. VAT on fees; "default" = net category rate.
+    return {"fee_percent": str(fee), "source": source, "observed_orders": count,
+            "fee_includes_vat": source == "shop"}
 
 
 @router.get("/fee-info/{product_id}")
@@ -128,15 +142,17 @@ def fee_info(product_id: str, current_user: User = Depends(get_current_user), db
     if not product:
         raise HTTPException(status_code=404, detail="Produkt nicht gefunden")
     orders = _orders(db, current_user)
-    fee, source, observed, count = _product_fee(product, _orders_by_product(orders).get(product.id, []), PricingParams())
+    fee, source, observed, count, includes_vat = _product_fee(product, _orders_by_product(orders).get(product.id, []), PricingParams())
     # What counts without a value stored on the product: its own sales, else the seller's average.
-    automatic = observed
+    automatic, automatic_includes_vat = observed, observed is not None
     if observed is None:
         automatic, usual_source, usual_count = pricing.usual_fee_percent(orders)
+        automatic_includes_vat = usual_source == "shop"
         if source == "default":
-            fee, source, count = automatic, usual_source, usual_count
+            fee, source, count, includes_vat = automatic, usual_source, usual_count, automatic_includes_vat
     return {"fee_percent": str(fee), "source": source, "observed_percent": str(observed) if observed is not None else None,
-            "observed_orders": count, "automatic_percent": str(automatic)}
+            "observed_orders": count, "automatic_percent": str(automatic),
+            "fee_includes_vat": includes_vat, "automatic_includes_vat": automatic_includes_vat}
 
 
 @router.post("/products")
@@ -159,14 +175,15 @@ def price_all_products(params: PricingParams, current_user: User = Depends(get_c
         goods = product.unit_cost
         if goods is None:
             continue
-        fee, source, observed, count = _product_fee(product, orders.get(product.id, []), params)
-        solved = _solve(goods, params, vat_mode, fee)
+        fee, source, observed, count, includes_vat = _product_fee(product, orders.get(product.id, []), params)
+        solved = _solve(goods, params, vat_mode, fee, includes_vat)
         row = {
             "id": str(product.id),
             "sku": product.sku,
             "title": product.title,
             "goods_cost": str(pricing.money(goods)),
             "fee_percent": str(fee),
+            "fee_includes_vat": includes_vat,
             "fee_source": source,
             "observed_fee_percent": str(observed) if observed is not None else None,
             "observed_orders": count,
@@ -177,6 +194,6 @@ def price_all_products(params: PricingParams, current_user: User = Depends(get_c
             "at_current": None,
         }
         if product.selling_price is not None:
-            row["at_current"] = pricing.breakdown(product.selling_price, goods_cost=goods, **_common(params, vat_mode, fee))
+            row["at_current"] = pricing.breakdown(product.selling_price, goods_cost=goods, **_common(params, vat_mode, fee, includes_vat))
         rows.append(row)
     return {"vat_mode": vat_mode, "vat_rate": str(pricing.DEFAULT_VAT_RATE), "products": rows}
