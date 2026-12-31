@@ -233,6 +233,7 @@ COLUMNS = {
         "balance_retry_after TIMESTAMPTZ",
     ],
     "internetmarke_purchases": [
+        "replacement_id UUID REFERENCES replacement_shipments(id) ON DELETE SET NULL",
         "awaiting_print_since TIMESTAMPTZ",
         "layout VARCHAR(15)",
         "spare_since TIMESTAMPTZ",
@@ -288,8 +289,8 @@ def _read_catalog():
     with engine.begin() as connection:
         columns = {tuple(row) for row in connection.execute(text(
             "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema()"))}
-        indexes = set(connection.execute(text(
-            "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema()")).scalars())
+        indexes = dict(connection.execute(text(
+            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = current_schema()")).tuples().all())
         constraints = dict(connection.execute(text(
             "SELECT conname, confdeltype::text FROM pg_constraint "
             "WHERE connamespace = current_schema()::regnamespace")).tuples().all())
@@ -316,6 +317,20 @@ def apply() -> None:
     for name, statement in INDEXES.items():
         if name not in indexes:
             _run(statement)
+
+    # A replacement piece gets its own stamp for the same order: the one-stamp
+    # index must let replacement stamps (replacement_id set) through, and each
+    # replacement shipment may hold only one stamp. Older databases carry the
+    # index without the replacement exception - replace it once.
+    one_per_order = indexes.get("uq_internetmarke_one_per_order", "")
+    if "replacement_id" not in one_per_order:
+        _run("DROP INDEX IF EXISTS uq_internetmarke_one_per_order",
+             "CREATE UNIQUE INDEX uq_internetmarke_one_per_order ON internetmarke_purchases (order_id) "
+             "WHERE status IN ('PENDING','UNKNOWN','BOUGHT') AND replacement_id IS NULL")
+    if "uq_internetmarke_one_per_replacement" not in indexes:
+        _run("CREATE UNIQUE INDEX uq_internetmarke_one_per_replacement "
+             "ON internetmarke_purchases (replacement_id) "
+             "WHERE status IN ('PENDING','UNKNOWN','BOUGHT') AND replacement_id IS NOT NULL")
 
     # Older databases delete invoices together with their account; they have to be kept.
     if constraints.get("invoices_tenant_id_fkey") == "c":

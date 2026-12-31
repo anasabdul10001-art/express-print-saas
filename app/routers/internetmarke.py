@@ -22,6 +22,7 @@ from app.models.order import Order, OrderItem
 from app.models.product import Product
 from app.models.print_agent import PrintAgent
 from app.models.print_job import PrintJob
+from app.models.replacement import ReplacementShipment
 from app.services import agent_idle_cache
 from app.models.user import User
 from app.schemas.internetmarke import (InternetmarkeBuy, InternetmarkeChoice, InternetmarkeConnect,
@@ -125,6 +126,35 @@ def _note_for_order(order: Order | None) -> list[str]:
     return lines
 
 
+def _note_for_purchase(db: Session, purchase: InternetmarkePurchase, order: Order | None) -> list[str]:
+    """Packing note for this stamp: a replacement stamp counts the pieces sent
+    again (and their shelf), not everything the order first contained."""
+    if purchase.replacement_id is None or order is None:
+        return _note_for_order(order)
+    replacement = db.get(ReplacementShipment, purchase.replacement_id)
+    if replacement is None or not replacement.items:
+        return _note_for_order(order)
+    shelves_by_line = {}
+    for item in order.items:
+        shelf = ((item.product.shelf_location if item.product else None) or item.shelf_location or "").strip()
+        shelves_by_line[item.id] = shelf
+    pieces = sum(item.quantity or 0 for item in replacement.items)
+    shelves: dict[str, int] = {}
+    for item in replacement.items:
+        shelf = shelves_by_line.get(item.order_item_id, "")
+        if shelf:
+            shelves[shelf] = shelves.get(shelf, 0) + (item.quantity or 0)
+    lines = [f"{pieces} Stück"]
+    if len(shelves) == 1:
+        lines.append(f"Regal: {next(iter(shelves))}")
+    elif shelves:
+        listed = list(shelves.items())
+        lines += [f"Regal {shelf}: {count} Stk." for shelf, count in listed[:NOTE_MAX_SHELF_LINES]]
+        if len(listed) > NOTE_MAX_SHELF_LINES:
+            lines.append(f"+ {len(listed) - NOTE_MAX_SHELF_LINES} weitere")
+    return lines
+
+
 def _with_note(pdf: bytes, note: list[str] | None) -> bytes:
     if not note:
         return pdf
@@ -195,6 +225,7 @@ def _purchase_out(p: InternetmarkePurchase) -> dict:
             "can_fetch_label": p.status == "BOUGHT" and p.label_pdf is None and p.label_link is not None,
             "created_at": p.created_at, "own_address": p.layout == FRANKING_ZONE, "spare": p.spare_since is not None,
             "previous_order_id": str(p.previous_order_id) if p.previous_order_id else None,
+            "replacement_id": str(p.replacement_id) if p.replacement_id else None,
             "valid_until": _valid_until(p).isoformat() if p.created_at else None}
 
 
@@ -414,13 +445,15 @@ def _add_print_job(base_url: str, db: Session, purchase: InternetmarkePurchase, 
     job_id = uuid.uuid4()
     job = PrintJob(id=job_id, tenant_id=purchase.tenant_id, print_agent_id=agent.id, order_id=purchase.order_id,
                    label_pdf_url=f"{base_url.rstrip('/')}/print-jobs/{job_id}/label",
-                   label_pdf_data=_for_paper(label, _account(db, purchase.tenant_id), _note_for_order(order)),
+                   label_pdf_data=_for_paper(label, _account(db, purchase.tenant_id), _note_for_purchase(db, purchase, order)),
                    rotation_degrees=0, label_format="4x6", status="pending")
     if created_at is not None:
         job.created_at = created_at  # keeps waiting stamps in the order they were bought
     db.add(job)
     purchase.awaiting_print_since = None
-    order.status = "ready_to_print"
+    if purchase.replacement_id is None:
+        order.status = "ready_to_print"
+    # A replacement stamp never moves the (already shipped) order back.
     return str(job_id)
 
 
@@ -468,9 +501,14 @@ def queue_waiting_stamps(db: Session, agent: PrintAgent) -> int:
         for purchase in waiting:
             order = db.get(Order, purchase.order_id) if purchase.order_id else None
             fresh = purchase.awaiting_print_since >= oldest_allowed
+            # A replacement stamp belongs to an already shipped order - that
+            # is its whole point - so only the order's own stamp waits for an
+            # unshipped order.
             printable = (purchase.status == "BOUGHT" and purchase.label_pdf is not None and order is not None
                          and order.tenant_id == purchase.tenant_id
-                         and order.status not in ("printed", "shipped", "canceled")
+                         and (purchase.replacement_id is not None
+                              or order.status not in ("printed", "shipped", "canceled"))
+                         and order.status != "canceled"
                          and not order_money.fully_refunded(order))
             already_sent = order is not None and db.query(PrintJob.id).filter(
                 PrintJob.order_id == order.id, PrintJob.created_at >= purchase.created_at).first() is not None
@@ -526,20 +564,45 @@ def _check_product_for_order(order: Order, product) -> None:
 
 
 def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, order: Order, product,
-                 terms_accepted_at, unattended: bool = False) -> dict:
-    """Pays for one stamp and sends it to the printer. The one place where money is spent."""
+                 terms_accepted_at, unattended: bool = False, replacement_id=None) -> dict:
+    """Pays for one stamp and sends it to the printer. The one place where money is spent.
+    replacement_id: this stamp sends a replacement piece for the order, so the
+    order's own stamp does not block it - only a stamp for the same replacement
+    shipment does, and a bought one is reused (printed), never bought twice."""
     receiver = _receiver(order)
-    if db.query(InternetmarkePurchase.id).filter(
+    if replacement_id is not None:
+        existing = (db.query(InternetmarkePurchase)
+                    .filter(InternetmarkePurchase.replacement_id == replacement_id,
+                            InternetmarkePurchase.status.in_(BLOCKING_STATES))
+                    .order_by(InternetmarkePurchase.created_at.desc()).first())
+        if existing is not None:
+            if existing.status == "BOUGHT":
+                if existing.label_pdf is None and existing.label_link:
+                    return {**_fetch_label(base_url, db, existing, wait_if_offline=True),
+                            "wallet_cents": None}
+                job_id = _queue_print(base_url, db, existing, wait_if_offline=True)
+                return {**_purchase_out(existing), "print_job_id": job_id, "wallet_cents": None,
+                        "message": "Die Ersatzmarke war schon gekauft und wurde an den Drucker gesendet."
+                                   if job_id else
+                                   "Die Ersatzmarke ist schon gekauft. Das Druckprogramm läuft nicht - "
+                                   "sie wird gedruckt, sobald es wieder läuft. Nicht neu kaufen."}
+            raise HTTPException(status_code=409, detail=(
+                "Für diese Ersatzlieferung läuft bereits ein Kauf oder sein Ausgang ist unklar. "
+                "Bitte nicht erneut kaufen, sondern zuerst in der Portokasse nachsehen."))
+    elif db.query(InternetmarkePurchase.id).filter(
             InternetmarkePurchase.order_id == order.id,
+            InternetmarkePurchase.replacement_id.is_(None),
             InternetmarkePurchase.status.in_(BLOCKING_STATES)).first():
         raise HTTPException(status_code=409, detail="Für diese Bestellung gibt es bereits einen Kauf.")
     plan_limit.ensure_can_print(db, account.tenant_id, order.id)  # before any money is spent
-    spare = _take_spare(db, account, order, product)
+    spare = _take_spare(db, account, order, product, replacement_id)
     if spare is not None:
-        order.postage_waiting_since = None
-        _set_auto_error(order, None)
+        if replacement_id is None:
+            order.postage_waiting_since = None
+            _set_auto_error(order, None)
         db.commit()
-        return {**_fetch_label_kept(base_url, db, spare, unattended), "wallet_cents": None}
+        return {**_fetch_label_kept(base_url, db, spare, unattended or replacement_id is not None),
+                "wallet_cents": None}
     layout = _layout_for(account, order, product)
     sender = {"name": account.sender_name, "addressLine1": account.sender_street,
               "postalCode": account.sender_zip, "city": account.sender_city, "country": "DEU"}
@@ -558,7 +621,8 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
         raise HTTPException(status_code=502, detail=str(exc))
 
     purchase = InternetmarkePurchase(
-        tenant_id=account.tenant_id, order_id=order.id, shop_order_id=shop_order_id,
+        tenant_id=account.tenant_id, order_id=order.id, replacement_id=replacement_id,
+        shop_order_id=shop_order_id,
         product_code=product.code, price_cents=product.price_cents, status="PENDING",
         terms_accepted_at=terms_accepted_at, layout=FRANKING_ZONE if layout == FRANKING_ZONE else None)
     db.add(purchase)
@@ -574,7 +638,8 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
                                                 receiver if layout == ADDRESS_ZONE else None, layout)
     except InternetmarkeOutcomeUnknown as exc:
         purchase.status, purchase.error = "UNKNOWN", str(exc)
-        order.postage_waiting_since = None  # unclear whether charged: never retried by itself
+        if replacement_id is None:
+            order.postage_waiting_since = None  # unclear whether charged: never retried by itself
         db.commit()
         raise HTTPException(status_code=502, detail=(
             f"{exc} Es ist unklar, ob bezahlt wurde. Bitte NICHT erneut kaufen, sondern in der Portokasse unter "
@@ -588,15 +653,18 @@ def _execute_buy(base_url: str, db: Session, account: InternetmarkeAccount, orde
     purchase.label_link = result.label_link
     purchase.voucher_id = result.voucher_id
     purchase.track_id = result.track_id
-    order.postage_waiting_since = None
-    _set_auto_error(order, None)
+    if replacement_id is None:
+        order.postage_waiting_since = None
+        _set_auto_error(order, None)
     _remember_wallet(account, result.wallet_cents if result.wallet_cents is not None
                      else (session.wallet_cents - product.price_cents
                            if session.wallet_cents is not None else None))
-    if result.track_id and not order.tracking_number:
+    if replacement_id is None and result.track_id and not order.tracking_number:
         order.tracking_number = result.track_id[:50]
     db.commit()
-    return {**_fetch_label(base_url, db, purchase, wait_if_offline=unattended), "wallet_cents": result.wallet_cents}
+    return {**_fetch_label(base_url, db, purchase,
+                           wait_if_offline=unattended or replacement_id is not None),
+            "wallet_cents": result.wallet_cents}
 
 
 def _manual_buy(base_url: str, db: Session, account: InternetmarkeAccount, order: Order, product,
@@ -616,7 +684,8 @@ def _manual_buy(base_url: str, db: Session, account: InternetmarkeAccount, order
         raise HTTPException(status_code=502, detail=detail)
 
 
-def _take_spare(db: Session, account: InternetmarkeAccount, order: Order, product) -> InternetmarkePurchase | None:
+def _take_spare(db: Session, account: InternetmarkeAccount, order: Order, product,
+                replacement_id=None) -> InternetmarkePurchase | None:
     """A kept stamp of exactly this product and price (an older price is no longer enough postage),
     still valid, given to the order instead of buying a new one. Oldest first."""
     if not _can_print_address(account, order, product):
@@ -637,6 +706,7 @@ def _take_spare(db: Session, account: InternetmarkeAccount, order: Order, produc
     if spare is None:
         return None  # nothing changed; the purchase's own commit ends the transaction
     spare.order_id = order.id
+    spare.replacement_id = replacement_id
     spare.spare_since = None
     spare.reassigned_at = datetime.now(timezone.utc)
     try:
@@ -659,6 +729,8 @@ def _fetch_label_kept(base_url: str, db: Session, purchase: InternetmarkePurchas
 
 def _keep_problem(purchase: InternetmarkePurchase, order: Order | None, cancelling: bool = False) -> str | None:
     """Why this stamp cannot be kept for another order, or None. cancelling: the order is about to be cancelled."""
+    if purchase.replacement_id is not None:
+        return "Eine Ersatzmarke gehört zu ihrer Ersatzlieferung und kann nicht aufgehoben werden."
     if purchase.status != "BOUGHT" or purchase.layout != FRANKING_ZONE:
         return "Nur Marken, die ohne Adresse gekauft wurden, können für eine andere Bestellung aufgehoben werden."
     if purchase.spare_since is not None:
@@ -1422,7 +1494,7 @@ def get_label(purchase_id: uuid.UUID, current_user: User = Depends(get_current_u
             label = _label(db, purchase, order)
         except LabelNotPrintable:
             pass  # the seller was told; the stamp alone, to write the address by hand
-    content = _for_paper(label, _account(db, current_user.tenant_id), _note_for_order(order))
+    content = _for_paper(label, _account(db, current_user.tenant_id), _note_for_purchase(db, purchase, order))
     return Response(content=content, media_type="application/pdf", headers={
         "Content-Disposition": 'attachment; filename="internetmarke.pdf"', "Cache-Control": "no-store"})
 
@@ -1456,9 +1528,10 @@ def _keep(db: Session, purchase: InternetmarkePurchase, order: Order) -> None:
 
 
 def stamp_of(db: Session, order: Order) -> InternetmarkePurchase | None:
-    """The stamp bought for this order, if any."""
+    """The stamp bought for this order itself, if any (not a replacement stamp)."""
     return (db.query(InternetmarkePurchase)
-            .filter(InternetmarkePurchase.order_id == order.id, InternetmarkePurchase.status == "BOUGHT")
+            .filter(InternetmarkePurchase.order_id == order.id, InternetmarkePurchase.status == "BOUGHT",
+                    InternetmarkePurchase.replacement_id.is_(None))
             .order_by(InternetmarkePurchase.created_at.desc()).first())
 
 

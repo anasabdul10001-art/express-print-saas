@@ -52,6 +52,7 @@ def conversations(current_user: User = Depends(get_current_user), db: Session = 
 
 def _order_data(order: Order) -> dict:
     return {
+        "id": str(order.id),
         "ref": order.external_order_ref,
         "ordered_at": order.ordered_at.isoformat() if order.ordered_at else None,
         "status": order.status,
@@ -83,7 +84,7 @@ def _match_order(chat: dict, orders: list[dict]) -> dict | None:
         return (2 if chat.get("item_id") and chat["item_id"] in order["item_ids"] else 0) \
             + (1 if order["account_id"] == chat.get("account_id") else 0)
     best = max(mine, key=score)  # max keeps the first (newest) on a tie
-    return {key: best.get(key) for key in ("ref", "ordered_at", "status", "packed", "tracking_number",
+    return {key: best.get(key) for key in ("id", "ref", "ordered_at", "status", "packed", "tracking_number",
                                              "items", "shipping_address")}
 
 

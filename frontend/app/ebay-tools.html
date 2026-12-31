@@ -176,6 +176,10 @@
         .nd-chat-menu[hidden] { display: none; }
         .nd-chat-menu button { display: block; width: 100%; text-align: left; padding: .5625rem .75rem; border: 0; border-radius: 8px; background: transparent; color: #b91c1c; font: inherit; font-size: .875rem; font-weight: 600; cursor: pointer; }
         .nd-chat-menu button:hover { background: #FEF2F2; }
+        .nd-chat-menu button.nd-chat-menu-plain { color: #191919; }
+        .nd-chat-menu button.nd-chat-menu-plain:hover { background: #FDF0E4; }
+        .nd-chat-menu button:disabled { opacity: .45; cursor: not-allowed; }
+        .nd-chat-menu button:disabled:hover { background: transparent; }
         /* low windows: a shorter conversation, so the send button stays in sight */
         #chat-bubbles { max-height: clamp(8rem, calc(100vh - 35.5rem), 36vh); background: #FCF4EC; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; }
         #chat-bubbles > * + * { margin-top: .75rem; }
@@ -593,7 +597,7 @@ function renderChat() {
     view.innerHTML = `
         <div class="nd-chat-head px-4 py-3 border-b border-slate-200 text-sm">
             <button onclick="closeChat()" class="nd-chat-back sm:hidden mb-2 block underline">← Alle Nachrichten</button>
-            <span class="nd-chat-menu-wrap"><button onclick="toggleChatMenu(event)" aria-label="Weitere Optionen" aria-haspopup="menu" title="Weitere Optionen" class="nd-chat-menu-btn">⋮</button><span class="nd-chat-menu" role="menu" hidden><button role="menuitem" onclick="blockBuyer(${esc(JSON.stringify(c.partner))}, this)" aria-pressed="false">Käufer blockieren</button><button role="menuitem" onclick="deleteChat(this)" aria-pressed="false">Gespräch löschen</button></span></span>
+            <span class="nd-chat-menu-wrap"><button onclick="toggleChatMenu(event)" aria-label="Weitere Optionen" aria-haspopup="menu" title="Weitere Optionen" class="nd-chat-menu-btn">⋮</button><span class="nd-chat-menu" role="menu" hidden><button role="menuitem" class="nd-chat-menu-plain" onclick="sendReplacementFromChat(this)" aria-pressed="false" ${c.order && c.order.id ? "" : `disabled title="Keine Bestellung zu diesem Gespräch gefunden"`}>Ersatzteil senden</button><button role="menuitem" onclick="blockBuyer(${esc(JSON.stringify(c.partner))}, this)" aria-pressed="false">Käufer blockieren</button><button role="menuitem" onclick="deleteChat(this)" aria-pressed="false">Gespräch löschen</button></span></span>
             <button onclick="closeChat()" aria-label="Gespräch schließen" title="Gespräch schließen" class="nd-chat-close hidden sm:block float-right ml-3 w-9 h-9 rounded-lg border border-slate-300 bg-white text-lg leading-none hover:bg-slate-50">×</button>
             <div><b>${esc(c.partner)}</b></div>
             ${chatOrderLine(c)}
@@ -1137,6 +1141,70 @@ function blockBuyer(name, button) {
             () => banner(`Kopieren hat nicht geklappt. Bitte den Namen „${name}“ von Hand auf der eBay-Seite eintragen und „Senden“ klicken.`, true));
         closeConfirm(true);
     });
+}
+// Ersatzteil aus dem Gespräch: dieselbe Marke wie das vorherige Ticket dieser
+// Bestellung wird neu gekauft und an dieselbe Adresse gedruckt; die
+// Ersatzlieferung selbst (Bestand, Kosten) bucht der Server wie sonst auch.
+// Abbrechen im Dialog ändert nichts; ein Fehlversuch behält seinen
+// Idempotenz-Schlüssel, damit ein erneutes Bestätigen nie doppelt kauft.
+async function sendReplacementFromChat(button) {
+    const c = CHAT;
+    if (!c) return;
+    if (!c.order || !c.order.id) { banner("Keine Bestellung zu diesem Gespräch gefunden – ein Ersatzteil geht so nicht.", true); return; }
+    markSelected(button);
+    setBusy(button, true, "Wird geprüft …");
+    let preview;
+    try {
+        preview = await api(`/orders/${c.order.id}/replacement-send`);
+    } catch (e) {
+        setBusy(button, false);
+        banner(e.message, true);
+        return;
+    }
+    setBusy(button, false);
+    if (!preview.ok) { banner(preview.reason, true); return; }
+    const euro = cents => (cents / 100).toFixed(2).replace(".", ",") + " €";
+    const stamp = preview.stamp;
+    const priceNote = stamp.previous_price_cents !== stamp.price_cents
+        ? ` (vorheriges Ticket: ${euro(stamp.previous_price_cents)}, Preis heute: ${euro(stamp.price_cents)})` : "";
+    const confirmed = askConfirm(
+        `Ersatzteil an ${preview.customer || c.partner} senden?\n\n` +
+        `Bestellung: ${preview.order_ref || ""}\n` +
+        `Marke wie beim vorherigen Ticket: ${stamp.name} – ${euro(stamp.price_cents)}${priceNote}\n` +
+        `Die Marke wird neu gekauft und an dieselbe Adresse gedruckt (${preview.address}).\n` +
+        `Bestand und Kosten werden auf die Bestellung gebucht, ohne neuen Umsatz.`,
+        "Ersatzteil senden");
+    const extra = document.getElementById("nd-confirm-extra");
+    extra.innerHTML = preview.items.map(it => `
+        <label>${esc(it.title)}${it.shelf ? ` · Regal ${esc(it.shelf)}` : ""} – Stück
+            <input type="number" min="0" max="${it.quantity}" step="1" value="${it.quantity}"
+                   data-chat-repl-item="${esc(it.order_item_id)}" class="nd-confirm-name"></label>`).join("") + `
+        <label>Grund <select id="nd-chat-repl-reason" class="nd-confirm-name">${REPL_REASONS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>`;
+    extra.classList.remove("hidden");
+    if (!await confirmed) return; // Abbrechen: nichts eingetragen, nichts gekauft
+    const items = [...extra.querySelectorAll("[data-chat-repl-item]")]
+        .map(inp => ({ order_item_id: inp.dataset.chatReplItem, quantity: Number(inp.value) }))
+        .filter(x => x.quantity > 0);
+    if (!items.length) { banner("Bitte mindestens ein Stück angeben – es wurde nichts gesendet.", true); return; }
+    const keyName = `repl-send-${c.order.id}`;
+    let key = sessionStorage.getItem(keyName);
+    if (!key) {
+        key = "chat-" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2));
+        sessionStorage.setItem(keyName, key);
+    }
+    setBusy(button, true, "Wird gesendet …");
+    try {
+        const result = await api(`/orders/${c.order.id}/replacement-send`, { method: "POST", body: JSON.stringify({
+            reason: document.getElementById("nd-chat-repl-reason").value,
+            note: "Ersatzteil aus Nachrichten", items, postage_cost: "0.00",
+            idempotency_key: key, product_code: stamp.product_code, price_cents: stamp.price_cents }) });
+        sessionStorage.removeItem(keyName);
+        banner(`Ersatzteil eingetragen. ${result.message || "Marke gekauft und an den Drucker gesendet."}`, false);
+    } catch (e) {
+        // Schlüssel bleibt: erneutes Bestätigen setzt denselben Vorgang fort.
+        banner(e.message, true);
+    }
+    setBusy(button, false);
 }
 async function deleteChat(button) {
     const c = CHAT;

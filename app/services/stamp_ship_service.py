@@ -70,7 +70,8 @@ def ship_printed_order(order_id, db: Session | None = None) -> str:
         if not order.ebay_account_id or not order.external_order_ref:
             return "skipped:not an eBay order"
         purchase = (db.query(InternetmarkePurchase)
-                    .filter(InternetmarkePurchase.order_id == order.id, InternetmarkePurchase.status == "BOUGHT")
+                    .filter(InternetmarkePurchase.order_id == order.id, InternetmarkePurchase.status == "BOUGHT",
+                            InternetmarkePurchase.replacement_id.is_(None))
                     .order_by(InternetmarkePurchase.created_at.desc()).first())
         if not purchase:
             return "skipped:no stamp"

@@ -70,6 +70,16 @@ class ReplacementCreate(BaseModel):
     idempotency_key: str | None = Field(None, min_length=8, max_length=64)
 
 
+class ReplacementSendCreate(ReplacementCreate):
+    """Send a replacement piece from the conversation menu: record the
+    replacement and buy+print the same stamp as the order's previous ticket.
+    product_code/price_cents are the stamp the seller saw in the dialog; a
+    changed price list is refused instead of silently charging more.
+    postage_cost stays 0 - the NettoDesk stamp counts via the order's labels."""
+    product_code: int
+    price_cents: int = Field(..., gt=0)
+
+
 class ReplacementItemOut(BaseModel):
     id: uuid.UUID
     order_item_id: uuid.UUID | None = None
