@@ -148,3 +148,53 @@ def test_parse_receipt_fields_and_category():
     assert fields["supplier"] == "Lidl" and fields["total"] == Decimal("7.48")
     assert fields["vat_amount"] == Decimal("1.19") and fields["category"] == "Verpackung"
     assert parse_receipt('{"category":"Unsinn"}')["category"] == "Sonstiges"
+
+
+def test_duplicate_purchase_invoice_blocked_and_confirmable(client, register):
+    headers, _ = register()
+    first = _expense(client, headers, invoice_number="LDL-123")
+    pdf = b"%PDF-1.4 lidl invoice"
+    r = client.post(f"/expenses/{first['id']}/receipts", headers=headers,
+                    files={"file": ("lidl.pdf", pdf, "application/pdf")})
+    assert r.status_code == 201, r.text
+
+    # Same seller + invoice number.
+    r = client.post("/expenses", headers=headers, json={
+        "description": "Nochmal", "amount": 9.99, "expense_date": "2026-12-30",
+        "supplier": "lidl", "invoice_number": "ldl 123"})
+    assert r.status_code == 409, r.text
+    detail = r.json()["detail"]
+    assert detail["code"] == "duplicate_invoice"
+    assert detail["existing"]["expense_date"] == "2026-12-31"
+    assert detail["existing"]["amount"] == "7.48"
+
+    # Same seller + date + total, no invoice number.
+    r = client.post("/expenses", headers=headers, json={
+        "description": "Nochmal", "amount": 7.48, "expense_date": "2026-12-31",
+        "supplier": "Lidl"})
+    assert r.status_code == 409, r.text
+
+    # Pre-check names the existing record; identical file matches by hash.
+    r = client.post("/expenses/check-duplicate", headers=headers,
+                    data={"supplier": "Anderer", "expense_date": "2026-01-01", "amount": "1"},
+                    files={"file": ("kopie.pdf", pdf, "application/pdf")})
+    assert r.json()["duplicate"] is True
+    assert r.json()["reason"] == "gleiche Datei"
+
+    # Identical receipt file cannot be attached again without confirmation.
+    other = _expense(client, headers, description="Papier", supplier="Kaufland",
+                     amount=3.0, expense_date="2026-12-29")
+    r = client.post(f"/expenses/{other['id']}/receipts", headers=headers,
+                    files={"file": ("kopie.pdf", pdf, "application/pdf")})
+    assert r.status_code == 409, r.text
+    r = client.post(f"/expenses/{other['id']}/receipts", headers=headers,
+                    files={"file": ("kopie.pdf", pdf, "application/pdf")},
+                    data={"allow_duplicate": "true"})
+    assert r.status_code == 201, r.text
+
+    # Explicit confirmation saves a field duplicate.
+    r = client.post("/expenses", headers=headers, json={
+        "description": "Bewusst doppelt", "amount": 7.48,
+        "expense_date": "2026-12-31", "supplier": "Lidl",
+        "allow_duplicate": True})
+    assert r.status_code == 201, r.text

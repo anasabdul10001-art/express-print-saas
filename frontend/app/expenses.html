@@ -376,6 +376,13 @@
         }
 
         async function loadSidebarProfile() {
+            let allowDuplicate = false;
+            if (!id) {
+                const dupCheck = await confirmNotDuplicate(payload, receipt);
+                if (!dupCheck) return;
+                allowDuplicate = dupCheck === "confirmed";
+                payload.allow_duplicate = allowDuplicate;
+            }
             try {
                 const response = await fetch(`${API_URL}/auth/me`, { headers: authHeaders() });
                 if (!response.ok) return;
@@ -490,6 +497,29 @@
             }
         }
 
+
+        function duplicateText(detail) {
+            const e = detail.existing || {};
+            return `Diese Rechnung ist schon gespeichert (${detail.reason}): ${e.supplier || ""} vom ${e.expense_date || ""} über ${euro(e.amount)}${e.invoice_number ? ", Belegnummer " + e.invoice_number : ""}.`;
+        }
+
+        // Duplicate protection before anything is saved: identical file,
+        // same seller + invoice number, or same seller + date + total.
+        async function confirmNotDuplicate(payload, receipt) {
+            const form = new FormData();
+            if (payload.supplier) form.append("supplier", payload.supplier);
+            if (payload.invoice_number) form.append("invoice_number", payload.invoice_number);
+            form.append("expense_date", payload.expense_date);
+            form.append("amount", payload.amount);
+            if (scannedPdf) form.append("file", new File([scannedPdf], "beleg.pdf", { type: "application/pdf" }));
+            else if (receipt) form.append("file", receipt);
+            const r = await fetch(`${API_URL}/expenses/check-duplicate`, { method: "POST", headers: authHeaders(), body: form });
+            if (!r.ok) return "clean";
+            const data = await r.json();
+            if (!data.duplicate) return "clean";
+            return (await askConfirm(duplicateText(data) + "\n\nTrotzdem speichern?")) ? "confirmed" : false;
+        }
+
         async function saveExpense() {
             const errorBox = document.getElementById("form-error");
             errorBox.classList.add("hidden");
@@ -521,6 +551,13 @@
                 return;
             }
 
+            let allowDuplicate = false;
+            if (!id) {
+                const dupCheck = await confirmNotDuplicate(payload, receipt);
+                if (!dupCheck) return;
+                allowDuplicate = dupCheck === "confirmed";
+                payload.allow_duplicate = allowDuplicate;
+            }
             try {
                 const response = await fetch(
                     id ? `${API_URL}/expenses/${id}` : `${API_URL}/expenses`,
@@ -536,7 +573,7 @@
                 const data = await response.json();
 
                 if (!response.ok) {
-                    errorBox.innerText = data.detail || t("expenses.saveFailed");
+                    errorBox.innerText = typeof data.detail === "string" ? data.detail : (data.detail?.code === "duplicate_invoice" ? duplicateText(data.detail) : t("expenses.saveFailed"));
                     errorBox.classList.remove("hidden");
                     return;
                 }
@@ -545,11 +582,11 @@
                 if (scannedPdf && receipt && document.getElementById("field-keep-original").checked
                         && receipt.type !== "application/pdf") {
                     // One upload: server stores the scanned PDF plus the original photo.
-                    receiptError = await uploadReceipt(data.id, receipt, true);
+                    receiptError = await uploadReceipt(data.id, receipt, true, allowDuplicate);
                 } else if (scannedPdf) {
                     const name = (receipt ? receipt.name.replace(/\.[^.]+$/, "") : "beleg") + ".pdf";
-                    receiptError = await uploadReceipt(data.id, new File([scannedPdf], name, { type: "application/pdf" }));
-                } else if (receipt) receiptError = await uploadReceipt(data.id, receipt);
+                    receiptError = await uploadReceipt(data.id, new File([scannedPdf], name, { type: "application/pdf" }), false, allowDuplicate);
+                } else if (receipt) receiptError = await uploadReceipt(data.id, receipt, false, allowDuplicate);
                 if (receiptError) showBanner("Ausgabe gespeichert, aber der Beleg nicht: " + receiptError, true);
                 else showBanner(id ? t("expenses.updated") : t("expenses.created"), false);
                 resetForm();
@@ -562,15 +599,16 @@
         }
 
         // Returns null on success, otherwise the reason as text.
-        async function uploadReceipt(expenseId, file, keepOriginal = false) {
+        async function uploadReceipt(expenseId, file, keepOriginal = false, allowDuplicate = false) {
             try {
                 const form = new FormData();
                 form.append("file", file);
                 if (keepOriginal) form.append("keep_original", "true");
+                if (allowDuplicate) form.append("allow_duplicate", "true");
                 const r = await fetch(`${API_URL}/expenses/${expenseId}/receipts`, { method: "POST", headers: authHeaders(), body: form });
                 if (r.ok) return null;
                 const data = await r.json().catch(() => ({}));
-                return typeof data.detail === "string" ? data.detail : `Fehler ${r.status}`;
+                return typeof data.detail === "string" ? data.detail : (data.detail?.code === "duplicate_invoice" ? duplicateText(data.detail) : `Fehler ${r.status}`);
             } catch (err) {
                 return "Server nicht erreichbar.";
             }
@@ -598,7 +636,11 @@
             input.type = "file";
             input.accept = ".pdf,.jpg,.jpeg,.png";
             input.onchange = async () => {
-                const error = await uploadReceipt(expenseId, input.files[0]);
+                let error = await uploadReceipt(expenseId, input.files[0]);
+                if (error && error.includes("schon gespeichert")
+                        && await askConfirm(error + "\n\nTrotzdem speichern?")) {
+                    error = await uploadReceipt(expenseId, input.files[0], false, true);
+                }
                 if (error) showBanner(error, true);
                 loadExpenses();
             };
@@ -610,6 +652,13 @@
             const warning = expense.receipts.length ? "\n\nAchtung: Die hochgeladenen Belege werden mit gelöscht." : "";
             if (!(await askConfirm(t("expenses.confirmDelete").replace("{description}", expense.description) + warning))) return;
 
+            let allowDuplicate = false;
+            if (!id) {
+                const dupCheck = await confirmNotDuplicate(payload, receipt);
+                if (!dupCheck) return;
+                allowDuplicate = dupCheck === "confirmed";
+                payload.allow_duplicate = allowDuplicate;
+            }
             try {
                 const response = await fetch(`${API_URL}/expenses/${id}`, {
                     method: "DELETE",
