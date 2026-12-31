@@ -176,6 +176,40 @@
             </div>
         </div>
 
+        <!-- Invoices archive: purchase invoices and sales invoices, separated -->
+        <div class="flex flex-wrap gap-2" role="tablist">
+            <button type="button" id="tab-purchase" onclick="showArchive('purchase')"
+                    class="bg-brand text-ink font-bold py-2 px-4 rounded">Einkaufsrechnungen</button>
+            <button type="button" id="tab-sales" onclick="showArchive('sales')"
+                    class="bg-white border border-slate-300 font-semibold py-2 px-4 rounded">Verkaufsrechnungen</button>
+        </div>
+        <div class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-wrap gap-3 items-end">
+            <label class="block text-sm">Monat
+                <input type="month" id="filter-month" class="mt-1 p-2 rounded bg-white border border-slate-300"></label>
+            <label class="block text-sm" id="filter-category-wrap">Kategorie
+                <select id="filter-category" class="mt-1 p-2 rounded bg-white border border-slate-300">
+                    <option value="">Alle</option><option>Ware</option><option>Verpackung</option>
+                    <option>Ausstattung</option><option>Abos/Software</option><option>Sonstiges</option>
+                        <option>Ware</option>
+                        <option>Ausstattung</option>
+                        <option>Abos/Software</option>
+                    <option>Versand &amp; Porto</option><option>Software &amp; Abos</option>
+                </select></label>
+            <label class="block text-sm flex-1 min-w-40">Suche
+                <input type="search" id="filter-q" placeholder="Lieferant, Nummer, Beschreibung"
+                       class="mt-1 w-full p-2 rounded bg-white border border-slate-300"></label>
+            <button type="button" onclick="applyFilters()"
+                    class="bg-slate-100 hover:bg-slate-200 font-semibold py-2 px-4 rounded">Filtern</button>
+            <button type="button" onclick="exportArchive('purchase')"
+                    class="bg-slate-100 hover:bg-slate-200 font-semibold py-2 px-4 rounded">Einkauf als ZIP</button>
+            <button type="button" onclick="exportArchive('sales')"
+                    class="bg-slate-100 hover:bg-slate-200 font-semibold py-2 px-4 rounded">Verkauf als ZIP</button>
+            <button type="button" onclick="exportArchive('all')"
+                    class="bg-brand hover:bg-brand-hover text-ink font-bold py-2 px-4 rounded">Alles als ZIP (Steuerberater)</button>
+        </div>
+        <p class="text-xs text-slate-500">Belege werden verschlüsselt in Ihrem Konto gespeichert und lassen sich jederzeit als ZIP mit Liste (CSV) herunterladen.</p>
+
+        <div id="purchase-section" class="space-y-6">
         <!-- Add / edit expense form -->
         <div class="bg-white border border-slate-200 p-6 rounded-xl shadow-sm space-y-4">
             <h3 id="form-title" class="text-lg font-bold" data-i18n="expenses.formTitleNew">Neue Ausgabe</h3>
@@ -218,8 +252,18 @@
                     <input type="text" id="field-supplier" maxlength="255" class="mt-1 w-full p-2 rounded bg-white border border-slate-300 text-slate-900"></label>
                 <label class="block text-sm">Belegnummer
                     <input type="text" id="field-invoice-number" maxlength="100" class="mt-1 w-full p-2 rounded bg-white border border-slate-300 text-slate-900"></label>
-                <label class="block text-sm">Beleg (PDF, JPG, PNG, max. 8 MB)
-                    <input type="file" id="field-receipt" accept=".pdf,.jpg,.jpeg,.png" class="mt-1 w-full text-sm"></label>
+                <label class="block text-sm">MwSt (€)
+                    <input type="number" step="0.01" min="0" id="field-vat" class="mt-1 w-full p-2 rounded bg-white border border-slate-300 text-slate-900"></label>
+                <label class="block text-sm">Beleg (Foto oder PDF, max. 8 MB)
+                    <input type="file" id="field-receipt" accept=".pdf,.jpg,.jpeg,.png" capture="environment" class="mt-1 w-full text-sm"></label>
+            </div>
+            <div id="scan-box" class="hidden border border-slate-200 rounded-xl p-3 space-y-2">
+                <p id="scan-status" class="text-sm text-slate-600"></p>
+                <img id="scan-preview" alt="Gescannter Beleg" class="hidden max-h-80 mx-auto rounded border border-slate-200">
+                <label class="flex items-center gap-2 text-sm">
+                    <input type="checkbox" id="field-keep-original"> Originalfoto zusätzlich behalten
+                </label>
+                <p class="text-xs text-slate-500">Das Foto wird wie ein Scan zugeschnitten (nur der Beleg, ohne Tisch und Ränder), gerade gerückt und als PDF gespeichert. Bitte die ausgefüllten Felder prüfen.</p>
             </div>
             <div id="form-error" class="hidden bg-red-50 text-red-700 border border-red-200 p-2 rounded-lg text-sm"></div>
             <div class="flex gap-3">
@@ -254,6 +298,23 @@
                 </thead>
                 <tbody id="expenses-tbody"></tbody>
             </table>
+        </div>
+        </div>
+
+        <div id="sales-section" class="hidden space-y-4">
+            <p class="text-sm text-slate-500">Die automatisch an Ihre Käufer ausgestellten Rechnungen. Sie werden hier nur angezeigt und heruntergeladen - keine neue Nummer, keine Änderung.</p>
+            <div id="sales-empty" class="hidden bg-white border border-slate-200 p-8 rounded-xl text-center">
+                <p class="text-slate-500">Noch keine Verkaufsrechnungen.</p>
+            </div>
+            <div id="sales-wrap" class="hidden bg-white border border-slate-200 rounded-xl shadow-sm overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead><tr class="text-left text-slate-500 border-b border-slate-200">
+                        <th class="p-3">Datum</th><th class="p-3">Rechnungsnummer</th>
+                        <th class="p-3">Art</th><th class="p-3">Betrag</th><th class="p-3">PDF</th>
+                    </tr></thead>
+                    <tbody id="sales-tbody"></tbody>
+                </table>
+            </div>
         </div>
     </main>
     </div>
@@ -329,6 +390,8 @@
         }
 
         let EXPENSES = {};
+        let scannedPdf = null;  // Blob of the scan-cropped PDF, once a photo was scanned
+        let archiveTab = "purchase";
         const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
         function euro(value) {
@@ -348,7 +411,10 @@
             document.getElementById("field-amount").value = "";
             document.getElementById("field-date").value = todayIso();
             document.getElementById("field-category").value = "Sonstiges";
-            ["field-supplier", "field-invoice-number", "field-receipt"].forEach(f => document.getElementById(f).value = "");
+            ["field-supplier", "field-invoice-number", "field-receipt", "field-vat"].forEach(f => document.getElementById(f).value = "");
+            scannedPdf = null;
+            document.getElementById("field-keep-original").checked = false;
+            document.getElementById("scan-box").classList.add("hidden");
             document.getElementById("form-title").setAttribute("data-i18n", "expenses.formTitleNew");
             document.getElementById("form-title").innerText = t("expenses.formTitleNew");
             document.getElementById("save-btn").querySelector("span").setAttribute("data-i18n", "expenses.addButton");
@@ -358,7 +424,8 @@
         }
 
         function editExpense(id) {
-            const { description, amount, expense_date: expenseDate, category, supplier, invoice_number } = EXPENSES[id];
+            const { description, amount, expense_date: expenseDate, category, supplier, invoice_number, vat_amount } = EXPENSES[id];
+            document.getElementById("field-vat").value = vat_amount ?? "";
             document.getElementById("field-supplier").value = supplier || "";
             document.getElementById("field-invoice-number").value = invoice_number || "";
             document.getElementById("field-receipt").value = "";
@@ -428,6 +495,7 @@
                 category: document.getElementById("field-category").value,
                 supplier: document.getElementById("field-supplier").value.trim() || null,
                 invoice_number: document.getElementById("field-invoice-number").value.trim() || null,
+                vat_amount: document.getElementById("field-vat").value === "" ? null : Number(document.getElementById("field-vat").value),
             };
             const receipt = document.getElementById("field-receipt").files[0];
             if (receipt && receipt.size > 8 * 1024 * 1024) {
@@ -457,7 +525,14 @@
                 }
 
                 let receiptError = null;
-                if (receipt) receiptError = await uploadReceipt(data.id, receipt);
+                if (scannedPdf && receipt && document.getElementById("field-keep-original").checked
+                        && receipt.type !== "application/pdf") {
+                    // One upload: server stores the scanned PDF plus the original photo.
+                    receiptError = await uploadReceipt(data.id, receipt, true);
+                } else if (scannedPdf) {
+                    const name = (receipt ? receipt.name.replace(/\.[^.]+$/, "") : "beleg") + ".pdf";
+                    receiptError = await uploadReceipt(data.id, new File([scannedPdf], name, { type: "application/pdf" }));
+                } else if (receipt) receiptError = await uploadReceipt(data.id, receipt);
                 if (receiptError) showBanner("Ausgabe gespeichert, aber der Beleg nicht: " + receiptError, true);
                 else showBanner(id ? t("expenses.updated") : t("expenses.created"), false);
                 resetForm();
@@ -470,10 +545,11 @@
         }
 
         // Returns null on success, otherwise the reason as text.
-        async function uploadReceipt(expenseId, file) {
+        async function uploadReceipt(expenseId, file, keepOriginal = false) {
             try {
                 const form = new FormData();
                 form.append("file", file);
+                if (keepOriginal) form.append("keep_original", "true");
                 const r = await fetch(`${API_URL}/expenses/${expenseId}/receipts`, { method: "POST", headers: authHeaders(), body: form });
                 if (r.ok) return null;
                 const data = await r.json().catch(() => ({}));
@@ -568,7 +644,14 @@
 
         async function loadExpenses() {
             try {
-                const response = await fetch(`${API_URL}/expenses`, { headers: authHeaders() });
+                const params = new URLSearchParams();
+                const month = document.getElementById("filter-month").value;
+                const category = document.getElementById("filter-category").value;
+                const q = document.getElementById("filter-q").value.trim();
+                if (month) params.set("month", month);
+                if (category) params.set("category", category);
+                if (q) params.set("q", q);
+                const response = await fetch(`${API_URL}/expenses?${params}`, { headers: authHeaders() });
                 if (response.status === 401) { logout(); return; }
                 const data = await response.json();
                 renderExpenses(data);
@@ -576,6 +659,113 @@
                 showBanner(t("expenses.serverErrorReload"), true);
             }
         }
+
+        function showArchive(tab) {
+            archiveTab = tab;
+            document.getElementById("purchase-section").classList.toggle("hidden", tab !== "purchase");
+            document.getElementById("sales-section").classList.toggle("hidden", tab !== "sales");
+            document.getElementById("filter-category-wrap").classList.toggle("hidden", tab !== "purchase");
+            for (const name of ["purchase", "sales"]) {
+                const btn = document.getElementById("tab-" + name);
+                btn.className = name === tab
+                    ? "bg-brand text-ink font-bold py-2 px-4 rounded"
+                    : "bg-white border border-slate-300 font-semibold py-2 px-4 rounded";
+            }
+            if (tab === "sales") loadSales();
+        }
+
+        function applyFilters() { archiveTab === "sales" ? loadSales() : loadExpenses(); }
+
+        async function exportArchive(kind) {
+            const label = { all: "alle Rechnungen", purchase: "die Einkaufsrechnungen", sales: "die Verkaufsrechnungen" }[kind];
+            if (!(await askConfirm(`ZIP mit ${label} und Liste (CSV) für den Steuerberater herunterladen?`))) return;
+            const params = new URLSearchParams({ kind });
+            const month = document.getElementById("filter-month").value;
+            const category = document.getElementById("filter-category").value;
+            const q = document.getElementById("filter-q").value.trim();
+            if (month) params.set("month", month);
+            if (kind !== "sales" && category) params.set("category", category);
+            if (q) params.set("q", q);
+            const r = await fetch(`${API_URL}/expenses/archive/export.zip?${params}`, { headers: authHeaders() });
+            if (!r.ok) { showBanner("Der Export konnte nicht erstellt werden.", true); return; }
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(await r.blob());
+            a.download = kind === "all" ? "rechnungsarchiv.zip" : kind + "rechnungen.zip";
+            document.body.appendChild(a); a.click(); a.remove();
+            URL.revokeObjectURL(a.href);
+        }
+
+        async function loadSales() {
+            const params = new URLSearchParams();
+            const month = document.getElementById("filter-month").value;
+            const q = document.getElementById("filter-q").value.trim();
+            if (month) params.set("month", month);
+            if (q) params.set("q", q);
+            try {
+                const r = await fetch(`${API_URL}/sales-invoices?${params}`, { headers: authHeaders() });
+                if (r.status === 401) { logout(); return; }
+                const invoices = await r.json();
+                document.getElementById("sales-empty").classList.toggle("hidden", invoices.length > 0);
+                document.getElementById("sales-wrap").classList.toggle("hidden", invoices.length === 0);
+                document.getElementById("sales-tbody").innerHTML = invoices.map(i => `
+                    <tr class="border-b border-slate-200">
+                        <td class="p-3 text-slate-500">${esc(i.issue_date)}</td>
+                        <td class="p-3">${esc(i.number)}${i.cancelled ? ' <span class="text-xs text-red-600">storniert</span>' : ""}</td>
+                        <td class="p-3 text-slate-500">${i.kind === "storno" ? "Stornorechnung" : "Verkaufsrechnung"}</td>
+                        <td class="p-3 text-emerald-600">${euro(i.gross_amount)}</td>
+                        <td class="p-3"><button type="button" class="underline text-sky-700" onclick="downloadSalesPdf('${esc(i.id)}','${esc(i.number)}')">PDF</button></td>
+                    </tr>`).join("");
+            } catch (err) { showBanner(t("expenses.serverErrorReload"), true); }
+        }
+
+        async function downloadSalesPdf(id, number) {
+            const r = await fetch(`${API_URL}/sales-invoices/${id}/pdf`, { headers: authHeaders() });
+            if (!r.ok) { showBanner("Die Rechnung konnte nicht geladen werden.", true); return; }
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(await r.blob());
+            a.download = number + ".pdf";
+            document.body.appendChild(a); a.click(); a.remove();
+            URL.revokeObjectURL(a.href);
+        }
+
+        // Photo chosen: scan-crop it on the server, preview the PDF page and
+        // pre-fill the fields. Nothing is saved until "Ausgabe hinzufügen".
+        document.getElementById("field-receipt").addEventListener("change", async (event) => {
+            const file = event.target.files[0];
+            scannedPdf = null;
+            if (!file) return;
+            const box = document.getElementById("scan-box");
+            const status = document.getElementById("scan-status");
+            const preview = document.getElementById("scan-preview");
+            box.classList.remove("hidden");
+            preview.classList.add("hidden");
+            status.innerText = "Beleg wird gescannt und gelesen …";
+            const form = new FormData();
+            form.append("file", file);
+            try {
+                const r = await fetch(`${API_URL}/expenses/scan`, { method: "POST", headers: authHeaders(), body: form });
+                const data = await r.json().catch(() => ({}));
+                if (!r.ok) { status.innerText = data.detail || "Der Beleg konnte nicht gescannt werden."; return; }
+                scannedPdf = new Blob([Uint8Array.from(atob(data.pdf_base64), c => c.charCodeAt(0))],
+                                      { type: "application/pdf" });
+                if (data.preview_base64) {
+                    preview.src = "data:image/jpeg;base64," + data.preview_base64;
+                    preview.classList.remove("hidden");
+                }
+                const f = data.fields || {};
+                if (f.supplier) document.getElementById("field-supplier").value = f.supplier;
+                if (f.description) document.getElementById("field-description").value = f.description;
+                if (f.invoice_number) document.getElementById("field-invoice-number").value = f.invoice_number;
+                if (f.invoice_date) document.getElementById("field-date").value = f.invoice_date;
+                if (f.total) document.getElementById("field-amount").value = f.total;
+                if (f.vat_amount) document.getElementById("field-vat").value = f.vat_amount;
+                if (f.category) document.getElementById("field-category").value = f.category;
+                status.innerText = data.detected === false
+                    ? "Kein klarer Beleg-Rand gefunden - bitte Vorschau prüfen, evtl. näher fotografieren."
+                    : "Gescannt: nur der Beleg, als PDF. Bitte Felder prüfen und dann speichern.";
+                if (data.read_error) status.innerText += " " + data.read_error;
+            } catch (err) { status.innerText = "Server nicht erreichbar."; }
+        });
 
         loadExpenses();
         loadSummary();
