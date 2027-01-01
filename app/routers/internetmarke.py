@@ -96,62 +96,62 @@ def _set_auto_error(order: Order, message: str | None) -> None:
 
 
 # What the samples show in the note, so the seller sees where it will be printed.
-SAMPLE_NOTE = ["2 Stück", "Regal: A3-14"]
+SAMPLE_NOTE = ["2 Stück", "SKU: 5-3"]
 # Four lines, with a company line: the tallest address a real order brings, so
 # the size chosen on the preview also fits those.
 SAMPLE_ADDRESS = ["Max Mustermann", "Firma: Muster GmbH", "Musterstraße 12", "10115 Berlin"]
 BERLIN = ZoneInfo("Europe/Berlin")
-NOTE_MAX_SHELF_LINES = 3
+NOTE_MAX_SKU_LINES = 3
 
 
 def _note_for_order(order: Order | None) -> list[str]:
-    """For packing: how many pieces, and where they lie. The product's current shelf wins over the one
-    saved with the order (it may have moved since), as on the orders page."""
+    """For packing: how many pieces, and their SKU. The product's current SKU wins over the
+    snapshot saved with the order, as on the orders page."""
     if order is None or not order.items:
         return []
     pieces = sum(item.quantity or 0 for item in order.items)
-    shelves: dict[str, int] = {}
+    skus: dict[str, int] = {}
     for item in order.items:
-        shelf = ((item.product.shelf_location if item.product else None) or item.shelf_location or "").strip()
-        if shelf:
-            shelves[shelf] = shelves.get(shelf, 0) + (item.quantity or 0)
+        sku = ((item.product.sku if item.product else None) or getattr(item, "sku", None) or "").strip()
+        if sku:
+            skus[sku] = skus.get(sku, 0) + (item.quantity or 0)
     lines = [f"{pieces} Stück"]
-    if len(shelves) == 1:
-        lines.append(f"Regal: {next(iter(shelves))}")
-    elif shelves:
-        listed = list(shelves.items())
-        lines += [f"Regal {shelf}: {count} Stk." for shelf, count in listed[:NOTE_MAX_SHELF_LINES]]
-        if len(listed) > NOTE_MAX_SHELF_LINES:
-            lines.append(f"+ {len(listed) - NOTE_MAX_SHELF_LINES} weitere")
+    if len(skus) == 1:
+        lines.append(f"SKU: {next(iter(skus))}")
+    elif skus:
+        listed = list(skus.items())
+        lines += [f"SKU {sku}: {count} Stk." for sku, count in listed[:NOTE_MAX_SKU_LINES]]
+        if len(listed) > NOTE_MAX_SKU_LINES:
+            lines.append(f"+ {len(listed) - NOTE_MAX_SKU_LINES} weitere")
     return lines
 
 
 def _note_for_purchase(db: Session, purchase: InternetmarkePurchase, order: Order | None) -> list[str]:
     """Packing note for this stamp: a replacement stamp counts the pieces sent
-    again (and their shelf), not everything the order first contained."""
+    again (and their SKU), not everything the order first contained."""
     if purchase.replacement_id is None or order is None:
         return _note_for_order(order)
     replacement = db.get(ReplacementShipment, purchase.replacement_id)
     if replacement is None or not replacement.items:
         return _note_for_order(order)
-    shelves_by_line = {}
+    skus_by_line = {}
     for item in order.items:
-        shelf = ((item.product.shelf_location if item.product else None) or item.shelf_location or "").strip()
-        shelves_by_line[item.id] = shelf
+        sku = ((item.product.sku if item.product else None) or getattr(item, "sku", None) or "").strip()
+        skus_by_line[item.id] = sku
     pieces = sum(item.quantity or 0 for item in replacement.items)
-    shelves: dict[str, int] = {}
+    skus: dict[str, int] = {}
     for item in replacement.items:
-        shelf = shelves_by_line.get(item.order_item_id, "")
-        if shelf:
-            shelves[shelf] = shelves.get(shelf, 0) + (item.quantity or 0)
+        sku = skus_by_line.get(item.order_item_id, "")
+        if sku:
+            skus[sku] = skus.get(sku, 0) + (item.quantity or 0)
     lines = [f"{pieces} Stück"]
-    if len(shelves) == 1:
-        lines.append(f"Regal: {next(iter(shelves))}")
-    elif shelves:
-        listed = list(shelves.items())
-        lines += [f"Regal {shelf}: {count} Stk." for shelf, count in listed[:NOTE_MAX_SHELF_LINES]]
-        if len(listed) > NOTE_MAX_SHELF_LINES:
-            lines.append(f"+ {len(listed) - NOTE_MAX_SHELF_LINES} weitere")
+    if len(skus) == 1:
+        lines.append(f"SKU: {next(iter(skus))}")
+    elif skus:
+        listed = list(skus.items())
+        lines += [f"SKU {sku}: {count} Stk." for sku, count in listed[:NOTE_MAX_SKU_LINES]]
+        if len(listed) > NOTE_MAX_SKU_LINES:
+            lines.append(f"+ {len(listed) - NOTE_MAX_SKU_LINES} weitere")
     return lines
 
 

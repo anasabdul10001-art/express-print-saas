@@ -9,12 +9,12 @@ class Product(Base):
     tenant_id = Column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     sku = Column(String(100), nullable=False)
     title = Column(String(500), nullable=False)
-    # Source of truth for both fields. OrderItem below stores its own
-    # shelf_location SNAPSHOT (see note there) but does NOT duplicate
-    # image_url - product photos rarely change and a join is cheap, so
-    # there's no real benefit to copying it per order, only staleness risk.
     image_url = Column(String(1000))
-    shelf_location = Column(String(50))  # e.g. "A3-14", "Regal 2 / Fach C"
+    # Dormant since 2027-01-01: the shelf place (Regalplatz) was abolished
+    # in favour of the SKU, which is what prints on the label. The column
+    # stays so existing data is not destroyed by a migration; nothing in
+    # the UI, API or printing reads or writes it any more.
+    shelf_location = Column(String(50))
     stock_quantity = Column(Integer, nullable=False, default=0)  # units currently in stock
     # Phase-1 pricing: two plain numbers, no cost history/valuation method
     # yet (see products roadmap). Enough to show profit-per-unit today;

@@ -417,7 +417,7 @@ def sync_orders(account: EbayAccount, tenant_id: UUID, db: Session) -> dict:
                 quantity=quantity,
                 unit_price=_unit_price(line_item, quantity) or product.selling_price,
                 purchase_price=product.unit_cost,
-                shelf_location=product.shelf_location,
+                sku=product.sku,
                 image_url=_variation_image(line_item, account, db, picture_cache),
             ))
             # Best-effort decrement; never blocks the import if stock is

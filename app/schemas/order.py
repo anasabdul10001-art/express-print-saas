@@ -42,12 +42,11 @@ class OrderItemOut(BaseModel):
     product_title: str
     quantity: int
     unit_price: Decimal | None
-    # These two always come from the PRODUCT, not the order_item snapshot -
-    # see the comment in models/order.py for why (live shelf location beats
-    # a stale one). shelf_location falls back to the order_item's own
-    # snapshot only if the linked product no longer exists.
+    # These two always come from the PRODUCT, not the order_item snapshot;
+    # sku falls back to the order_item's own snapshot only if the linked
+    # product no longer exists.
     image_url: str | None
-    shelf_location: str | None
+    sku: str | None
     # Computed from unit_price and the purchase_price SNAPSHOT (not the
     # product's current cost) - see models/order.py for why the snapshot
     # is used here instead of a live value.

@@ -95,8 +95,6 @@ def merge_duplicate_parents(db: Session, tenant_id) -> int:
                     setattr(sibling, field, getattr(parent, field))
             if not sibling.image_url and parent.image_url:
                 sibling.image_url = parent.image_url
-            if not sibling.shelf_location and parent.shelf_location:
-                sibling.shelf_location = parent.shelf_location
         parent.merged_into = siblings[0].id
         parent.active = False
         parent.unlisted = False

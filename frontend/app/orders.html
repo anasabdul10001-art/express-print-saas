@@ -283,7 +283,7 @@
                 <button type="button" data-filter="canceled" onclick="setFilter('canceled')" class="px-3 py-1.5 rounded-full border transition"></button>
                 <button type="button" data-filter="all" onclick="setFilter('all')" class="px-3 py-1.5 rounded-full border transition"></button>
             </div>
-            <!-- Pick list: every shelf and how many pieces to take from it, for all orders not packed yet. -->
+            <!-- Pick list: every SKU and how many pieces to take, for all orders not packed yet. -->
             <span class="flex flex-wrap items-center gap-2">
                 <label class="text-xs text-slate-600"><span data-i18n="orders.browserPaper">Papier</span>
                     <select id="browser-paper" class="p-1.5 text-xs rounded-lg border border-slate-300 bg-white">
@@ -305,7 +305,7 @@
                 </button>
             <button type="button" id="pick-list-btn" onclick="openPickList()"
                     class="bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-sm font-semibold py-1.5 px-4 rounded-lg transition">
-                <span data-i18n="orders.pickListButton">Pickliste (Regal + Menge)</span>
+                <span data-i18n="orders.pickListButton">Pickliste (SKU + Menge)</span>
                 <span id="pick-list-count"></span>
             </button>
         </div>
@@ -1449,20 +1449,20 @@ img { width: 100%; height: 100%; display: block; }
             }
         }
 
-        // Adds up the pieces per shelf and product, so one walk through the warehouse is enough.
+        // Adds up the pieces per SKU and product, so one walk through the warehouse is enough.
         function pickListRows(orders) {
             const rows = new Map();
             orders.forEach(order => order.items.forEach(item => {
-                const shelf = (item.shelf_location || "").trim();
-                const key = shelf + "\u0000" + itemKey(item) + "\u0000" + item.product_title;
-                const row = rows.get(key) || { shelf, title: item.product_title, quantity: 0, orders: new Set() };
+                const sku = (item.sku || "").trim();
+                const key = sku + "\u0000" + itemKey(item) + "\u0000" + item.product_title;
+                const row = rows.get(key) || { sku, title: item.product_title, quantity: 0, orders: new Set() };
                 row.quantity += item.quantity;
                 row.orders.add(order.id);
                 rows.set(key, row);
             }));
-            // Shelves in natural order (A2 before A10); products without a shelf come last.
-            return [...rows.values()].sort((a, b) => (!a.shelf) - (!b.shelf)
-                || a.shelf.localeCompare(b.shelf, "de", { numeric: true })
+            // SKUs in natural order (2 before 10); products without a SKU come last.
+            return [...rows.values()].sort((a, b) => (!a.sku) - (!b.sku)
+                || a.sku.localeCompare(b.sku, "de", { numeric: true })
                 || a.title.localeCompare(b.title, "de"));
         }
 
@@ -1472,12 +1472,12 @@ img { width: 100%; height: 100%; display: block; }
             const rows = pickListRows(orders);
             const pieces = rows.reduce((sum, r) => sum + r.quantity, 0);
             const now = new Date().toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "short", timeStyle: "short" });
-            const body = rows.map(r => `<tr><td class="shelf">${escapeHtml(r.shelf || t("orders.pickListNoShelf"))}</td>`
+            const body = rows.map(r => `<tr><td class="sku">${escapeHtml(r.sku || t("orders.pickListNoSku"))}</td>`
                 + `<td class="qty">${r.quantity}</td><td>${escapeHtml(r.title)}</td><td class="box"></td></tr>`).join("");
             // The same pieces again, order by order, to share them out into the parcels.
             const split = orders.map(o => `<div class="order"><b>${escapeHtml(o.external_order_ref || t("orders.noReference"))}</b>`
                 + `${o.recipient_address?.name ? " · " + escapeHtml(o.recipient_address.name) : ""}<ul>`
-                + o.items.map(i => `<li><b>${i.quantity}×</b> ${escapeHtml(i.shelf_location ? t("orders.pickListShelf") + " " + i.shelf_location : t("orders.pickListNoShelf"))} – ${escapeHtml(i.product_title)}</li>`).join("")
+                + o.items.map(i => `<li><b>${i.quantity}×</b> ${escapeHtml(i.sku ? t("orders.pickListSku") + " " + i.sku : t("orders.pickListNoSku"))} – ${escapeHtml(i.product_title)}</li>`).join("")
                 + `</ul></div>`).join("");
             const html = `<!DOCTYPE html><html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1488,7 +1488,7 @@ h1{font-size:20px;margin:0 0 4px} p{margin:0 0 12px;color:#444;font-size:13px}
 table{width:100%;border-collapse:collapse;font-size:15px}
 th,td{border-bottom:1px solid #bbb;padding:8px 6px;text-align:left;vertical-align:top}
 th{font-size:12px;text-transform:uppercase;color:#555;border-bottom:2px solid #111}
-td.shelf{font-weight:bold;font-size:18px;white-space:nowrap} td.qty{font-weight:bold;font-size:20px;text-align:center;white-space:nowrap}
+td.sku{font-weight:bold;font-size:18px;white-space:nowrap} td.qty{font-weight:bold;font-size:20px;text-align:center;white-space:nowrap}
 td.box{width:22px} td.box::after{content:"";display:inline-block;width:16px;height:16px;border:2px solid #111}
 .total{margin-top:12px;font-weight:bold;font-size:16px}
 button{margin:0 0 12px;padding:8px 16px;font-size:15px;font-weight:bold;cursor:pointer}
@@ -1511,7 +1511,7 @@ h2{font-size:17px;margin:24px 0 8px;border-top:2px solid #111;padding-top:12px}
 <div class="packed-msg"></div>
 <h1>${escapeHtml(t("orders.pickListTitle"))}</h1>
 <p>${escapeHtml(now)} · ${orders.length} ${escapeHtml(t("orders.pickListOrders"))}</p>
-<table><thead><tr><th>${escapeHtml(t("orders.pickListShelf"))}</th><th>${escapeHtml(t("orders.pickListQty"))}</th>`
+<table><thead><tr><th>${escapeHtml(t("orders.pickListSku"))}</th><th>${escapeHtml(t("orders.pickListQty"))}</th>`
                 + `<th>${escapeHtml(t("orders.pickListProduct"))}</th><th></th></tr></thead><tbody>${body}</tbody></table>
 <div class="total">${escapeHtml(t("orders.pickListTotal"))}: ${pieces} ${escapeHtml(t("orders.pickListPieces"))}</div>
 <h2>${escapeHtml(t("orders.pickListSplit"))}</h2>
@@ -1582,7 +1582,7 @@ async function markAll() {
                                 : `<div class="w-16 h-16 min-w-[4rem] bg-slate-100 rounded"></div>`}
                         </td>
                         <td class="px-3 py-1 whitespace-nowrap">${item.product_title}</td>
-                        <td class="px-3 py-1 text-slate-500">${item.shelf_location || "—"}</td>
+                        <td class="px-3 py-1 text-slate-500">${item.sku || "—"}</td>
                         <td class="px-3 py-1">${item.quantity}</td>
                         <td class="px-3 py-1">${euro(item.unit_price)}</td>
                         <td class="px-3 py-1 ${item.profit >= 0 ? "text-emerald-600" : "text-red-600"}">${euro(item.profit)}</td>
@@ -1719,7 +1719,7 @@ async function markAll() {
                                 <tr class="text-left text-slate-400 text-xs border-b border-slate-200">
                                     <th class="p-3"></th>
                                     <th class="p-3">${t("orders.colProduct")}</th>
-                                    <th class="p-3">${t("orders.colShelf")}</th>
+                                    <th class="p-3">SKU</th>
                                     <th class="p-3">${t("orders.colQuantity")}</th>
                                     <th class="p-3">${t("orders.colPrice")}</th>
                                     <th class="p-3">${t("orders.colProfit")}</th>

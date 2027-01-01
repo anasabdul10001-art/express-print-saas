@@ -324,7 +324,7 @@ def sync_orders(account: ShopifyAccount, tenant_id: UUID, db: Session) -> dict:
             db.add(OrderItem(
                 order_id=order.id, product_id=product.id, quantity=quantity,
                 unit_price=price if price is not None else product.selling_price,
-                purchase_price=product.unit_cost, shelf_location=product.shelf_location,
+                purchase_price=product.unit_cost, sku=product.sku,
             ))
             if is_new_sale:
                 product.stock_quantity = max(0, product.stock_quantity - quantity)

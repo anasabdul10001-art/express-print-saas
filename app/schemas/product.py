@@ -7,7 +7,6 @@ class ProductCreate(BaseModel):
     sku: str | None = Field(None, max_length=100)
     title: str = Field(..., min_length=1, max_length=500)
     image_url: str | None = None
-    shelf_location: str | None = None
     purchase_price: Decimal | None = None
     supplier_shipping_cost: Decimal | None = Field(None, ge=0)
     packaging_cost: Decimal | None = Field(None, ge=0)
@@ -25,7 +24,6 @@ class ProductUpdate(BaseModel):
     sku: str | None = Field(None, min_length=1, max_length=100)
     title: str | None = Field(None, min_length=1, max_length=500)
     image_url: str | None = None
-    shelf_location: str | None = None
     purchase_price: Decimal | None = None
     supplier_shipping_cost: Decimal | None = Field(None, ge=0)
     packaging_cost: Decimal | None = Field(None, ge=0)
@@ -47,7 +45,6 @@ class ProductOut(BaseModel):
     sku: str
     title: str
     image_url: str | None
-    shelf_location: str | None
     purchase_price: Decimal | None
     supplier_shipping_cost: Decimal | None = None
     packaging_cost: Decimal | None = None
