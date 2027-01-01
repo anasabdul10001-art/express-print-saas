@@ -152,7 +152,6 @@
         </fieldset>
         <fieldset class="sm:col-span-2 border border-slate-200 rounded-lg p-3 grid gap-3 sm:grid-cols-2">
             <legend class="px-1 font-semibold">Lagerdaten (sieht kein Käufer)</legend>
-            <label class="block">Regalplatz <input id="shelf_location" maxlength="50" placeholder="z. B. A3-14" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
             <label class="block">Gewicht je Stück (kg) <input id="weight_kg" type="number" min="0" step="0.001" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
             <div class="sm:col-span-2 grid grid-cols-3 gap-3">
             <label class="block">Länge (cm) <input id="length_cm" type="number" min="0" step="1" class="mt-1 w-full p-2 border border-slate-300 rounded"></label>
@@ -200,7 +199,7 @@ const FIELD_NAMES = { title: "Titel", description: "Beschreibung", category_id: 
     variation_name: "Varianten-Merkmal", variations: "Varianten", value: "Varianten-Wert", picture_url: "Varianten-Bild",
     location: "Standort (Ort)", postal_code: "PLZ", picture_urls: "Bilder", sku: "Artikelnummer (SKU)", ean: "EAN", shipping_cost: "Versandkosten",
     purchase_price: "Einkaufspreis", supplier_shipping_cost: "Versand vom Lieferanten", packaging_cost: "Verpackung", ebay_fee_percent: "eBay-Provision",
-    shelf_location: "Regalplatz", weight_kg: "Gewicht", length_cm: "Länge", width_cm: "Breite", height_cm: "Höhe" };
+weight_kg: "Gewicht", length_cm: "Länge", width_cm: "Breite", height_cm: "Höhe" };
 function refusedValue(d) {
     const name = FIELD_NAMES[[...d.loc].reverse().find(part => FIELD_NAMES[part])];
     const text = String(d.msg || "").replace(/^Value error, /, "");
@@ -406,7 +405,7 @@ function draft() {
     return body;
 }
 // ---- Costs and stock data: stored with the product in NettoDesk, per piece
-const PRODUCT_FIELDS = ["purchase_price", "supplier_shipping_cost", "packaging_cost", "ebay_fee_percent", "shelf_location", "weight_kg", "length_cm", "width_cm", "height_cm"];
+const PRODUCT_FIELDS = ["purchase_price", "supplier_shipping_cost", "packaging_cost", "ebay_fee_percent", "weight_kg", "length_cm", "width_cm", "height_cm"];
 const isTotal = () => $("cost_basis").value === "total";
 const amount = id => $(id).value.trim() === "" ? null : Number($(id).value);
 // Amounts for a whole delivery are divided by its number of pieces; packaging is always per piece.
@@ -419,7 +418,6 @@ function perPiece(id) {
 function productFacts() {
     const facts = { purchase_price: perPiece("purchase_price"), supplier_shipping_cost: perPiece("supplier_shipping_cost") };
     ["packaging_cost", "ebay_fee_percent", "weight_kg", "length_cm", "width_cm", "height_cm"].forEach(k => facts[k] = amount(k));
-    facts.shelf_location = $("shelf_location").value.trim() || null;
     return facts;
 }
 const euro = n => n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";

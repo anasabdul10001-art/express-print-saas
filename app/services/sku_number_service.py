@@ -5,14 +5,11 @@ item number as SKU. Nobody can read that number off a shipping label and
 know which product to pack. This module gives every offered product a
 short number instead:
 
-* where a numeric shelf place (Regalplatz) is entered, the number IS the
-  shelf place, so the number on the label is where the piece lies;
-* products without a numeric shelf place fill the lowest free numbers
-  first, starting at 1 -- the numbers start at 1 and go up, nobody is
-  sent to 15/16 while 1 and 2 stand empty (live preview 2026-12-29:
-  the aux variations have no shelf place at all, Regalplatz "—").
-  Applying writes the number back as their shelf place, so from then
-  on number and shelf place are the same for them too;
+* a product that already carries a short SKU keeps it (the SKU is the
+  number printed on the shipping label; there is no shelf place any more);
+* products still carrying the long eBay item number fill the lowest free
+  numbers first, starting at 1 -- the numbers start at 1 and go up,
+  nobody is sent to 15/16 while 1 and 2 stand empty;
 * every variation is a product of its own and gets its own number;
 * products that are not offered (ended, deactivated, in stock only, a
   duplicate variation parent) keep their SKU, and their numbers stay
@@ -36,43 +33,6 @@ from app.models.product import Product
 from app.services import ebay_listing_service, listing_group_service
 
 _NUMERIC = re.compile(r"^\d+$")
-# A shelf place is the number the seller put on the shelf, however he wrote
-# it down next to the product: "1", "Regal 1", "Regalplatz: 2",
-# "Regal 2 / Fach C", "1 - Weiß", "1 (Weiß)", "Weiß 1", "#1", "Platz 1".
-# The Produkte list shows that text verbatim in the REGALPLATZ column, so
-# every form a seller can read there as "shelf 1" must number as 1 here --
-# the live preview of 2026-12-28 handed the variations 15/16 although the
-# list showed Regalplatz 1/2, because their shelf text was not a plain
-# number or a shelf word at the start. A code like "A3-14" or "3A" is
-# still not a shelf number: its digits belong to a code, and numbering it
-# 3 would collide with the real shelf 3.
-_SHELF_WORD = re.compile(
-    r"(?:regal(?:platz)?|fach|platz|shelf)\s*[:#-]?\s*(\d{1,4})(?!\d)",
-    re.IGNORECASE)
-# The number at the start, followed by a separator and anything ("1 - Weiß",
-# "1 / Weiß", "1 (Weiß)", "1. Weiß"), or a lone trailing number after a
-# word ("Weiß 1"). A letter directly on the digits ("3A", "A3") is a code.
-_SHELF_LEADING = re.compile(
-    r"^#?\s*(\d{1,4})(?:\s*(?:[-–—/():]|[.,](?!\d)|\s).*)?$")
-_SHELF_TRAILING = re.compile(r"^[^\d]*\s(\d{1,4})$")
-
-
-def shelf_number(product: Product) -> int | None:
-    """The shelf place as a number, in every form the seller may have
-    written it (see above); None for a code like "A3-14"."""
-    raw = (product.shelf_location or "").strip()
-    if not raw or re.match(r"^[A-Za-z]\d", raw) or re.match(r"^\d+[A-Za-z]", raw):
-        return None
-    for pattern in (_NUMERIC, _SHELF_WORD, _SHELF_LEADING, _SHELF_TRAILING):
-        match = pattern.search(raw) if pattern is _SHELF_WORD else pattern.match(raw)
-        if match:
-            number = int(match.group(1) if match.groups() else raw)
-            if 1 <= number <= 9999:
-                return number
-            return None
-    return None
-
-
 def _numeric(sku: str | None) -> int | None:
     """A short number already in use. Long numeric SKUs (the 12-digit eBay
     item number) are not short numbers and must not push the next one up."""
@@ -98,7 +58,7 @@ def _is_offered(product: Product) -> bool:
 
 def _variation_siblings(products: list[Product]) -> dict[str, list[Product]]:
     """The real variation products of a listing, by item number: each
-    carries its own SKU (and its own shelf place), unlike a parent row
+    carries its own SKU, unlike a parent row
     whose SKU is the item number itself."""
     siblings: dict[str, list[Product]] = {}
     for product in products:
@@ -112,15 +72,15 @@ def _offered(products: list[Product]) -> list[Product]:
     """The products to renumber: every offered product, with a variation
     listing represented by its variation products themselves.
 
-    A parent-like row (SKU = the item number, no shelf place of its own)
+    A parent-like row (SKU = the item number)
     must never stand in for a variation: when the variation products are
     in a different state than the parent-like row (still marked as stock
     goods, or with a stale ended stamp, while the listing itself is live
     and offered), the state-matched duplicate-parent check does not see
     the parent-like row as a duplicate, and renumbering used to read the
-    item number as the variation's old SKU and miss its shelf place.
+    item number as the variation's old SKU.
     Where a listing is offered and its variation products exist, those
-    products -- with their own SKU and shelf place -- are renumbered,
+    products -- with their own SKU -- are renumbered,
     and the parent-like row is left out.
     """
     parents = listing_group_service.duplicate_parent_ids(products)
@@ -136,15 +96,13 @@ def _offered(products: list[Product]) -> list[Product]:
                if len(siblings[item_id]) > 1 or " – " in (sibling.title or "")]
     # The same variation can exist twice (offered row + stock/duplicate
     # row with the same SKU): it is one variation and gets one number.
-    # Keep the offered row, else the row carrying the shelf place; the
-    # other row still donates its shelf place in _shelf_by_product().
+    # Keep the offered row.
     by_variation: dict[tuple, Product] = {}
     for sibling in rescued:
         key = (sibling.ebay_item_id, sibling.sku)
         current = by_variation.get(key)
-        rank = (_is_offered(sibling), shelf_number(sibling) is not None)
-        if current is None or rank > (_is_offered(current),
-                                      shelf_number(current) is not None):
+        rank = (_is_offered(sibling),)
+        if current is None or rank > (_is_offered(current),):
             by_variation[key] = sibling
     rescued = list(by_variation.values())
     if not rescued:
@@ -156,31 +114,6 @@ def _offered(products: list[Product]) -> list[Product]:
             and not (p.ebay_item_id in rescued_listings
                      and p.sku == p.ebay_item_id)]
     return kept + rescued
-
-
-def _shelf_by_product(products: list[Product],
-                      offered: list[Product]) -> dict:
-    """Shelf number per offered product, reading the shelf place from the
-    same row the Produkte list shows -- and, where that row's shelf text
-    is empty, from a duplicate row of the same variation (same listing
-    and SKU, or same listing and title) that carries it. A variation's
-    shelf place must never be lost because it was typed on the stock or
-    duplicate row instead of the offered one."""
-    donors: dict[tuple, int] = {}
-    for product in products:
-        shelf = shelf_number(product)
-        if shelf is None or not product.ebay_item_id:
-            continue
-        donors.setdefault((product.ebay_item_id, product.sku), shelf)
-        donors.setdefault((product.ebay_item_id, product.title), shelf)
-    shelves = {}
-    for product in offered:
-        shelf = shelf_number(product)
-        if shelf is None and product.ebay_item_id:
-            shelf = (donors.get((product.ebay_item_id, product.sku))
-                     or donors.get((product.ebay_item_id, product.title)))
-        shelves[product.id] = shelf
-    return shelves
 
 
 def _hard_reserved(product: Product) -> bool:
@@ -202,13 +135,12 @@ def plan(db: Session, tenant_id) -> dict:
         Product.tenant_id == tenant_id, Product.merged_into.is_(None)).all()
     offered = _offered(products)
     offered_ids = {p.id for p in offered}
-    shelves = _shelf_by_product(products, offered)
-    # Numbers of products that keep their SKU stay reserved -- except that
-    # an entered shelf place wins over a number only an ended, deactivated
-    # or stock product still holds: that listing is over, its number is
-    # not live at eBay, and the shelf the piece lies on is the number the
-    # seller packs by. Such a blocker is freed on apply (renamed locally,
-    # see apply()); a scheduled product's number stays hard-reserved.
+    # Numbers of products that keep their SKU stay reserved. A short SKU
+    # an offered product already carries is kept as its number -- except
+    # where only an ended, deactivated or stock product still holds that
+    # number: that listing is over, its number is not live at eBay, and
+    # such a blocker is freed on apply (renamed locally, see apply()); a
+    # scheduled product's number stays hard-reserved.
     blockers: dict[str, list[Product]] = {}
     for product in products:
         if product.id not in offered_ids:
@@ -217,31 +149,33 @@ def plan(db: Session, tenant_id) -> dict:
     freed: list[dict] = []
 
     def order_key(p: Product):
-        shelf = shelves[p.id]
-        return (shelf is None, shelf or 0, p.created_at is None,
-                p.created_at, (p.title or "").lower(), p.sku or "",
-                str(p.id))
+        return (p.created_at is None, p.created_at,
+                (p.title or "").lower(), p.sku or "", str(p.id))
 
     offered.sort(key=order_key)
     assigned: dict = {}
     taken = set(reserved)
     deferred = []
     for product in offered:
-        shelf = shelves[product.id]
-        held_by = blockers.get(str(shelf), []) if shelf is not None else []
-        if shelf is not None and str(shelf) not in taken:
-            assigned[product.id] = str(shelf)
-            taken.add(str(shelf))
-        elif shelf is not None and held_by and all(
+        # Keep an existing short SKU (anything but the long eBay item
+        # number this module exists to replace, e.g. "5" or "5-3").
+        keep = (product.sku or "").strip()
+        if not keep or keep == product.ebay_item_id or _numeric(keep) is None and len(keep) > 20:
+            keep = ""
+        held_by = blockers.get(keep, []) if keep else []
+        if keep and keep not in taken:
+            assigned[product.id] = keep
+            taken.add(keep)
+        elif keep and held_by and all(
                 not _hard_reserved(b) for b in held_by) \
-                and str(shelf) not in assigned.values():
-            assigned[product.id] = str(shelf)
-            taken.add(str(shelf))
+                and keep not in assigned.values():
+            assigned[product.id] = keep
+            taken.add(keep)
             freed.extend({"id": str(b.id), "title": b.title, "sku": b.sku}
                          for b in held_by)
         else:
             deferred.append(product)
-    # Products without a (free) shelf place fill the lowest free numbers
+    # Products without a short SKU fill the lowest free numbers
     # first, starting at 1: the numbers start at 1 and go up, so nobody
     # gets 15/16 while 1 and 2 stand empty. Reserved numbers (a scheduled
     # product's, and every SKU a non-offered product still holds) are
@@ -281,16 +215,15 @@ def plan(db: Session, tenant_id) -> dict:
         "title": p.title,
         "old_sku": p.sku,
         "new_sku": assigned[p.id],
-        "shelf_location": p.shelf_location,
-        "shelf_number": shelves[p.id],
         "ebay_item_id": p.ebay_item_id,
         "changed": assigned[p.id] != p.sku,
     } for p in offered]
     # The preview reads in number order: 1, 2, 3, ... as handed out.
-    items.sort(key=lambda item: int(item["new_sku"]))
+    items.sort(key=lambda item: (0, int(item["new_sku"]), "") if item["new_sku"].isdigit()
+               else (1, 0, item["new_sku"]))
     return {
         "items": items,
-        # Ended/deactivated/stock products whose number a shelf place
+        # Ended/deactivated/stock products whose number a kept SKU
         # takes over; apply() renames them locally so no SKU is doubled.
         "reserved_freed": freed,
         "changed": sum(1 for i in items if i["changed"]),
@@ -343,7 +276,7 @@ def apply(db: Session, tenant_id) -> dict:
     rescued_ids = {item["id"] for item in preview["items"]
                    if not _is_offered(by_id[item["id"]])}
 
-    # Free numbers a shelf place takes over from an ended/deactivated/
+    # Free numbers a kept SKU takes over from an ended/deactivated/
     # stock product: rename that product locally ("1" -> "1-alt") so the
     # number is never doubled. Its listing is over, so nothing is sent
     # to eBay for it; if eBay then refuses the offered product's move,
@@ -376,13 +309,6 @@ def apply(db: Session, tenant_id) -> dict:
             entry["error"] = error
             return False
         entry["product"].sku = target
-        if target == entry["new_sku"] and not (
-                entry["product"].shelf_location or "").strip():
-            # No shelf place entered: the number becomes the shelf place,
-            # in the same commit eBay just confirmed, so number and shelf
-            # are the same from then on. An entered shelf place (even a
-            # code like "A3-14") is never overwritten.
-            entry["product"].shelf_location = target
         if entry["id"] in rescued_ids and target == entry["new_sku"]:
             entry["product"].unlisted = False
             entry["product"].ebay_ended_at = None

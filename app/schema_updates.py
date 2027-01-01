@@ -94,6 +94,7 @@ COLUMNS = {
     ],
     "order_items": [
         "image_url VARCHAR(1000)",
+        "sku VARCHAR(100)",
     ],
     "expenses": [
         "external_ref VARCHAR(100)",

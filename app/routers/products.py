@@ -108,7 +108,7 @@ def renumber_skus(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Short numbers (1, 2, 3, ...; the shelf place where one is entered)
+    """Short numbers (1, 2, 3, ...)
     instead of the long eBay item number as SKU. dry_run=True only previews
     old -> new per product/variant. Applying sends each new number to the
     live eBay listing in the same operation; a number eBay refuses stays
@@ -129,7 +129,7 @@ async def import_ebay_csv(
     Imports the 'Active listings' CSV downloaded from eBay Seller Hub.
     Read-only towards eBay (the seller downloads the file himself). Matches
     existing products by SKU: updates title, selling price, stock and image,
-    NEVER touches purchase_price/shelf/package data; creates the rest.
+    NEVER touches purchase_price/package data; creates the rest.
     Default is a dry run so the seller sees the result before anything is written.
     """
     content = await file.read()
@@ -383,7 +383,7 @@ def link_stock_to_listing(
         db.add(StockMovement(tenant_id=current_user.tenant_id, product_id=listing.id, quantity_change=change,
                              reason="manual_correction", reference=f"Verknüpft mit Lagerware {stock.sku}"[:255]))
     listing.stock_quantity = payload.stock_quantity
-    for field in ("shelf_location", "image_url", "acquired_on"):
+    for field in ("image_url", "acquired_on"):
         if not getattr(listing, field):
             setattr(listing, field, getattr(stock, field))
     # as when a cost is typed in by hand: fill only sales that have no cost yet

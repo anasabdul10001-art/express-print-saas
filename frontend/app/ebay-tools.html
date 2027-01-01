@@ -1366,7 +1366,7 @@ async function sendReplacementFromChat(button) {
         "Ersatzteil senden");
     const extra = document.getElementById("nd-confirm-extra");
     extra.innerHTML = preview.items.map(it => `
-        <div class="nd-confirm-item">${esc(it.title)}${it.shelf ? ` · Regal ${esc(it.shelf)}` : ""}</div>
+        <div class="nd-confirm-item">${esc(it.title)}${it.sku ? ` · SKU ${esc(it.sku)}` : ""}</div>
         <label>Stückzahl
             <input type="number" min="0" max="${it.quantity}" step="1" value="${it.quantity}"
                    data-chat-repl-item="${esc(it.order_item_id)}" class="nd-confirm-name"></label>`).join("") + `

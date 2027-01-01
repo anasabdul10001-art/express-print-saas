@@ -213,7 +213,7 @@
                     <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg></span><span>Ware ins Lager legen</span>
                 </button>
                 <button type="button" id="renumber-skus-btn" onclick="renumberSkus()" class="tool-btn"
-                        title="Jedes angebotene Produkt bekommt eine kurze Nummer (1, 2, 3 …; der Regalplatz, wo einer eingetragen ist) statt der langen eBay-Artikelnummer. Die Nummern werden auch bei eBay gesetzt.">
+                        title="Jedes angebotene Produkt bekommt eine kurze Nummer (1, 2, 3 …) statt der langen eBay-Artikelnummer. Die Nummern werden auch bei eBay gesetzt und stehen auf dem Versandetikett.">
                     <span class="tool-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg></span><span>Kurze SKU-Nummern vergeben</span>
                 </button>
                 <a href="purchases.html" class="tool-btn">
@@ -397,11 +397,6 @@
                            class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
                 </div>
                 <div>
-                    <label class="block text-sm mb-1" data-i18n="products.shelf">Regalplatz</label>
-                    <input type="text" id="field-shelf" data-i18n-placeholder="products.shelfPlaceholder" placeholder="z.B. A3-14"
-                           class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
-                </div>
-                <div>
                     <label class="block text-sm mb-1" data-i18n="products.imageUrl">Bild-URL</label>
                     <input type="text" id="field-image"
                            class="w-full p-2 rounded bg-white border border-slate-300 text-slate-900 focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none">
@@ -521,7 +516,6 @@
                         <th class="p-3" data-i18n="products.colImage">Bild</th>
                         <th class="p-3" data-i18n="products.colSku">SKU</th>
                         <th class="p-3 min-w-[14rem]" data-i18n="products.colTitle">Titel</th>
-                        <th class="p-3" data-i18n="products.colShelf">Regalplatz</th>
                         <th class="p-3" data-i18n="products.colQuantity">Menge</th>
                         <th class="p-3 cursor-pointer select-none" onclick="toggleSoldSort()" title="Verkaufte Stückzahl (klicken zum Sortieren)">Verkauft</th>
                         <th class="p-3" data-i18n="products.colPurchase">EK</th>
@@ -894,7 +888,6 @@
             document.getElementById("apply-cost-wrap").classList.toggle("hidden", !(product && product.unit_cost != null));
             document.getElementById("field-sku").value = product ? product.sku : "";
             document.getElementById("field-title").value = product ? product.title : "";
-            document.getElementById("field-shelf").value = product ? (product.shelf_location || "") : "";
             document.getElementById("field-image").value = product ? (product.image_url || "") : "";
             document.getElementById("field-purchase").value = product ? (product.purchase_price ?? "") : "";
             document.getElementById("field-supplier-ship").value = product ? (product.supplier_shipping_cost ?? "") : "";
@@ -1113,7 +1106,6 @@
             const payload = {
                 sku,
                 title,
-                shelf_location: document.getElementById("field-shelf").value.trim() || null,
                 image_url: document.getElementById("field-image").value.trim() || null,
                 purchase_price: purchaseRaw === "" ? null : Number(purchaseRaw),
                 supplier_shipping_cost: shipRaw === "" ? null : Number(shipRaw),
@@ -1569,7 +1561,6 @@
                     </td>
                     <td class="px-3 py-1 font-mono text-xs ${groupKey ? "pl-6 font-bold" : ""}">${plain(p.sku)}</td>
                     <td class="px-3 py-1"><div class="w-44 2xl:w-72 truncate" title="${plain(p.title)}">${groupKey ? `<span class="font-semibold">${plain(variantName(p))}</span><div class="text-xs text-slate-500 truncate">${plain(p.title)}</div>` : plain(p.title)}</div></td>
-                    <td class="px-3 py-1 text-slate-500">${p.shelf_location || "—"}</td>
                     <td class="px-3 py-1 whitespace-nowrap ${p.stock_quantity === 0 ? "text-red-600 font-semibold" : ""}" id="cell-stock-${p.id}">${p.stock_quantity ?? 0} <button onclick='inlineEdit(${JSON.stringify(p.id)}, "stock_quantity")' class="text-blue-600 hover:text-blue-700 text-xs ml-1" title="Menge ändern (auch bei eBay)">✎</button><div data-stock-chips="${p.id}">${stockChips(p.id)}</div></td>
                     <td class="px-3 py-1 font-semibold">${p.sold_quantity ?? 0}${p.replacement_quantity ? `<div class="text-xs font-normal text-amber-700" title="Ersatzlieferungen: ${euro(p.replacement_cost)} Kosten">davon ${p.replacement_quantity}× Ersatz</div>` : ""}</td>
                     <td class="px-3 py-1">${euro(p.purchase_price)}</td>
@@ -1604,7 +1595,6 @@
         function groupRow(unit) {
             const p = unit.first;
             const ids = unit.variants.map(v => v.id);
-            const shelves = [...new Set(unit.variants.map(v => v.shelf_location).filter(Boolean))];
             const replacements = unit.variants.reduce((sum, v) => sum + (v.replacement_quantity || 0), 0);
             const replacementCost = unit.variants.reduce((sum, v) => sum + Number(v.replacement_cost || 0), 0);
             const profits = unit.variants.map(v => v.profit_per_unit).filter(v => v !== null && v !== undefined).map(Number);
@@ -1621,7 +1611,6 @@
                     <td class="px-3 py-1 font-mono text-xs">${plain(p.ebay_item_id || "")}<div class="font-semibold text-slate-600">${unit.variants.length} Varianten</div><div class="text-slate-500">SKU ${unit.variants.map(v => plain(v.sku)).join(", ")}</div></td>
                     <td class="px-3 py-1"><div class="w-44 2xl:w-72 truncate font-semibold" title="${plain(listingTitle(unit))}">${plain(listingTitle(unit))}</div>
                         <button type="button" onclick='toggleVariants(${JSON.stringify(unit.key)}, this)' class="text-xs font-semibold text-brand-deep hover:underline">Varianten anzeigen ▾</button></td>
-                    <td class="px-3 py-1 text-slate-500">${shelves.length === 1 ? plain(shelves[0]) : "—"}</td>
                     <td class="px-3 py-1 whitespace-nowrap font-semibold ${unit.stock === 0 ? "text-red-600" : ""}">${unit.stock}<div class="text-xs font-normal text-slate-500">${unit.variants.map(v => `${plain(variantName(v))}: ${v.stock_quantity ?? 0}`).join(" · ")}</div></td>
                     <td class="px-3 py-1 font-semibold">${unit.sold}${replacements ? `<div class="text-xs font-normal text-amber-700" title="Ersatzlieferungen: ${euro(replacementCost)} Kosten">davon ${replacements}× Ersatz</div>` : ""}</td>
                     <td class="px-3 py-1">${euroRange(unit, "purchase_price")}</td>
@@ -1738,8 +1727,8 @@
                     `${f.sku} → ${f.sku}-alt  ${String(f.title || "").slice(0, 60)} (beendet, Nummer wird frei)`);
                 const ok = await askConfirm(
                     "Jedes angebotene Produkt bekommt eine kurze Nummer statt der langen " +
-                    "eBay-Artikelnummer. Wo ein Regalplatz eingetragen ist, ist die Nummer " +
-                    "der Regalplatz. Die Nummern werden auch bei eBay gesetzt, damit sie auf " +
+                    "eBay-Artikelnummer. Eine kurze Nummer, die ein Produkt schon hat, " +
+                    "bleibt. Die Nummern werden auch bei eBay gesetzt, damit sie auf " +
                     "dem Versandetikett stehen.\n\n" + lines.join("\n") +
                     (freed.length ? "\n" + freed.join("\n") : "") +
                     `\n\n${preview.changed} Nummer(n) ändern sich, ${preview.unchanged} bleiben. Fortfahren?`);

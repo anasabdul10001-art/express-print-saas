@@ -67,7 +67,7 @@ def _serialize_replacement(replacement: ReplacementShipment) -> ReplacementOut:
 def _serialize_order(order: Order, has_browser_label: bool = False) -> OrderOut:
     """
     Builds OrderItemOut manually rather than relying on automatic ORM->schema
-    mapping, because image_url/shelf_location intentionally come from the
+    mapping, because image_url/sku intentionally come from the
     linked Product (live data), not straight off the OrderItem row -
     see the note in models/order.py. Profit uses the item's OWN unit_price
     and purchase_price snapshots (not live product prices), so a later
@@ -99,9 +99,9 @@ def _serialize_order(order: Order, has_browser_label: bool = False) -> OrderOut:
                 quantity=item.quantity,
                 unit_price=item.unit_price,
                 image_url=item.image_url or (product.image_url if product else None),
-                # Prefer the product's CURRENT shelf location; fall back to
-                # the order_item's snapshot only if the product was removed.
-                shelf_location=(product.shelf_location if product else None) or item.shelf_location,
+                # Prefer the product's CURRENT SKU; fall back to the
+                # order_item's snapshot only if the product was removed.
+                sku=(product.sku if product else None) or item.sku,
                 profit=profit,
             )
         )
@@ -335,7 +335,7 @@ def create_order(
     figures for their own sale, so they are stored as sent (validated and
     bounded in app/services/manual_order.py); without a sent unit_price
     the product's current selling price is used, exactly as before, and
-    shelf_location/purchase_price snapshots always come from the product.
+    sku/purchase_price snapshots always come from the product.
 
     Stock is checked and decremented here too: an order can't be created
     for more units than are currently on hand (rows of the same product
@@ -401,7 +401,7 @@ def create_order(
             if item_fields["unit_price"] is not None
             else product.selling_price,
             purchase_price=product.unit_cost,
-            shelf_location=product.shelf_location,
+            sku=product.sku,
         ))
         product.stock_quantity -= item_in.quantity
 
@@ -716,8 +716,8 @@ def _replacement_send_out(order: Order, plan: dict) -> dict:
             "order_item_id": str(item.id),
             "title": item.product.title if item.product else "Produkt nicht mehr vorhanden",
             "quantity": item.quantity,
-            "shelf": ((item.product.shelf_location if item.product else None)
-                      or item.shelf_location or "").strip(),
+            "sku": ((item.product.sku if item.product else None)
+                    or item.sku or "").strip(),
         } for item in order.items],
         "stamp": {"product_code": product.code, "name": product.name,
                   "price_cents": product.price_cents,

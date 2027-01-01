@@ -46,7 +46,6 @@ class ProductFacts(BaseModel):
     supplier_shipping_cost: Decimal | None = Field(None, ge=0, le=100000, decimal_places=2)
     packaging_cost: Decimal | None = Field(None, ge=0, le=100000, decimal_places=2)
     ebay_fee_percent: Decimal | None = Field(None, ge=0, lt=100, decimal_places=2)
-    shelf_location: str | None = Field(None, max_length=50)
     weight_kg: Decimal | None = Field(None, gt=0, lt=1000, decimal_places=3)
     length_cm: int | None = Field(None, gt=0, le=1000)
     width_cm: int | None = Field(None, gt=0, le=1000)

@@ -159,19 +159,16 @@ class OrderItem(Base):
 
     # Snapshot of the product's purchase_price at order time, so profit
     # stays accurate even if the product's cost later changes (e.g. a new
-    # purchase batch at a different price). Same reasoning as shelf_location
+    # purchase batch at a different price). Same reasoning as the sku snapshot
     # below: history should reflect what was true when the order happened.
     purchase_price = Column(DECIMAL(10, 2))
 
-    # A shelf_location SNAPSHOT, captured at order-import time. This exists
-    # as a fallback/audit trail (e.g. if a product is later deleted or
-    # re-SKU'd, this order still shows where it was picked from). It is
-    # deliberately NOT the primary source for what a picker sees on screen -
-    # see the note in schemas/order.py: the dashboard/label always prefers
-    # the PRODUCT's current shelf_location, since that reflects where the
-    # item actually is right now. If stock gets relocated after the order
-    # comes in but before it's picked, showing the live location prevents
-    # sending someone to an empty shelf.
+    # A SKU SNAPSHOT, captured at order-import time: fallback if the
+    # product is later deleted. The dashboard/label prefer the product's
+    # current SKU; this only shows when the product no longer exists.
+    sku = Column(String(100))
+    # Dormant since 2027-01-01 (Regalplatz abolished, see models/product.py):
+    # kept so existing rows keep their data, read and written by nothing.
     shelf_location = Column(String(50))
 
     # Photo of the exact VARIATION that was ordered (e.g. the black cable of
