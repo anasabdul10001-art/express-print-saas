@@ -93,6 +93,33 @@ window.alertTarget = function (name, list, onClear) {
     `;
     document.head.appendChild(style);
 
+    // "eBay-Zentrale" entry (ebay-tools.html: Nachrichten, Rückgaben, Statistik),
+    // directly after "Bestellungen" in the sidebar and the mobile menu, because
+    // it is daily work like the orders. It used to sit as a plain link under
+    // the "Mit eBay verbinden" button on the dashboard, where it read as part
+    // of connecting the account instead of a place of its own in the menu.
+    // The entry copies the classes of an inactive neighbour in the same menu,
+    // so it matches the dashboard's class-less links and the Tailwind menus of
+    // the other pages alike. ebay-tools.html lists it itself (marked active),
+    // so a menu that already has it is left alone. Runs before i18n.js
+    // applies the language, so data-i18n translates it.
+    function addEbayCenterLink() {
+        const icon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>';
+        for (const selector of ["body aside nav", "#mobile-menu"]) {
+            const menu = document.querySelector(selector);
+            if (!menu || menu.querySelector('a[href="ebay-tools.html"]')) continue;
+            const orders = menu.querySelector('a[href="orders.html"]');
+            if (!orders) continue;
+            const neighbour = [...menu.querySelectorAll('a[href$=".html"]')]
+                .find(a => !a.classList.contains("active") && !a.classList.contains("bg-brand-soft"));
+            const link = document.createElement("a");
+            link.href = "ebay-tools.html";
+            link.className = neighbour ? neighbour.className : "";
+            link.innerHTML = icon + '<span data-i18n="nav.ebayCenter">eBay-Zentrale</span>';
+            orders.after(link);
+        }
+    }
+
     // "Preise" entry (plans.html: see the plans and pay for one without leaving
     // the account), put just above "Einstellungen" in the sidebar and the
     // mobile menu. Pages that already list it (plans.html itself) are left alone.
@@ -146,6 +173,7 @@ window.alertTarget = function (name, list, onClear) {
     }
 
     document.addEventListener("DOMContentLoaded", () => {
+        addEbayCenterLink();
         addPlansLink();
         guardAccounting();
 
