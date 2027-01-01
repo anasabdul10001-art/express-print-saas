@@ -1,6 +1,7 @@
 """Ersatzteil aus dem Nachrichten-Menü: same stamp as the previous ticket,
 bought once, printed to the same address, recorded as a replacement."""
 
+import time
 import uuid
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from app.models.product import Product
 from app.models.replacement import ReplacementShipment
 from app.routers.ebay_chat import _match_order
 from app.routers.internetmarke import queue_waiting_stamps
-from app.services import internetmarke_service
+from app.services import agent_idle_cache, internetmarke_service
 from tests.test_internetmarke import Post, _buy, _ready
 
 
@@ -145,6 +146,9 @@ def test_wrong_stamp_or_price_is_refused_before_recording(client, register, monk
 def test_offline_agent_prints_the_bought_replacement_stamp_when_it_returns(client, register, monkeypatch):
     Post(monkeypatch)
     headers, order_id = _ready(client, register, agent="not running")
+    # Past the restart grace period: the program really is not running.
+    agent_id = client.get("/print-agents", headers=headers).json()[0]["id"]
+    agent_idle_cache._polled[agent_id] = time.monotonic() - 600
     item_id, _before = _shipped_order(client, headers, order_id)
 
     sent = _send(client, headers, order_id, item_id)
