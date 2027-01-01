@@ -95,6 +95,12 @@ class InternetmarkePurchase(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id = Column(UUID(as_uuid=True), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True)
     order_id = Column(UUID(as_uuid=True), ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
+    # Set when this stamp was bought to send a replacement piece for the order
+    # (Ersatzteil aus dem Nachrichten-Menü): the order then holds its original
+    # stamp plus one stamp per replacement shipment, each counted in its label
+    # costs. Empty for the order's own first stamp.
+    replacement_id = Column(UUID(as_uuid=True),
+                            ForeignKey("replacement_shipments.id", ondelete="SET NULL"), nullable=True)
 
     shop_order_id = Column(String(40), nullable=False)
     product_code = Column(Integer, nullable=False)
@@ -122,9 +128,15 @@ class InternetmarkePurchase(Base):
     reassigned_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        # The database itself refuses a second stamp for the same order.
+        # The database itself refuses a second first stamp for the same order.
+        # A replacement stamp (replacement_id set) is the one allowed extra,
+        # and each replacement shipment gets at most one stamp.
         Index("uq_internetmarke_one_per_order", "order_id", unique=True,
-              postgresql_where=text("status IN ('PENDING','UNKNOWN','BOUGHT')")),
+              postgresql_where=text(
+                  "status IN ('PENDING','UNKNOWN','BOUGHT') AND replacement_id IS NULL")),
+        Index("uq_internetmarke_one_per_replacement", "replacement_id", unique=True,
+              postgresql_where=text(
+                  "status IN ('PENDING','UNKNOWN','BOUGHT') AND replacement_id IS NOT NULL")),
     )
 
 

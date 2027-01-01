@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
@@ -20,8 +20,9 @@ from app.models.product import Product
 from app.models.replacement import REPLACEMENT_REASONS, ReplacementShipment, ReplacementShipmentItem
 from app.models.stock_movement import StockMovement
 from app.models.user import User
-from app.services import browser_print_service, ebay_cancel_service, ebay_quantity_push, manual_order, order_money
-from app.schemas.order import LabelCostUpdate, OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, PackedUpdate, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate, ReplacementCreate, ReplacementItemOut, ReplacementOut
+from app.services import (browser_print_service, ebay_cancel_service, ebay_quantity_push,
+                          internetmarke_products, manual_order, order_money)
+from app.schemas.order import LabelCostUpdate, OrderCreate, OrderItemOut, OrderOut, OrderSummaryOut, PackedUpdate, ProfitHistoryPoint, RecipientAddressOut, RefundUpdate, ReplacementCreate, ReplacementItemOut, ReplacementOut, ReplacementSendCreate
 router = APIRouter(prefix="/orders", tags=["orders"])
 def _is_manual(order: Order) -> bool:
     """Typed in by the seller, not imported. The account links alone are not enough: they are
@@ -657,6 +658,180 @@ def create_replacement(order_id: uuid.UUID, payload: ReplacementCreate,
     return out
 
 
+
+# --- Ersatzteil aus dem Nachrichten-Menü: same stamp as the previous ticket ---
+
+def _replacement_send_plan(db: Session, tenant_id, order: Order) -> dict:
+    """What sending a replacement piece for this order would buy, or why not.
+    Strictly the same stamp product as the order's previous NettoDesk ticket
+    (at today's price for that product); without a previous ticket nothing
+    is guessed - the seller is told plainly instead."""
+    from app.models.internetmarke import InternetmarkeAccount
+
+    def no(reason: str) -> dict:
+        return {"ok": False, "reason": reason}
+
+    if order.status == "canceled":
+        return no("Diese Bestellung ist storniert, eine Ersatzlieferung geht nicht.")
+    if order_money.fully_refunded(order):
+        return no("Diese Bestellung ist schon voll erstattet, eine Ersatzlieferung geht nicht.")
+    if not all(value and value.strip() for value in
+               (order.recipient_name, order.recipient_street1, order.recipient_zip, order.recipient_city)):
+        return no("Für diese Bestellung fehlt eine vollständige Lieferadresse.")
+    account = db.query(InternetmarkeAccount).filter(
+        InternetmarkeAccount.tenant_id == tenant_id).first()
+    if account is None:
+        return no("Bitte zuerst deine Portokasse in den Einstellungen verbinden.")
+    if account.page_format_id is None:
+        return no("Bitte zuerst in den Einstellungen ein Druckformat wählen.")
+    previous = (db.query(InternetmarkePurchase)
+                .filter(InternetmarkePurchase.tenant_id == tenant_id,
+                        InternetmarkePurchase.order_id == order.id,
+                        InternetmarkePurchase.replacement_id.is_(None),
+                        InternetmarkePurchase.status == "BOUGHT")
+                .order_by(InternetmarkePurchase.created_at.desc()).first())
+    if previous is None:
+        return no("Für diese Bestellung wurde keine Marke über NettoDesk gekauft, "
+                  "also gibt es kein vorheriges Ticket zum Wiederholen. "
+                  "Bitte die Ersatzlieferung in den Bestellungen eintragen und das Porto dort wählen.")
+    product = next((p for p in internetmarke_products.available()
+                    if p.code == previous.product_code), None)
+    if product is None:
+        return no("Die Marke des vorherigen Tickets wird von der Deutschen Post nicht mehr angeboten.")
+    if product.international != ((order.recipient_country_code or "DE").upper() != "DE"):
+        return no("Die Marke des vorherigen Tickets passt nicht zum Zielland dieser Bestellung.")
+    return {"ok": True, "account": account, "previous": previous, "product": product}
+
+
+def _replacement_send_out(order: Order, plan: dict) -> dict:
+    product, previous = plan["product"], plan["previous"]
+    return {
+        "ok": True,
+        "order_id": str(order.id),
+        "order_ref": order.external_order_ref,
+        "customer": order.recipient_name,
+        "address": " ".join(part for part in
+                             ((order.recipient_zip or "").strip(), (order.recipient_city or "").strip()) if part),
+        "items": [{
+            "order_item_id": str(item.id),
+            "title": item.product.title if item.product else "Produkt nicht mehr vorhanden",
+            "quantity": item.quantity,
+            "shelf": ((item.product.shelf_location if item.product else None)
+                      or item.shelf_location or "").strip(),
+        } for item in order.items],
+        "stamp": {"product_code": product.code, "name": product.name,
+                  "price_cents": product.price_cents,
+                  "previous_price_cents": previous.price_cents},
+    }
+
+
+@router.get("/{order_id}/replacement-send")
+def replacement_send_preview(order_id: uuid.UUID,
+                             current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """For the confirmation dialog in Nachrichten: item, quantity and the
+    exact stamp (same as the previous ticket) that confirming would buy.
+    Buys and records nothing."""
+    order = (db.query(Order)
+             .options(joinedload(Order.items).joinedload(OrderItem.product))
+             .filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id).first())
+    if not order:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    plan = _replacement_send_plan(db, current_user.tenant_id, order)
+    if not plan["ok"]:
+        return {"ok": False, "reason": plan["reason"], "order_id": str(order.id),
+                "order_ref": order.external_order_ref}
+    return _replacement_send_out(order, plan)
+
+
+@router.post("/{order_id}/replacement-send", status_code=201)
+def replacement_send(request: Request, order_id: uuid.UUID, payload: ReplacementSendCreate,
+                     current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """One confirmed click in Nachrichten: record the replacement (stock and
+    goods cost on the order, no new revenue/invoice), buy exactly one new
+    stamp - the same product as the order's previous ticket - and send it to
+    the print agent for the same address. Retrying with the same
+    idempotency key reuses the recorded replacement and its bought stamp;
+    it never buys or stocks out twice."""
+    from app.routers.internetmarke import _execute_buy, _login, _receiver
+    from app.services.internetmarke_service import InsufficientBalance, InternetmarkeError
+
+    order = (db.query(Order)
+             .options(joinedload(Order.items).joinedload(OrderItem.product))
+             .filter(Order.id == order_id, Order.tenant_id == current_user.tenant_id).first())
+    if not order:
+        raise HTTPException(status_code=404, detail="Bestellung nicht gefunden.")
+    plan = _replacement_send_plan(db, current_user.tenant_id, order)
+    if not plan["ok"]:
+        raise HTTPException(status_code=400, detail=plan["reason"])
+    product, account = plan["product"], plan["account"]
+    if payload.product_code != product.code:
+        raise HTTPException(status_code=409, detail=(
+            "Das ist nicht die Marke des vorherigen Tickets. Bitte den Dialog neu öffnen."))
+    if payload.price_cents != product.price_cents:
+        raise HTTPException(status_code=409, detail="Der Preis hat sich geändert. Bitte den Dialog neu öffnen.")
+    _receiver(order)  # a complete address, checked before anything is recorded
+
+    # A retry of an already recorded replacement skips the balance check:
+    # its stamp may already be bought, and _execute_buy reuses it.
+    already = None
+    if payload.idempotency_key:
+        already = (db.query(ReplacementShipment)
+                   .filter(ReplacementShipment.tenant_id == current_user.tenant_id,
+                           ReplacementShipment.idempotency_key == payload.idempotency_key)
+                   .first())
+    if already is None:
+        # Check the Portokasse before recording anything, so a top-up case
+        # leaves no half-sent replacement behind. A kept spare stamp of the
+        # same product needs no balance, so it skips the check.
+        spare = (db.query(InternetmarkePurchase.id)
+                 .filter(InternetmarkePurchase.tenant_id == current_user.tenant_id,
+                         InternetmarkePurchase.status == "BOUGHT",
+                         InternetmarkePurchase.spare_since.isnot(None),
+                         InternetmarkePurchase.order_id.is_(None),
+                         InternetmarkePurchase.product_code == product.code,
+                         InternetmarkePurchase.price_cents == product.price_cents,
+                         InternetmarkePurchase.label_pdf.isnot(None)).first())
+        if spare is None:
+            try:
+                session = _login(account)
+            except InternetmarkeError as exc:
+                raise HTTPException(status_code=502, detail=str(exc))
+            if session.wallet_cents is not None and session.wallet_cents < product.price_cents:
+                account.wallet_cents = session.wallet_cents
+                account.wallet_checked_at = datetime.now(timezone.utc)
+                db.commit()
+                raise HTTPException(status_code=502, detail=(
+                    f"{InsufficientBalance(session.wallet_cents, product.price_cents)} "
+                    "Es wurde nichts eingetragen und nichts gekauft. Bitte Portokasse aufladen "
+                    "und dann erneut bestätigen."))
+
+    replacement = create_replacement(
+        order_id,
+        ReplacementCreate(reason=payload.reason,
+                          note=(payload.note or "").strip() or "Ersatzteil aus Nachrichten",
+                          items=payload.items, postage_cost=Decimal("0"),
+                          idempotency_key=payload.idempotency_key),
+        current_user, db)
+    try:
+        bought = _execute_buy(str(request.base_url), db, account, order, product,
+                              account.terms_accepted_at, replacement_id=replacement.id)
+    except InsufficientBalance as exc:
+        raise HTTPException(status_code=502, detail=(
+            f"{exc} Die Ersatzlieferung ist eingetragen, die Marke aber nicht gekauft. "
+            "Bitte Portokasse aufladen und denselben Vorgang erneut bestätigen - "
+            "es wird nichts doppelt eingetragen."))
+    except HTTPException as exc:
+        raise HTTPException(status_code=exc.status_code, detail=(
+            f"{exc.detail} Die Ersatzlieferung ist eingetragen. Denselben Vorgang erneut "
+            "bestätigen kauft keine zweite Marke."))
+    if not bought.get("print_job_id") and bought.get("status") == "BOUGHT" and bought.get("has_label"):
+        # Bought and waiting for the print program; no PDF download on top,
+        # or the same stamp would come out twice.
+        bought["message"] = ("Ersatzmarke gekauft. Das Druckprogramm läuft nicht - "
+                             "sie wird gedruckt, sobald es wieder läuft. Nicht neu kaufen.")
+    return {"replacement": replacement.model_dump(mode="json"), **bought,
+            "stamp": {"product_code": product.code, "name": product.name,
+                      "price_cents": product.price_cents}}
 
 @router.delete("/{order_id}")
 def delete_order(
