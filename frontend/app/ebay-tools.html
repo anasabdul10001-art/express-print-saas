@@ -251,6 +251,7 @@
         .nd-confirm-actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; margin-top: 1.25rem; }
         .nd-confirm-extra { margin-top: 1rem; display: grid; gap: .5rem; }
         .nd-confirm-extra label { font-size: .8125rem; font-weight: 700; color: #6E5847; }
+        .nd-confirm-item { font-size: .875rem; font-weight: 700; color: #1C1413; margin-top: .25rem; }
         .nd-confirm-name { width: 100%; box-sizing: border-box; padding: .5rem .75rem; border: 1px solid #E8D9C8; border-radius: 10px; background: #fff; color: #1C1413; font: inherit; }
         .nd-confirm-link { display: inline-block; padding: .625rem 1rem; border-radius: 999px; background: #F48050; color: #fff; font-weight: 800; text-decoration: none; text-align: center; }
         .nd-inline-link { display: inline-block; text-decoration: underline; color: #6E5847; padding: .5rem 0; }
@@ -1176,7 +1177,8 @@ async function sendReplacementFromChat(button) {
         "Ersatzteil senden");
     const extra = document.getElementById("nd-confirm-extra");
     extra.innerHTML = preview.items.map(it => `
-        <label>${esc(it.title)}${it.shelf ? ` · Regal ${esc(it.shelf)}` : ""} – Stück
+        <div class="nd-confirm-item">${esc(it.title)}${it.shelf ? ` · Regal ${esc(it.shelf)}` : ""}</div>
+        <label>Stückzahl
             <input type="number" min="0" max="${it.quantity}" step="1" value="${it.quantity}"
                    data-chat-repl-item="${esc(it.order_item_id)}" class="nd-confirm-name"></label>`).join("") + `
         <label>Grund <select id="nd-chat-repl-reason" class="nd-confirm-name">${REPL_REASONS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>`;

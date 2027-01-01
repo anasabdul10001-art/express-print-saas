@@ -199,3 +199,8 @@ def test_menu_item_and_confirmation_dialog_are_in_the_page():
     assert "Keine Bestellung zu diesem Gespräch gefunden" in page
     # The executing click goes through the in-page Sind-Sie-sicher dialog.
     assert 'askConfirm(' in page and '"Ersatzteil senden")' in page
+    # "Stück" belongs to the quantity field, not the product name: the item
+    # line ends with name + Regal, the quantity carries its own label.
+    assert "– Stück" not in page
+    assert '<div class="nd-confirm-item">${esc(it.title)}' in page
+    assert "<label>Stückzahl" in page
