@@ -37,8 +37,18 @@ STATUSES = {
     "Declined": "Abgelehnt",
     "Expired": "Abgelaufen",
     "Retracted": "Zurückgezogen",
+    # eBay: "Pending" = the buyer's offer awaits the seller's response
+    # (accept / decline / counter). It is THE answerable state of a fresh
+    # buyer offer, even though GetBestOffers is filtered with "Active".
     "Pending": "Ausstehend",
+    "Countered": "Gegenvorschlag gesendet",
+    "AdminEnded": "Von eBay beendet",
+    "PendingBuyerConfirmation": "Wartet auf Käufer-Bestätigung",
+    "PendingBuyerPayment": "Wartet auf Zahlung des Käufers",
+    "SellerAccept": "Angenommen, Zahlung ausstehend",
 }
+# Statuses in which the seller can still answer a buyer's offer/counter.
+ANSWERABLE_STATUSES = {"Active", "Pending"}
 
 
 def _money(node, path):
@@ -89,7 +99,7 @@ def parse_offers(root) -> list[dict]:
                 "expires_at": _t(node, "e:ExpirationTime"),
                 "listing_price": listing_price,
                 # Only a buyer's offer/counter that is still open can be answered.
-                "answerable": status == "Active" and code in ("BuyerBestOffer", "BuyerCounterOffer"),
+                "answerable": status in ANSWERABLE_STATUSES and code in ("BuyerBestOffer", "BuyerCounterOffer"),
             })
     offers.sort(key=lambda o: o["expires_at"] or "9999")
     return offers

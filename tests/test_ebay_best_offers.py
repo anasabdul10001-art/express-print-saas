@@ -154,3 +154,39 @@ def test_frontend_tab_and_confirm_dialog():
     # the five existing tabs stay
     for tab in ("messages", "cases", "traffic", "policies", "offers"):
         assert f'data-tab="{tab}"' in html
+
+
+def test_pending_buyer_offer_is_answerable_like_ebay():
+    """Real case 2027-01-02: fogi03 offered 2,29 € on the 2,49 € adapter
+    (item 920131841385). GetBestOffers filtered with "Active" returns it
+    with Status "Pending" - eBay's state for "awaiting the seller's
+    response" - so accept/decline/counter must show, not "cannot answer"."""
+    xml = f"""<GetBestOffersResponse {NS}><Ack>Success</Ack>
+    <ItemBestOffersArray><ItemBestOffers><Role>Seller</Role>
+     <Item><ItemID>920131841385</ItemID><BuyItNowPrice currencyID="EUR">2.49</BuyItNowPrice></Item>
+     <BestOfferArray>
+      <BestOffer><BestOfferCodeType>BuyerBestOffer</BestOfferCodeType><BestOfferID>201</BestOfferID>
+       <Buyer><UserID>fogi03</UserID><FeedbackScore>140</FeedbackScore></Buyer>
+       <ExpirationTime>2027-01-03T08:59:00.000Z</ExpirationTime>
+       <Price currencyID="EUR">2.29</Price><Quantity>1</Quantity><Status>Pending</Status></BestOffer>
+      <BestOffer><BestOfferCodeType>BuyerCounterOffer</BestOfferCodeType><BestOfferID>202</BestOfferID>
+       <Buyer><UserID>kaeufer3</UserID></Buyer>
+       <Price currencyID="EUR">2.35</Price><Quantity>1</Quantity><Status>Pending</Status></BestOffer>
+      <BestOffer><BestOfferCodeType>BuyerBestOffer</BestOfferCodeType><BestOfferID>203</BestOfferID>
+       <Buyer><UserID>kaeufer4</UserID></Buyer>
+       <Price currencyID="EUR">2.00</Price><Quantity>1</Quantity><Status>Expired</Status></BestOffer>
+      <BestOffer><BestOfferCodeType>BuyerBestOffer</BestOfferCodeType><BestOfferID>204</BestOfferID>
+       <Buyer><UserID>kaeufer5</UserID></Buyer>
+       <Price currencyID="EUR">2.10</Price><Quantity>1</Quantity><Status>Declined</Status></BestOffer>
+      <BestOffer><BestOfferCodeType>SellerCounterOffer</BestOfferCodeType><BestOfferID>205</BestOfferID>
+       <Buyer><UserID>fogi03</UserID></Buyer>
+       <Price currencyID="EUR">2.39</Price><Quantity>1</Quantity><Status>Pending</Status></BestOffer>
+     </BestOfferArray>
+    </ItemBestOffers></ItemBestOffersArray></GetBestOffersResponse>"""
+    offers = {o["best_offer_id"]: o for o in bo.parse_offers(ET.fromstring(xml))}
+    assert offers["201"]["answerable"] is True
+    assert offers["201"]["status_label"] == "Ausstehend" and offers["201"]["price"] == "2.29"
+    assert offers["202"]["answerable"] is True   # buyer's counter, also Pending
+    assert offers["203"]["answerable"] is False  # expired
+    assert offers["204"]["answerable"] is False  # already declined
+    assert offers["205"]["answerable"] is False  # own counter waits on the buyer

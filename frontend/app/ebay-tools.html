@@ -529,6 +529,7 @@ const token = localStorage.getItem("access_token");
 if (!token) window.location.href = "../login.html";
 const H = { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" };
 const panel = document.getElementById("panel");
+let CURRENT_TAB = "messages"; // a slow tab load must not overwrite the tab opened after it
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function banner(text, isError) {
@@ -689,6 +690,7 @@ function chatOrderLine(c) {
 // Opens with the list only: the seller picks the conversation. "Aktualisieren" keeps the open one.
 async function showMessages(keep) {
     const data = await api("/ebay/chats");
+    if (CURRENT_TAB !== "messages") return;
     CHATS = data.chats; NOTICES = data.notices; AI = data.ai_configured; AI_AUTO = data.ai_auto; CHAT_ERRORS = data.errors;
     const before = keep ? CHAT : null;
     CHAT = null;
@@ -1616,6 +1618,7 @@ function renderCases() {
 async function showCases() {
     const [back, d] = await Promise.all([api("/ebay/returns"), api("/ebay/cases").catch(e => ({ items: [], errors: [e.message] }))]);
     RETURNS = back.items; MESSAGES = back.messages; STAGES = back.stages; AI = back.ai_configured; REASONS = back.escalate_reasons; FORM = {};
+    if (CURRENT_TAB !== "cases") return;
     INQUIRIES = d.items.filter(c => c.type === "inquiry");
     CASE_DATA = { back, d, others: d.items.filter(c => c.type !== "inquiry") };
     renderCases();
@@ -1631,6 +1634,7 @@ async function showCases() {
 
 async function showTraffic() {
     const d = await api("/ebay/traffic?days=30");
+    if (CURRENT_TAB !== "traffic") return;
     panel.innerHTML = errorsBox(d.errors) + d.accounts.map(a => `
         <div class="nd-card nd-card-sm nd-table-wrap bg-white border border-slate-200 rounded-xl p-3 overflow-x-auto">
             <h3 class="nd-card-title font-bold mb-2">${esc(a.account)} – letzte 30 Tage</h3>
@@ -1641,6 +1645,7 @@ async function showTraffic() {
 
 async function showPolicies() {
     const d = await api("/ebay/shipping-policies");
+    if (CURRENT_TAB !== "policies") return;
     panel.innerHTML = errorsBox(d.errors) + `<p class="nd-intro text-sm text-slate-500">Hier siehst du deine Versandvorlagen von eBay („Rahmenbedingungen“) – nur zur Ansicht. Ändern kannst du sie bei eBay.</p>` + d.accounts.map(a => `
         <div data-numbered="list" class="nd-card nd-card-sm bg-white border border-slate-200 rounded-xl p-3 text-sm space-y-2">
             <h3 class="font-bold no-number">${esc(a.account)}</h3>
@@ -1654,6 +1659,7 @@ let OFFERS = [], LIMITS = { min: 5, max: 50 };
 const euro = v => v === null ? "—" : Number(v).toFixed(2).replace(".", ",") + " €";
 async function showOffers() {
     const d = await api("/ebay/offers/eligible");
+    if (CURRENT_TAB !== "offers") return;
     OFFERS = d.items;
     LIMITS = { min: d.min_discount, max: d.max_discount };
     const intro = `<p class="nd-intro text-sm text-slate-500">Artikel, für die eBay Interessenten meldet. Ein Angebot geht erst nach deiner Bestätigung raus, kann hier nicht zurückgenommen werden und gilt 2 Tage. Die Gewinnschwelle ist eine Schätzung.</p>`;
@@ -1706,6 +1712,7 @@ function offerExpiry(iso) {
 }
 async function showBestOffers() {
     const d = await api("/ebay/best-offers");
+    if (CURRENT_TAB !== "bestoffers") return;
     BEST_OFFERS = d.items;
     const intro = `<p class="nd-intro text-sm text-slate-500">Preisvorschläge deiner Käufer – dieselben Möglichkeiten wie bei eBay: annehmen, ablehnen oder einen Gegenvorschlag mit Preis, Menge und Nachricht senden. Ohne Antwort läuft ein Vorschlag nach 24 Stunden von selbst ab. Der Vorschlag gilt nur für den Artikelpreis, der Versand kommt wie im Angebot dazu.</p>`;
     const declineBar = BEST_OFFERS.some(o => o.answerable) ? `<div class="nd-btn-row flex flex-wrap items-center gap-2"><button onclick="declineSelected(this)" aria-pressed="false" class="nd-btn px-3 py-1.5 rounded border border-slate-300 bg-white font-semibold">Ausgewählte ablehnen…</button></div>` : "";
@@ -1785,6 +1792,7 @@ async function declineSelected(button) {
 
 const TABS = { messages: showMessages, cases: showCases, traffic: showTraffic, policies: showPolicies, bestoffers: showBestOffers, offers: showOffers };
 async function open(tab, keep) {
+    CURRENT_TAB = tab;
     if (!keep) CHAT = null;
     document.querySelectorAll(".tab").forEach(b => {
         const on = b.dataset.tab === tab;
