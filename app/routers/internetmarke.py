@@ -495,6 +495,11 @@ def queue_waiting_stamps(db: Session, agent: PrintAgent) -> int:
                    .order_by(InternetmarkePurchase.created_at.asc()).all())
         if not waiting:
             return 0
+        # Which waiting stamps actually hold a label file, without loading
+        # the PDFs themselves on every print-agent poll.
+        _with_label = {row[0] for row in db.query(InternetmarkePurchase.id).filter(
+            InternetmarkePurchase.id.in_([w.id for w in waiting]),
+            InternetmarkePurchase.label_pdf.isnot(None)).all()}
         oldest_allowed = datetime.now(timezone.utc) - timedelta(hours=CATCH_UP_HOURS)
         base_url = settings.public_base_url
         queued = 0
@@ -504,7 +509,7 @@ def queue_waiting_stamps(db: Session, agent: PrintAgent) -> int:
             # A replacement stamp belongs to an already shipped order - that
             # is its whole point - so only the order's own stamp waits for an
             # unshipped order.
-            printable = (purchase.status == "BOUGHT" and purchase.label_pdf is not None and order is not None
+            printable = (purchase.status == "BOUGHT" and purchase.id in _with_label and order is not None
                          and order.tenant_id == purchase.tenant_id
                          and (purchase.replacement_id is not None
                               or order.status not in ("printed", "shipped", "canceled"))

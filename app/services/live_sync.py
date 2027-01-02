@@ -24,7 +24,7 @@ from app.services import channel_stock_service, ebay_ended_service, ebay_listing
 log = logging.getLogger("live_sync")
 
 # Several open pages or tabs share one run; eBay also limits the number of calls per day.
-MIN_SECONDS_BETWEEN_RUNS = 60
+MIN_SECONDS_BETWEEN_RUNS = 300
 
 _locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
 _last_run: dict[str, float] = {}

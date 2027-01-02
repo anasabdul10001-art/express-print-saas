@@ -11,6 +11,7 @@ import uuid
 
 from sqlalchemy import Column, Date, DateTime, DECIMAL, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import deferred
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -50,9 +51,9 @@ class SalesInvoice(Base):
     gross_amount = Column(DECIMAL(10, 2), nullable=False)
     data = Column(Text, nullable=False)  # JSON snapshot, see services/sales_invoice_service.py
     # The document exactly as issued; downloads return these bytes, never a re-rendering.
-    pdf = Column(LargeBinary, nullable=False)
+    pdf = deferred(Column(LargeBinary, nullable=False))  # only loaded for downloads/sending
     # The EN 16931 XML issued with it; null if the data wasn't enough for an e-invoice.
-    xml = Column(LargeBinary, nullable=True)
+    xml = deferred(Column(LargeBinary, nullable=True))
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
