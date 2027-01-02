@@ -14,6 +14,7 @@ are deleted.
 import base64
 import json
 import logging
+import time
 from datetime import datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives import serialization
@@ -27,6 +28,8 @@ from app.models.push import PushSeenMessage, PushSubscription, PushVapidKeys
 log = logging.getLogger("push")
 
 MESSAGE_LOOK_BACK_DAYS = 3
+WATCH_EVERY_SECONDS = 15 * 60  # buyer-message watch pacing; the loop ticks every 5 minutes
+_last_watch: dict[str, float] = {}
 
 
 def _b64url(raw: bytes) -> str:
@@ -186,6 +189,9 @@ def watch_buyer_messages(db: Session, now: datetime | None = None) -> int:
                 .filter(EbayAccount.tenant_id.in_(tenant_ids),
                         EbayAccount.status == "CONNECTED").all())
     for account in accounts:
+        if time.time() - _last_watch.get(str(account.id), 0) < WATCH_EVERY_SECONDS:
+            continue
+        _last_watch[str(account.id)] = time.time()
         try:
             token = ebay_oauth_service.get_valid_access_token(account, db)
             heads = auto_ack_service._new_headers(

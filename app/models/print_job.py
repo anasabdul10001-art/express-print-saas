@@ -1,6 +1,7 @@
 import uuid
 
 from sqlalchemy import Column, String, DateTime, LargeBinary, SmallInteger, Text, ForeignKey, CheckConstraint
+from sqlalchemy.orm import deferred
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.sql import func
 
@@ -28,7 +29,7 @@ class PrintJob(Base):
     # served back out through GET /print-jobs/{id}/label, which label_pdf_url
     # then points at. Null for the placeholder/test-job URLs, which point
     # straight at an external URL instead.
-    label_pdf_data = Column(LargeBinary, nullable=True)
+    label_pdf_data = deferred(Column(LargeBinary, nullable=True))  # only loaded when the label is served/printed
     rotation_degrees = Column(SmallInteger, nullable=False, default=0)
     label_format = Column(String(20), nullable=False, default="4x6")
 

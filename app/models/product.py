@@ -1,6 +1,7 @@
 import uuid
 from sqlalchemy import Boolean, Column, Date, DateTime, DECIMAL, ForeignKey, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import deferred
 from sqlalchemy.sql import func
 from app.database import Base
 class Product(Base):
@@ -59,7 +60,7 @@ class Product(Base):
     # pictures, specifics, price, shipping, category, condition) so an ended
     # listing can be shown/relisted without losing anything. See
     # services/listing_snapshot_service.py.
-    listing_snapshot = Column(Text)
+    listing_snapshot = deferred(Column(Text))  # only loaded when the listing editor/relist reads it
     listing_snapshot_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now())

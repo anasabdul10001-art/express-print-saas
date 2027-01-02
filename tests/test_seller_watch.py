@@ -471,3 +471,40 @@ def test_the_same_seller_added_twice_is_read_once():
         [t.start() for t in threads]
         [t.join() for t in threads]
     assert reads == ["shop1"]
+
+
+def test_a_failing_seller_read_is_capped_per_day(client, register):
+    """A shop read that keeps failing must not re-download the whole shop
+    every tick all day (the December bandwidth bleed): at most
+    MAX_ATTEMPTS_PER_DAY tries per label day, then it waits for tomorrow."""
+    headers, _ = register()
+    with patch("app.routers.seller_watch._seller_exists", return_value=True), patch.object(svc, "start_baseline"):
+        client.post("/market-research/sellers", json={"seller": "shop1"}, headers=headers)
+
+    calls = []
+
+    def boom(seller, *args, **kwargs):
+        calls.append(seller)
+        raise ValueError("ebay_browse_search_failed: 429")
+
+    svc._last_failure.clear()
+    svc._attempts.clear()
+    night = datetime(2026, 12, 10, 0, 10, tzinfo=svc.BERLIN)
+    with patch.object(svc, "fetch_seller_listings", boom):
+        for tick in range(10):
+            # Pretend the failure backoff has already passed each tick, so
+            # only the per-day attempt cap can stop the retries.
+            svc._last_failure.clear()
+            svc.run_due(night + timedelta(minutes=5 * tick))
+    assert len(calls) == svc.MAX_ATTEMPTS_PER_DAY
+
+
+def test_sold_numbers_ask_ebay_for_compact_items():
+    """Full item details (descriptions, specifics) are never used; asking
+    for them downloaded whole shops nightly for two numbers per listing."""
+    fake = FakeEbay([_summary("v1|1|0", "a")], {"v1|1|0": 3})
+    p1, p2 = _patched(fake)
+    with p1, p2:
+        svc.fetch_sold_numbers({"v1|1|0": _summary("v1|1|0", "a")})
+    batch = [params for url, params in fake.calls if url.endswith("/item/")]
+    assert batch and all(p.get("fieldgroups") == "COMPACT" for p in batch)

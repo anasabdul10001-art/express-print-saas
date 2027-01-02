@@ -8,6 +8,7 @@ import uuid
 
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, text
 from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import deferred
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -110,7 +111,7 @@ class InternetmarkePurchase(Base):
     voucher_id = Column(String(60), nullable=True)
     track_id = Column(String(60), nullable=True)
     label_link = Column(Text, nullable=True)
-    label_pdf = Column(LargeBinary, nullable=True)
+    label_pdf = deferred(Column(LargeBinary, nullable=True))  # only loaded when the label is served/printed
     error = Column(Text, nullable=True)
     terms_accepted_at = Column(DateTime(timezone=True), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

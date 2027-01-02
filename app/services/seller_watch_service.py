@@ -47,7 +47,8 @@ WORKERS = 2
 # The nightly loop starts after this time (Berlin) and checks every few minutes.
 NIGHT_START_MINUTES = 5
 LOOP_SECONDS = 5 * 60
-RETRY_AFTER_FAIL_SECONDS = 30 * 60
+RETRY_AFTER_FAIL_SECONDS = 6 * 60 * 60  # a failed shop read is retried at most a few times a day
+MAX_ATTEMPTS_PER_DAY = 3  # per seller/item and label day, however often the loop ticks or restarts
 # Postgres advisory lock id, so two app processes never read the same night twice.
 LOCK_ID = 74631902
 # One seller is read at a time, however many are added at once: an answer with
@@ -109,8 +110,13 @@ def _get(path: str, params: dict, token: str, marketplace: str) -> httpx.Respons
     )
 
 
+_bytes_read = 0  # eBay answer bytes since the last snapshot log line
+
+
 def _data(resp: httpx.Response) -> dict:
     """The answer's JSON, reduced to _USED_FIELDS."""
+    global _bytes_read
+    _bytes_read += len(getattr(resp, "content", b"") or b"")
     return resp.json(object_hook=lambda obj: {k: v for k, v in obj.items() if k in _USED_FIELDS})
 
 
@@ -221,7 +227,7 @@ def _group_id(summary: dict) -> str | None:
 
 def _fetch_batch(item_ids: list[str], token: str, marketplace: str) -> dict[str, tuple[int | None, int | None]]:
     try:
-        resp = _get("/buy/browse/v1/item/", {"item_ids": ",".join(item_ids)}, token, marketplace)
+        resp = _get("/buy/browse/v1/item/", {"item_ids": ",".join(item_ids), "fieldgroups": "COMPACT"}, token, marketplace)
     except httpx.HTTPError:
         return {}
     if resp.status_code != 200:
@@ -258,7 +264,8 @@ def combine_variations(values: list[tuple[int | None, int | None]]) -> tuple[int
 
 def _fetch_group(group_id: str, token: str, marketplace: str) -> tuple[int | None, int | None] | None:
     try:
-        resp = _get("/buy/browse/v1/item/get_items_by_item_group", {"item_group_id": group_id}, token, marketplace)
+        resp = _get("/buy/browse/v1/item/get_items_by_item_group",
+                    {"item_group_id": group_id, "fieldgroups": "COMPACT"}, token, marketplace)
     except httpx.HTTPError:
         return None
     if resp.status_code != 200:
@@ -314,8 +321,12 @@ def _take_snapshot(db: Session, seller: str, day: date | None, now: datetime | N
         return {"seller": seller, "day": day.isoformat(), "status": "skipped"}
     db.commit()  # gives the database connection back while eBay is being read
 
+    global _bytes_read
+    _bytes_read = 0
     summaries = fetch_seller_listings(seller)
     numbers = fetch_sold_numbers(summaries) if summaries else {}
+    log.info("seller watch read %s: %s listings, %.1f MB from eBay",
+             seller, len(summaries), _bytes_read / 1e6)
 
     previous = (
         db.query(SellerDay)
@@ -428,7 +439,8 @@ def read_item(legacy_id: str, marketplace: str = "EBAY_DE") -> dict | None:
             "sold": sold, "available": available, "is_group": False,
         }
     # A listing with variations is refused here; it has to be read as an item group.
-    group = _get("/buy/browse/v1/item/get_items_by_item_group", {"item_group_id": legacy_id}, token, marketplace)
+    group = _get("/buy/browse/v1/item/get_items_by_item_group",
+                 {"item_group_id": legacy_id, "fieldgroups": "COMPACT"}, token, marketplace)
     items = (_data(group).get("items") or []) if group.status_code == 200 else []
     if items:
         sold, available = combine_variations([_availability(it) for it in items])
@@ -510,6 +522,7 @@ def start_item_baseline(legacy_id: str) -> None:
 # ---------------------------------------------------------------- nightly loop
 
 _last_failure: dict[str, float] = {}
+_attempts: dict[str, int] = {}  # "kind:key:day" -> tries, so a failing read cannot loop all day
 
 
 def run_due(now: datetime | None = None) -> list[dict]:
@@ -542,6 +555,10 @@ def run_due(now: datetime | None = None) -> list[dict]:
                 for kind, key, job in jobs:
                     if time.time() - _last_failure.get(f"{kind}:{key}", 0) < RETRY_AFTER_FAIL_SECONDS:
                         continue
+                    attempt_key = f"{kind}:{key}:{day.isoformat()}"
+                    if _attempts.get(attempt_key, 0) >= MAX_ATTEMPTS_PER_DAY:
+                        continue
+                    _attempts[attempt_key] = _attempts.get(attempt_key, 0) + 1
                     try:
                         results.append(job(db, key, day, now))
                         _last_failure.pop(f"{kind}:{key}", None)

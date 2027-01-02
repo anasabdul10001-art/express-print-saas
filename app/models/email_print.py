@@ -13,6 +13,7 @@ import uuid
 from sqlalchemy import (Boolean, CheckConstraint, Column, DateTime, ForeignKey,
                         Integer, LargeBinary, String, Text, UniqueConstraint)
 from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import deferred
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -55,7 +56,7 @@ class EmailPrintJob(Base):
     recipient = Column(String(320), nullable=False)
     order_refs = Column(Text, nullable=True)  # comma-separated order numbers, no buyer data
     label_count = Column(Integer, nullable=False, default=1)
-    pdf_data = Column(LargeBinary, nullable=False)
+    pdf_data = deferred(Column(LargeBinary, nullable=False))  # only loaded when the mail is sent
     status = Column(String(20), nullable=False, default="pending")
     attempts = Column(Integer, nullable=False, default=0)
     next_attempt_at = Column(DateTime(timezone=True), nullable=True)
