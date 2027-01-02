@@ -456,6 +456,7 @@
         <button data-tab="cases" role="tab" aria-selected="false" class="tab px-3 py-2 rounded bg-white border border-slate-300">Rückgaben &amp; Streitfälle</button>
         <button data-tab="traffic" role="tab" aria-selected="false" class="tab px-3 py-2 rounded bg-white border border-slate-300">Statistik</button>
         <button data-tab="policies" role="tab" aria-selected="false" class="tab px-3 py-2 rounded bg-white border border-slate-300">Versandrichtlinien</button>
+        <button data-tab="bestoffers" role="tab" aria-selected="false" class="tab px-3 py-2 rounded bg-white border border-slate-300">Preisvorschläge</button>
         <button data-tab="offers" role="tab" aria-selected="false" class="tab px-3 py-2 rounded bg-white border border-slate-300">Angebote an Interessenten</button>
     </nav>
 
@@ -1692,7 +1693,97 @@ async function sendOffer(i, button) {
     setBusy(button, false);
 }
 
-const TABS = { messages: showMessages, cases: showCases, traffic: showTraffic, policies: showPolicies, offers: showOffers };
+// Incoming buyer price offers (Preisvorschläge): eBay's own options -
+// accept, decline, counter with price/quantity/message, or let it expire.
+let BEST_OFFERS = [];
+function offerExpiry(iso) {
+    if (!iso) return "";
+    const end = new Date(iso), left = end - Date.now();
+    const when = end.toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    if (left <= 0) return `abgelaufen am ${when} Uhr`;
+    const hours = Math.floor(left / 3600000), minutes = Math.floor(left % 3600000 / 60000);
+    return `läuft ab am ${when} Uhr (noch ${hours ? hours + " Std. " : ""}${minutes} Min.)`;
+}
+async function showBestOffers() {
+    const d = await api("/ebay/best-offers");
+    BEST_OFFERS = d.items;
+    const intro = `<p class="nd-intro text-sm text-slate-500">Preisvorschläge deiner Käufer – dieselben Möglichkeiten wie bei eBay: annehmen, ablehnen oder einen Gegenvorschlag mit Preis, Menge und Nachricht senden. Ohne Antwort läuft ein Vorschlag nach 24 Stunden von selbst ab. Der Vorschlag gilt nur für den Artikelpreis, der Versand kommt wie im Angebot dazu.</p>`;
+    const declineBar = BEST_OFFERS.some(o => o.answerable) ? `<div class="nd-btn-row flex flex-wrap items-center gap-2"><button onclick="declineSelected(this)" aria-pressed="false" class="nd-btn px-3 py-1.5 rounded border border-slate-300 bg-white font-semibold">Ausgewählte ablehnen…</button></div>` : "";
+    panel.innerHTML = errorsBox(d.errors) + intro + declineBar + (BEST_OFFERS.length ? numbered(BEST_OFFERS.map((o, i) => `
+        <div class="nd-card bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-sm">
+            <div class="flex gap-3">
+                ${o.image_url ? `<img src="${esc(o.image_url)}" alt="" class="w-16 h-16 object-contain rounded border border-slate-200">` : ""}
+                <div>
+                    <div class="nd-offer-title font-semibold">${esc(o.title || "Artikel " + o.item_id)}</div>
+                    <div class="nd-card-meta text-slate-500"><a class="underline" target="_blank" rel="noopener" href="https://www.ebay.de/itm/${encodeURIComponent(o.item_id)}">${esc(o.item_id)}</a> · ${esc(o.account)} · Artikelpreis ${euro(o.listing_price)}${o.shipping_cost !== null && o.shipping_cost !== undefined ? ` · Versand ${Number(o.shipping_cost) === 0 ? "kostenlos" : euro(o.shipping_cost)}` : ""}</div>
+                </div>
+            </div>
+            <div><b>${esc(o.type_label)}: ${euro(o.price)}</b>${Number(o.quantity) > 1 ? ` × ${esc(o.quantity)} Stück` : ""} von <b>${esc(o.buyer || "Käufer")}</b>${o.buyer_feedback !== null && o.buyer_feedback !== undefined ? ` (${esc(o.buyer_feedback)} Bewertungen)` : ""} · ${esc(o.status_label)} · ${esc(offerExpiry(o.expires_at))}</div>
+            ${o.buyer_message ? `<div class="nd-card-meta text-slate-600">Nachricht des Käufers: „${esc(o.buyer_message)}“</div>` : ""}
+            ${o.seller_message ? `<div class="nd-card-meta text-slate-600">Deine Nachricht: „${esc(o.seller_message)}“</div>` : ""}
+            ${o.answerable ? `
+            <label class="flex items-center gap-2"><input type="checkbox" class="nd-bo-select" data-index="${i}"> für „Ausgewählte ablehnen“ markieren</label>
+            <div class="nd-offer-row flex flex-wrap items-center gap-2">
+                <label>Gegenvorschlag <input id="bo-price-${i}" type="number" step="0.01" min="0.01" placeholder="Preis €" class="nd-input w-28 p-1 border border-slate-300 rounded"></label>
+                <label>Menge <input id="bo-qty-${i}" type="number" step="1" min="1" value="${esc(o.quantity || 1)}" class="nd-input w-20 p-1 border border-slate-300 rounded"></label>
+                <input id="bo-msg-${i}" maxlength="2000" placeholder="Nachricht (optional)" class="nd-input nd-msg-input flex-1 min-w-[12rem] p-1 border border-slate-300 rounded">
+            </div>
+            <div class="nd-btn-row flex flex-wrap gap-2">
+                <button onclick="respondBestOffer(${i}, 'accept', this)" aria-pressed="false" class="nd-btn bg-slate-900 text-white font-semibold px-3 py-1.5 rounded">Annehmen…</button>
+                <button onclick="respondBestOffer(${i}, 'counter', this)" aria-pressed="false" class="nd-btn px-3 py-1.5 rounded border border-slate-300 bg-white font-semibold">Gegenvorschlag senden…</button>
+                <button onclick="respondBestOffer(${i}, 'decline', this)" aria-pressed="false" class="nd-btn px-3 py-1.5 rounded border border-slate-300 bg-white font-semibold">Ablehnen…</button>
+            </div>` : `<div class="nd-card-meta text-slate-500">${o.type === "SellerCounterOffer" ? "Dein Gegenvorschlag wartet auf die Antwort des Käufers." : "Dieser Vorschlag kann nicht mehr beantwortet werden."}</div>`}
+        </div>`).join("")) : "<p class='nd-empty-text text-slate-500'>Zurzeit keine offenen Preisvorschläge von Käufern.</p>");
+}
+async function postBestOffer(body) {
+    const r = await fetch(API_URL + "/ebay/best-offers/respond", { method: "POST", headers: H, body: JSON.stringify(body) });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+}
+const BO_DONE = { accept: "Preisvorschlag angenommen. Der Käufer muss jetzt zahlen; die Bestellung erscheint danach wie gewohnt.", decline: "Preisvorschlag abgelehnt.", counter: "Gegenvorschlag gesendet. Der Käufer kann ihn annehmen, ablehnen oder selbst einen Gegenvorschlag machen." };
+async function respondBestOffer(i, action, button) {
+    const o = BEST_OFFERS[i];
+    const message = document.getElementById("bo-msg-" + i).value;
+    let counterPrice = null, counterQuantity = null, question;
+    if (action === "accept") question = `Preisvorschlag von ${o.buyer} über ${euro(o.price)}${Number(o.quantity) > 1 ? ` × ${o.quantity} Stück` : ""} für „${o.title || o.item_id}“ annehmen? Der Käufer ist dann zum Kauf verpflichtet. Das lässt sich nicht zurücknehmen.`;
+    if (action === "decline") question = `Preisvorschlag von ${o.buyer} über ${euro(o.price)} für „${o.title || o.item_id}“ ablehnen? Der Käufer kann danach einen neuen Vorschlag senden.`;
+    if (action === "counter") {
+        counterPrice = Number(document.getElementById("bo-price-" + i).value);
+        counterQuantity = Number(document.getElementById("bo-qty-" + i).value);
+        if (!(counterPrice > 0) || !Number.isInteger(counterQuantity) || counterQuantity < 1) {
+            banner("Bitte Gegenvorschlag-Preis (über 0 €) und Menge (mindestens 1) eingeben.", true); return;
+        }
+        question = `Gegenvorschlag an ${o.buyer} senden: ${euro(counterPrice)} × ${counterQuantity} Stück für „${o.title || o.item_id}“? Er sollte über dem Vorschlag des Käufers (${euro(o.price)}) und unter dem Artikelpreis (${euro(o.listing_price)}) liegen.`;
+    }
+    markSelected(button);
+    if (!await askConfirm(question, action === "accept" ? "Annehmen" : action === "decline" ? "Ablehnen" : "Senden")) return;
+    setBusy(button, true, "Wird gesendet …");
+    try {
+        const result = await postBestOffer({ account_id: o.account_id, item_id: o.item_id, best_offer_ids: [o.best_offer_id], action, counter_price: counterPrice, counter_quantity: counterQuantity, message, confirm: true });
+        if (result.status === 200) { banner(BO_DONE[action], false); await showBestOffers(); return; }
+        banner(typeof result.data.detail === "string" ? result.data.detail : "eBay hat die Antwort abgelehnt.", true);
+    } catch (e) { banner("Keine Verbindung. Bitte zuerst prüfen, ob eBay die Antwort schon erhalten hat, bevor du es erneut versuchst.", true); }
+    setBusy(button, false);
+}
+async function declineSelected(button) {
+    const picked = [...document.querySelectorAll(".nd-bo-select:checked")].map(c => BEST_OFFERS[Number(c.dataset.index)]);
+    if (!picked.length) { banner("Bitte zuerst Preisvorschläge markieren.", true); return; }
+    markSelected(button);
+    if (!await askConfirm(`${picked.length} markierte Preisvorschläge ablehnen?`, "Ablehnen")) return;
+    setBusy(button, true, "Wird gesendet …");
+    // eBay declines several offers in one call, but only within one listing/account.
+    const groups = {};
+    picked.forEach(o => { const k = o.account_id + "|" + o.item_id; (groups[k] = groups[k] || []).push(o); });
+    try {
+        for (const group of Object.values(groups)) {
+            const result = await postBestOffer({ account_id: group[0].account_id, item_id: group[0].item_id, best_offer_ids: group.map(o => o.best_offer_id), action: "decline", message: "", confirm: true });
+            if (result.status !== 200) throw new Error(typeof result.data.detail === "string" ? result.data.detail : "eBay hat das Ablehnen abgelehnt.");
+        }
+        banner(`${picked.length} Preisvorschläge abgelehnt.`, false);
+        await showBestOffers();
+    } catch (e) { banner(e.message, true); setBusy(button, false); }
+}
+
+const TABS = { messages: showMessages, cases: showCases, traffic: showTraffic, policies: showPolicies, bestoffers: showBestOffers, offers: showOffers };
 async function open(tab, keep) {
     if (!keep) CHAT = null;
     document.querySelectorAll(".tab").forEach(b => {
