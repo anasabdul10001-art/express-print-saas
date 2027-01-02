@@ -15,7 +15,7 @@ from app.schemas.print_agent import (
     PrintAgentOut,
 )
 from app.services import agent_idle_cache, print_recovery_service
-from app.services.agent_release import DOWNLOAD_URL, latest_version, parse_version
+from app.services.agent_release import download_url_for, latest_version, parse_version
 
 router = APIRouter(prefix="/print-agents", tags=["print-agents"])
 
@@ -59,7 +59,8 @@ def list_print_agents(
 @router.get("/latest-version")
 def get_latest_version(current_user: User = Depends(get_current_user)):
     """The newest published print program, for the "please update" hint."""
-    return {"version": latest_version(), "download_url": DOWNLOAD_URL}
+    version = latest_version()
+    return {"version": version, "download_url": download_url_for(version)}
 
 
 @router.post("", response_model=PrintAgentCreatedResponse, status_code=status.HTTP_201_CREATED)

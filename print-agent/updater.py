@@ -28,7 +28,10 @@ from logbook import log
 from printing import PRINT_LOCK
 from version import VERSION
 
-RELEASES_API = "https://api.github.com/repos/anasabdul10001-art/express-print-saas/releases/latest"
+# Not releases/latest: the repository also publishes other releases (the
+# Flutter app), and "latest" once pointed at one of those, so no update
+# was ever found. List releases and pick the newest print-agent-v* tag.
+RELEASES_API = "https://api.github.com/repos/anasabdul10001-art/express-print-saas/releases?per_page=30"
 ASSET_NAME = "PrintAgentSetup.exe"
 TAG_PREFIX = "print-agent-v"
 
@@ -48,9 +51,17 @@ def parse_version(value: str | None) -> tuple[int, ...] | None:
         return None
 
 
-def find_update(release: dict, current: str = VERSION) -> dict | None:
-    """The download for a newer release, or None. A release without the
-    published SHA-256 of the file is never installed."""
+def find_update(release, current: str = VERSION) -> dict | None:
+    """The download for a newer release, or None. Accepts the releases list
+    (newest print-agent-v* wins, other releases are ignored) or one release.
+    A release without the published SHA-256 of the file is never installed."""
+    if isinstance(release, list):
+        candidates = [r for r in release
+                      if (r or {}).get("tag_name", "").startswith(TAG_PREFIX)]
+        if not candidates:
+            return None
+        release = max(candidates,
+                      key=lambda r: parse_version(r["tag_name"][len(TAG_PREFIX):]) or ())
     tag = release.get("tag_name") or ""
     if not tag.startswith(TAG_PREFIX):
         return None

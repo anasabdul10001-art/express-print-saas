@@ -76,8 +76,11 @@ installer merchants download), `PrintAgentSetup.exe` (portable fallback,
 also the file the self-updater swaps in), `NettoDeskAgent-macOS-arm64.dmg`
 and `NettoDeskAgent-macOS-intel.dmg`. The
 dashboard's download buttons point at
-`releases/latest/download/<asset>`, so a release missing one asset breaks
-that system's download.
+`releases/download/print-agent-v<VERSION>/<asset>` (pinned tag, never
+`releases/latest` - the repo also publishes Flutter releases, and when one
+of those became "latest" every download button 404ed), so a release
+missing one asset breaks that system's download. Bump the pinned tag in
+the dashboard links when a new agent version ships.
 
 ## Files
 

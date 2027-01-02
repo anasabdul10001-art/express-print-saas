@@ -53,7 +53,7 @@ def test_latest_version_endpoint(client, register):
         first = client.get("/print-agents/latest-version", headers=headers).json()
         client.get("/print-agents/latest-version", headers=headers)
     assert first["version"] == "1.2.0"
-    assert first["download_url"].endswith("/releases/latest/download/NettoDesk-Print-Agent-Setup.exe")
+    assert first["download_url"].endswith("/releases/download/print-agent-v1.2.0/NettoDesk-Print-Agent-Setup.exe")
     assert fetch.call_count == 1  # cached
     assert client.get("/print-agents/latest-version").status_code == 401
 
@@ -63,3 +63,20 @@ def test_latest_version_survives_github_being_down(client, register):
     with patch.object(agent_release, "_fetch", side_effect=RuntimeError("offline")):
         assert client.get("/print-agents/latest-version", headers=headers).json()["version"] is None
 
+
+
+def test_latest_version_ignores_non_agent_releases():
+    """The repo's newest release may be the Flutter app; the print program
+    version must come from the newest print-agent-v* tag in the list."""
+    class _Response:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return [{"tag_name": "flutter-v0.4.0"},
+                    {"tag_name": "print-agent-v1.3.0"},
+                    {"tag_name": "print-agent-v1.4.0"}]
+
+    with patch.object(agent_release.httpx, "get", return_value=_Response()):
+        assert agent_release._fetch() == "1.4.0"
+    assert "/releases/latest/" not in agent_release.DOWNLOAD_URL

@@ -11,7 +11,11 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 from app.core.deps import get_current_user, get_db
+from app.config import settings
+from app.models.amazon_account import AmazonAccount
+from app.models.ebay_account import EbayAccount
 from app.models.ebay_inquiry import EbayInquiry
+from app.models.shopify_account import ShopifyAccount
 from app.models.ebay_return import EbayReturn
 from app.models.internetmarke import InternetmarkePurchase
 from app.models.order import Order, OrderItem
@@ -253,7 +257,21 @@ def order_summary(current_user: User = Depends(get_current_user), db: Session = 
         .filter(Product.tenant_id == current_user.tenant_id)
         .one()
     )
+    # Newest channel sync of this tenant - reading stored timestamps only,
+    # this never triggers a sync (no extra traffic).
+    last_sync_at = None
+    for model in (EbayAccount, ShopifyAccount, AmazonAccount):
+        newest = (
+            db.query(func.max(model.last_sync_at))
+            .filter(model.tenant_id == current_user.tenant_id)
+            .scalar()
+        )
+        if newest is not None and (last_sync_at is None or newest > last_sync_at):
+            last_sync_at = newest
     return OrderSummaryOut(
+        last_sync_at=last_sync_at,
+        auto_sync_paused=(not settings.background_jobs_enabled
+                          or settings.auto_sync_minutes <= 0),
         orders_today=len(todays),
         profit_today=total(todays, _order_profit),
         orders_month=len(months),
