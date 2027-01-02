@@ -194,6 +194,14 @@ class OrderSummaryOut(BaseModel):
     # Units on the shelf across all products, and how many products are running low.
     total_stock: int = 0
     low_stock_products: int = 0
+    # Freshness of the numbers above: they only count orders already synced
+    # into NettoDesk. last_sync_at is the newest channel sync of this tenant
+    # (None = never synced / manual orders only); auto_sync_paused says the
+    # operator paused the background loops, so new orders may be missing
+    # here until the sync runs again. The UI must say so instead of showing
+    # a stale count as if it were live.
+    last_sync_at: datetime | None = None
+    auto_sync_paused: bool = False
 
 
 class ProfitHistoryPoint(BaseModel):

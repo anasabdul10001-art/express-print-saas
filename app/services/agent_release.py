@@ -13,8 +13,13 @@ import time
 
 import httpx
 
-RELEASES_API = "https://api.github.com/repos/anasabdul10001-art/express-print-saas/releases/latest"
-DOWNLOAD_URL = "https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/NettoDesk-Print-Agent-Setup.exe"
+# The repository also publishes other releases (e.g. the Flutter app), so
+# "releases/latest" is NOT the print program: it once pointed at a Flutter
+# release and every download button 404ed. Always pick the newest
+# print-agent-v* release from the list, and pin static download links to a
+# concrete print-agent tag.
+RELEASES_API = "https://api.github.com/repos/anasabdul10001-art/express-print-saas/releases?per_page=30"
+DOWNLOAD_URL = "https://github.com/anasabdul10001-art/express-print-saas/releases/download/print-agent-v1.4.0/NettoDesk-Print-Agent-Setup.exe"
 TAG_PREFIX = "print-agent-v"
 
 CACHE_SECONDS = 3600
@@ -34,9 +39,26 @@ def parse_version(value: str | None) -> tuple[int, ...] | None:
 def _fetch() -> str | None:
     response = httpx.get(RELEASES_API, timeout=5, headers={"Accept": "application/vnd.github+json"})
     response.raise_for_status()
-    tag = response.json().get("tag_name") or ""
-    version = tag[len(TAG_PREFIX):] if tag.startswith(TAG_PREFIX) else None
-    return version if parse_version(version) else None
+    releases = response.json()
+    if isinstance(releases, dict):
+        releases = [releases]
+    versions = []
+    for release in releases if isinstance(releases, list) else []:
+        tag = (release or {}).get("tag_name") or ""
+        if tag.startswith(TAG_PREFIX):
+            version = tag[len(TAG_PREFIX):]
+            if parse_version(version):
+                versions.append(version)
+    return max(versions, key=parse_version) if versions else None
+
+
+def download_url_for(version: str | None) -> str:
+    """Windows installer of exactly that print-agent release (pinned tag,
+    never releases/latest - see above)."""
+    if version and parse_version(version):
+        return ("https://github.com/anasabdul10001-art/express-print-saas"
+                f"/releases/download/{TAG_PREFIX}{version}/NettoDesk-Print-Agent-Setup.exe")
+    return DOWNLOAD_URL
 
 
 def latest_version() -> str | None:

@@ -26,6 +26,10 @@
             accounts: n => n === 1 ? "1 Konto" : `${n} Konten`,
             vsYesterday: v => `vs. gestern (${v})`,
             openDelta: n => n ? `<b class="warn">${n} offen</b> · noch zu versenden` : "Alles versendet",
+            openBadge: n => `${n} offen`,
+            openBadgeTitle: "Offene Bestellungen (noch zu versenden) - nicht die Bestellungen von heute",
+            syncStand: when => `Stand der Synchronisierung: ${when}`,
+            syncPaused: "Automatische Synchronisierung pausiert - neue Bestellungen können hier noch fehlen.",
             stockDelta: n => n ? `<b class="warn">${n} Artikel</b> bald leer` : "Bestand in Ordnung",
             agentOnline: "Print-Agent online", agentOffline: "Print-Agent offline",
             agentNone: "Kein Print-Agent eingerichtet",
@@ -50,6 +54,10 @@
             accounts: n => n === 1 ? "1 account" : `${n} accounts`,
             vsYesterday: v => `vs. yesterday (${v})`,
             openDelta: n => n ? `<b class="warn">${n} open</b> · still to ship` : "Everything shipped",
+            openBadge: n => `${n} open`,
+            openBadgeTitle: "Open orders (still to ship) - not today's orders",
+            syncStand: when => `Last synchronised: ${when}`,
+            syncPaused: "Automatic synchronisation is paused - new orders may still be missing here.",
             stockDelta: n => n ? `<b class="warn">${n} items</b> running low` : "Stock looks fine",
             agentOnline: "Print agent online", agentOffline: "Print agent offline",
             agentNone: "No print agent set up",
@@ -132,8 +140,30 @@
         byId("nd-kpi-stock-delta").innerHTML = dict.stockDelta(summary.low_stock_products || 0);
         const badge = byId("nd-nav-open-badge");
         if (badge) {
+            // The badge counts OPEN orders (still to ship), not today's -
+            // say so on the badge itself, a bare number next to
+            // "Bestellungen" was read as today's count.
             badge.hidden = !summary.open_orders;
-            badge.textContent = summary.open_orders || "";
+            badge.textContent = summary.open_orders ? dict.openBadge(summary.open_orders) : "";
+            badge.title = dict.openBadgeTitle;
+        }
+        const stand = byId("nd-sync-stand");
+        if (stand) {
+            // The counters only know synced orders. Show how fresh they are
+            // instead of presenting a stale number as live; this reads the
+            // stored sync time only and triggers no sync/traffic.
+            const last = summary.last_sync_at ? new Date(summary.last_sync_at) : null;
+            if (last && !isNaN(last)) {
+                const when = last.toLocaleString(locale(),
+                    { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+                const stale = Date.now() - last.getTime() > 60 * 60 * 1000;
+                stand.hidden = false;
+                stand.innerHTML = esc(dict.syncStand(when)) +
+                    (summary.auto_sync_paused && stale
+                        ? ` <b class="warn">${esc(dict.syncPaused)}</b>` : "");
+            } else {
+                stand.hidden = true;
+            }
         }
         const od = byId("compare-orders-today");
         if (od && summary.orders_yesterday !== undefined) {

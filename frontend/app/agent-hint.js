@@ -11,7 +11,7 @@
     // with both buttons and the "which Mac is it?" note.
     const DOWNLOAD_URL = IS_MAC
         ? "print-agents.html"
-        : "https://github.com/anasabdul10001-art/express-print-saas/releases/latest/download/NettoDesk-Print-Agent-Setup.exe";
+        : "https://github.com/anasabdul10001-art/express-print-saas/releases/download/print-agent-v1.4.0/NettoDesk-Print-Agent-Setup.exe";
     const INSTALLED_WITHIN_MS = 30 * 24 * 3600 * 1000;
 
     let show = false;

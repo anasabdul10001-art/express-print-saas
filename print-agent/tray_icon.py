@@ -32,7 +32,7 @@ from version import VERSION
 
 IS_MACOS = sys.platform == "darwin"
 IS_WINDOWS = sys.platform == "win32"
-RELEASES_URL = "https://github.com/anasabdul10001-art/express-print-saas/releases/latest"
+RELEASES_URL = "https://github.com/anasabdul10001-art/express-print-saas/releases?q=print-agent-v&expanded=true"
 
 
 def _make_icon_image(color: str) -> Image.Image:
